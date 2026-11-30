@@ -369,16 +369,17 @@ class FrScale(PrBase):
 
 
 class FrScaleDocuments(DocBase):
-    def test_acceptance_4_a_large_document_with_no_blocker_is_request_changes(self):
+    def test_acceptance_4_a_large_document_with_no_blocker_needs_manual_approval(self):
         self.reports = [doc_report("✅ Approve", impact=3, scale="large",
                                    comments=[("Minor", 1, "typo")])]
         out = self.run_job()
-        self.assertEqual(out["decision"], "request-changes")
+        self.assertEqual(out["decision"], "manual-approval")       # v7.2.3
         self.assertEqual(out["scale"], "large")
         self.assertEqual(out["results"][0]["impact"], "8")
         doc = self.remote()
         self.assertIn("the change is large or expensive", doc)
-        self.assertIn("even though no Blocker or Major comment is open", doc)
+        self.assertIn("Manual approval needed", doc)
+        self.assertIn("no Blocker or Major comment is open", doc)
 
 
 # =========================================================== FR-OWN ==========

@@ -718,7 +718,7 @@ def execute(spec, job_id=None, quiet=False, runner=None, interactive=None):
         if getattr(spec, "kind", "pr") == "docs":
             fields.update(committed=summary.get("committed") is True,
                           pushed=summary.get("pushed") is True)
-            # A document's verdict is one of exactly two values (FR-X-6).
+            # A document's verdict is one of its decisions (FR-X-6), stored as its key.
             if summary.get("decision") in DR.DECISIONS:
                 fields["verdict"] = summary["decision"]
         if summary.get("scale") in ("normal", "large"):

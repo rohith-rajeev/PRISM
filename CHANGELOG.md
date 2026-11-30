@@ -4,6 +4,16 @@ What changed in each release, for people using PRISM — not a commit log.
 This file is what the in-app "check for updates" screen shows for a new
 release, so keep entries short and about what you'd actually notice.
 
+## v7.2.3
+
+- **New document decision: 🟠 Manual approval needed.** A document with no Blocker or Major
+  comment open is no longer rejected just because the change is large or its impact is 7/10
+  or more. It is marked *Manual approval needed — a person decides whether work may start*:
+  in the document's review section, on the chat card, in the job list (in amber) and in
+  `prism jobs`. Open Blocker or Major comments, or a review cut short, are still
+  Request changes; a run is Manual approval needed if any document is and none is
+  Request changes.
+
 ## v7.2.2
 
 - **The job chat reads the documents themselves.** For a document review, every question is
