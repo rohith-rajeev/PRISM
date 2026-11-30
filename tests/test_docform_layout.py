@@ -230,14 +230,25 @@ class DocFormLayout(unittest.TestCase):
 
     def test_the_reviewer_persona_is_chosen_with_one_click_and_reaches_the_job(self):
         self._ready_form()
-        self.assertEqual(self.form.build_spec().persona, "comprehensive")   # the default
-        self.assertEqual(list(self.form.persona_btns), ["comprehensive", "ba", "architect", "qa"])
-        for key, word in (("architect", "Technical"), ("qa", "Quality"), ("ba", "Functional")):
-            self.form.persona_btns[key]._click(None)
-            self.assertEqual(self.form.build_spec().persona, key)
-            self.assertIn(word, self.form.persona_hint.cget("text"))
-            self.assertIn("Security, stability and scalability are always checked",
-                          self.form.persona_hint.cget("text"))
+        # A multi-select of the three roles, all on by default (a Comprehensive review)
+        self.assertEqual(self.form.build_spec().persona, "comprehensive")
+        self.assertEqual(list(self.form.persona_btns), ["ba", "architect", "qa"])
+        self.assertTrue(all(b._selected for b in self.form.persona_btns.values()))
+        click = lambda k: self.form.persona_btns[k]._click(None)
+        click("ba")                                              # off: Architect + QA
+        self.assertEqual(self.form.build_spec().persona, "architect+qa")
+        self.assertIn("Architect + QA", self.form.persona_hint.cget("text"))
+        click("qa")                                              # off: Architect alone
+        self.assertEqual(self.form.build_spec().persona, "architect")
+        self.assertIn("Technical", self.form.persona_hint.cget("text"))
+        click("architect")                                       # the last one stays on
+        self.assertEqual(self.form.build_spec().persona, "architect")
+        click("ba")                                              # on: BA + Architect
+        self.assertEqual(self.form.build_spec().persona, "ba+architect")
+        click("qa")
+        self.assertEqual(self.form.build_spec().persona, "comprehensive")
+        self.assertIn("Security, stability and scalability are always checked",
+                      self.form.persona_hint.cget("text"))
 
     def test_the_persona_buttons_fit_inside_their_card_even_in_a_narrow_window(self):
         self.tk.geometry("900x700")
@@ -267,7 +278,8 @@ class DocFormLayout(unittest.TestCase):
         # v7.2: nothing of an earlier request carries over - the owner above all.
         # v7.2.1: the reviewer role and the model are how you work, and they stay.
         self._ready_form()
-        self.form.persona_btns["qa"]._click(None)
+        for k in ("ba", "architect"):                    # toggled off: QA alone
+            self.form.persona_btns[k]._click(None)
         self.form.model_picker.set_custom("anthropic/claude-sonnet-5-5")
         self.form.req_var.set("docs/reqs")
         self.form.instr_text.insert("1.0", "look at retries")
