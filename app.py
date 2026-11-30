@@ -2387,11 +2387,16 @@ class DocReviewForm(tk.Frame):
         mhead.pack(fill="x")
         lab(mhead, "Reviewer", font=FONT_B, fg="text").pack(side="left")
         self.persona_var = tk.StringVar(value=DR.DEFAULT_PERSONA)
+        # Comprehensive (all three) on a row of its own, above the single roles, so the
+        # card is no wider than it was with three buttons.
+        crow = tk.Frame(mi, bg=PAL["card"])
+        crow.pack(fill="x", pady=(4, 0))
         prow = tk.Frame(mi, bg=PAL["card"])
-        prow.pack(fill="x", pady=(4, 0))
+        prow.pack(fill="x", pady=(6, 0))
         self.persona_btns = {}
-        for key, width in (("ba", 132), ("architect", 100), ("qa", 60)):
-            btn = RoundedButton(prow, text=DR.PERSONAS[key]["label"], height=28, width=width,
+        for parent, key, width in ((crow, DR.COMPREHENSIVE, 304), (prow, "ba", 132),
+                                   (prow, "architect", 100), (prow, "qa", 60)):
+            btn = RoundedButton(parent, text=DR.persona_label(key), height=28, width=width,
                                 font=FONT_S, command=lambda k=key: self._set_persona(k))
             btn.pack(side="left", padx=(0, 6))
             self.persona_btns[key] = btn
@@ -2511,6 +2516,8 @@ class DocReviewForm(tk.Frame):
         "architect": "Technical: is the proposal valid and consistent with the codebase's "
                      "patterns, without security holes or bugs?",
         "qa": "Quality: what could this break, and can it be tested?",
+        DR.COMPREHENSIVE: "All three in one go: a Business Analyst, an Architect and a QA "
+                          "review, each written to the document as its own section.",
     }
 
     def _set_persona(self, key):
@@ -3961,8 +3968,9 @@ class App(tk.Tk):
         self._lab(ri_, "REVIEWER ROLE", font=FONT_XS).pack(side="left", padx=(0, 10))
         self.detail_persona = DR.DEFAULT_PERSONA
         self.detail_role_btns = {}
-        for key, width in (("ba", 132), ("architect", 100), ("qa", 60)):
-            btn = RoundedButton(ri_, text=DR.PERSONAS[key]["label"], height=26, width=width,
+        for key, width in ((DR.COMPREHENSIVE, 124), ("ba", 132), ("architect", 100),
+                           ("qa", 60)):
+            btn = RoundedButton(ri_, text=DR.persona_label(key), height=26, width=width,
                                 font=FONT_XS, command=lambda k=key: self._set_detail_persona(k))
             btn.pack(side="left", padx=(0, 6))
             self.detail_role_btns[key] = btn
@@ -4624,7 +4632,8 @@ class App(tk.Tk):
         """The reviewer-role row belongs to a document review only; it starts on the
         role this job last ran as."""
         if getattr(job.spec, "kind", "pr") == "docs":
-            self._set_detail_persona(job.spec.persona if job.spec.persona in DR.PERSONAS
+            self._set_detail_persona(job.spec.persona if (job.spec.persona in DR.PERSONAS
+                                                         or job.spec.persona == DR.COMPREHENSIVE)
                                      else DR.DEFAULT_PERSONA)
             if not self.detail_role_card.winfo_manager():
                 self.detail_role_card.pack(fill="x", pady=(0, 6), after=self._model_card)
