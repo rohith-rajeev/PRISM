@@ -31,7 +31,7 @@ class CliLineTag(unittest.TestCase):
         self.tag = load()
 
     def test_structure_and_tool_lines_are_quiet(self):
-        self.assertEqual(self.tag("═══ STEP 1 — AI review ═══"), "step")
+        self.assertEqual(self.tag("═══ STEP 1 - AI review ═══"), "step")
         self.assertEqual(self.tag("$ prism run --agent pr-reviewer"), "tool")
         self.assertEqual(self.tag("⚙ shell: git diff --stat"), "tool")
         self.assertEqual(self.tag("▸ Target: CodeCommit repo 'x'"), "tool")

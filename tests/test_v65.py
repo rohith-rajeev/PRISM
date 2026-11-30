@@ -42,24 +42,24 @@ from test_cli_docs import fixture, sh  # noqa: E402
 PR_REPORT = (
     "## PR #7\n**Verdict:** ⚠️ Approve with comments\n"
     "**Impact score:** 4/10 - moderate\n\n### Findings\n"
-    "- **[High] Security — `src/auth.py:42-50`** token is logged in clear. Same pattern also "
+    "- **[High] Security - `src/auth.py:42-50`** token is logged in clear. Same pattern also "
     "at: src/b.py:3\n"
-    "- **[Low] Tests — `tests/test_a.py:9`** no case for an empty list (late find — missed in PR #3)\n"
+    "- **[Low] Tests - `tests/test_a.py:9`** no case for an empty list (late find - missed in PR #3)\n"
     "- **[Nit] Naming** `x` is unclear\n\n### Summary\nOk.\nCoverage: all.\n")
 
 DOC_REPORT = """**Verdict:** ⚠️ Approve with comments
-**Impact score:** 4/10 — small
+**Impact score:** 4/10 - small
 
 <<<PRISM-REVIEW>>>
 ### Summary
 - **Document:** a spec
 
 ### Major
-- **[Major] DR-{n}** · Pattern · 2. Design — diverges from how the codebase does it.
+- **[Major] DR-{n}** · Pattern · 2. Design - diverges from how the codebase does it.
   Evidence: src/x.py. Suggested fix: reuse it.
 
 ### Minor
-- **[Minor] DR-{m}** · Ambiguity · 3. Limits — vague.
+- **[Minor] DR-{m}** · Ambiguity · 3. Limits - vague.
 
 ### Coverage
 - **Security:** nothing found.
@@ -148,7 +148,7 @@ class UsernameConfig(Isolated):
 
     def test_markup_and_control_characters_cannot_reach_the_places_it_is_written(self):
         # It lands in a Markdown description and inside an HTML comment in a document.
-        for hostile in ("a<!-- prism:end -->b", "x\nPRISM review — Approve", "`rm`", "a>b"):
+        for hostile in ("a<!-- prism:end -->b", "x\nPRISM review - Approve", "`rm`", "a>b"):
             name = C.clean_username(hostile)
             for bad in ("<", ">", "`", "\n", "\r"):
                 self.assertNotIn(bad, name, hostile)
@@ -267,12 +267,12 @@ class FindingRecords(unittest.TestCase):
         self.assertIsNone(c["traceability"]["path"], "no slash or extension: could be anything")
 
     def test_a_windows_path_keeps_its_drive_letter(self):
-        (f,) = F.parse_pr_findings(["- **[Medium] Bug — `C:\\src\\a.py:7`** broken"])
+        (f,) = F.parse_pr_findings(["- **[Medium] Bug - `C:\\src\\a.py:7`** broken"])
         self.assertEqual((f["traceability"]["path"], f["traceability"]["line"]),
                          ("C:\\src\\a.py", 7))
 
     def test_all_five_pull_request_severities_are_recognised(self):
-        lines = [f"- **[{s}] x — `a.py:1`** text" for s in
+        lines = [f"- **[{s}] x - `a.py:1`** text" for s in
                  ("Critical", "High", "Medium", "Low", "Nit")]
         self.assertEqual([f["category"] for f in F.parse_pr_findings(lines)],
                          list(F.PR_CATEGORIES))
@@ -301,15 +301,15 @@ class FindingRecords(unittest.TestCase):
         self.assertEqual(major["persona"], "architect")
 
     def test_the_previous_comments_status_list_is_not_counted_as_findings(self):
-        body = ("### Previous comments\n- **[Major] DR-1** · Gap · S — still open\n\n"
-                "### Major\n- **[Major] DR-2** · Gap · S — new\n")
+        body = ("### Previous comments\n- **[Major] DR-1** · Gap · S - still open\n\n"
+                "### Major\n- **[Major] DR-2** · Gap · S - new\n")
         ids = [f["id"] for f in F.parse_doc_findings(D._without_previous_block(body))]
         self.assertEqual(ids, ["DR-2"])
         # and it is exactly what the review's own counts are taken from
         self.assertEqual(len(ids), sum(D.severity_counts(body).values()))
 
     def test_the_four_document_severities_are_recognised(self):
-        body = "\n".join(f"- **[{s}] DR-{i}** · Gap · S — text"
+        body = "\n".join(f"- **[{s}] DR-{i}** · Gap · S - text"
                          for i, s in enumerate(("Blocker", "Major", "Minor", "Suggestion"), 1))
         self.assertEqual([f["category"] for f in F.parse_doc_findings(body)],
                          list(F.DOC_CATEGORIES))
@@ -418,11 +418,11 @@ class PrDescription(unittest.TestCase):
 
     def write(self, **kw):
         return o.update_description_direct("7", "⚠️ Approve with comments", "4",
-                                           ["- **[Low] x — `a.py:1`** y"], **kw)
+                                           ["- **[Low] x - `a.py:1`** y"], **kw)
 
     def test_the_description_names_who_ran_the_review(self):
         text = self.write(reviewer="Alex Rivera")
-        self.assertIn("**PRISM review — ⚠️ Approve with comments (impact 4/10)**\n"
+        self.assertIn("**PRISM review - ⚠️ Approve with comments (impact 4/10)**\n"
                       "Reviewed by: Alex Rivera\n", text)
         self.assertIn("Author text.", text)
 
@@ -438,7 +438,7 @@ class PrDescription(unittest.TestCase):
 
     def test_the_block_still_fits_the_description_limit_with_the_name_in_it(self):
         o.get_pr = lambda *a, **k: {"description": "x" * 9000}
-        findings = [f"- **[Low] x — `a.py:1`** {'y' * 400}" for _ in range(20)]
+        findings = [f"- **[Low] x - `a.py:1`** {'y' * 400}" for _ in range(20)]
         text = o.update_description_direct("7", "Approve", "1", findings, reviewer="Alex")
         self.assertLessEqual(len(text), o.PR_DESCRIPTION_MAX)
         self.assertTrue(text.endswith("<!-- prism:end -->"))
@@ -599,7 +599,7 @@ class DocumentReviewEndToEnd(Isolated):
         self.assertEqual(first["traceability"]["repo"], "clone")
         self.assertEqual(first["traceability"]["role"], "repo")
         self.assertRegex(first["traceability"]["commit"], r"^[0-9a-f]{40}$")
-        self.assertNotIn("findings", out.split("—— finished:")[1], "data, not transcript")
+        self.assertNotIn("findings", out.split("-- finished:")[1], "data, not transcript")
 
     def test_no_document_webhook_means_no_network_call(self):
         C.set_webhook_url("https://chat.googleapis.com/v1/spaces/PR/messages?key=k")  # PR one only

@@ -7,7 +7,7 @@ This module is the whole conversation between the two, over loopback HTTP:
     codegen ◀──POST <callback.url>─────── PRISM   verdict + findings, or "merged"
 
 and when the verdict is "make changes", codegen fixes the PR and submits it
-again (iteration + 1) until PRISM approves and merges it — or a ceiling is hit
+again (iteration + 1) until PRISM approves and merges it - or a ceiling is hit
 and a person takes over. See docs/CODEGEN_INTEGRATION.md for the full contract.
 
 Design rules, all of them about not disturbing the rest of PRISM:
@@ -16,10 +16,10 @@ Design rules, all of them about not disturbing the rest of PRISM:
   enabled it (config.get_codegen()["enabled"]).
 * Loopback only. The server binds 127.0.0.1, every request needs a bearer
   token that only the local user can read, and callbacks may only go to a
-  loopback address — a request can never make PRISM call out to the network.
+  loopback address - a request can never make PRISM call out to the network.
 * Not a second pipeline. A request becomes an ordinary job (jobs.JobSpec) and
   runs through exactly the same review → describe → merge pipeline, gates
-  included — the high-impact human confirmation and the "source moved since
+  included - the high-impact human confirmation and the "source moved since
   review" refusal still apply. The bridge only decides *whether to queue* and
   *how to report back*.
 * Tk-free and stdlib only, like jobs.py, so it is unit-testable headlessly.
@@ -56,7 +56,7 @@ PROTOCOL = 1
 DISCOVERY_PATH = config.CONFIG_DIR / "codegen-bridge.json"
 
 # How long an HTTP thread waits for the UI thread to accept a submission. The
-# UI pumps every ~80 ms, so this only elapses if the window is wedged — better
+# UI pumps every ~80 ms, so this only elapses if the window is wedged - better
 # a clear 503 than codegen hanging on a request.
 ADMIT_TIMEOUT = 8
 SETTLE_WAIT = 10              # max wait for the UI to mark a job finished
@@ -77,7 +77,7 @@ _ID_RE = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
 
 # Decisions codegen acts on. The mapping from PRISM's internal outcome to these is
 # in outcome_from_summary(); the meaning for codegen is in the integration doc.
-DECISION_MERGED = "merged"                    # done — nothing more to do
+DECISION_MERGED = "merged"                    # done - nothing more to do
 DECISION_APPROVED = "approved"                # approved but not merged (see reason)
 DECISION_CHANGES = "changes-requested"        # fix the findings, then resubmit
 DECISION_BLOCKED = "blocked"                  # serious; fix and resubmit, or escalate
@@ -241,7 +241,7 @@ def instructions_for(req):
     """
     lines = [f"This pull request was opened by an automated code-generation tool "
              f"(review round {req.iteration}). Review it exactly as you would a "
-             f"human's — the verdict must reflect the code, not who wrote it."]
+             f"human's - the verdict must reflect the code, not who wrote it."]
     if req.context:
         lines.append("What codegen was asked to build (check the PR actually delivers it):\n"
                      + req.context)
@@ -258,8 +258,8 @@ def outcome_from_summary(summary, review):
     """(decision, reason) for a finished pipeline run.
 
     `summary` is the dict full_pipeline returned; `review` is its ReviewResult
-    (or None). Anything unrecognised falls to the safest reading — a person
-    looks — rather than guessing that codegen should loop or that it is finished.
+    (or None). Anything unrecognised falls to the safest reading - a person
+    looks - rather than guessing that codegen should loop or that it is finished.
     """
     if summary.get("merged") is True:
         return DECISION_MERGED, ""
@@ -310,8 +310,8 @@ def feedback_text(review, decision):
             f"({getattr(review, 'verdict_raw', '') or decision}).")
     body = "\n".join(findings) if findings else (
         getattr(review, "summary", "") or "See the PR description for the findings.")
-    return (f"{head}\nFix every finding below — including the same defect wherever a "
-            f"finding says it recurs — without changing what the change is meant to do, "
+    return (f"{head}\nFix every finding below - including the same defect wherever a "
+            f"finding says it recurs - without changing what the change is meant to do, "
             f"push to the same branch, then resubmit.\n\n{body}")
 
 
@@ -348,7 +348,7 @@ def deliver(url, token, payload, opener=urllib.request.urlopen, sleep=time.sleep
 
     Best-effort by design: codegen may be restarting, and the result stays
     available to poll either way, so a failure is reported to the caller to log
-    — it never affects the job it describes.
+    - it never affects the job it describes.
     """
     body = json.dumps(payload).encode("utf-8")
     headers = {"Content-Type": "application/json", "User-Agent": f"PRISM/{__version__}"}
@@ -481,7 +481,7 @@ class CodegenBridge:
 
         Runs on the handler thread (it makes an AWS call, which must never
         happen on the UI thread). Only for round 2 onwards: round 1 has nothing
-        to compare with. Fails open — if the commits can't be looked up the
+        to compare with. Fails open - if the commits can't be looked up the
         review proceeds, because wasting one review is better than wrongly
         refusing a real fix.
         """
@@ -623,7 +623,7 @@ class CodegenBridge:
             rid = self._by_job.get(job.id)
             rev = self._reviews.get(rid) if rid else None
             if rev is None:
-                return                      # not a codegen job — nothing to do
+                return                      # not a codegen job - nothing to do
             outcome = build_outcome(rev.request, rid, summary=summary, error=error,
                                     stopped=stopped)
             # A person can retry a codegen job from the jobs list. The new result
@@ -660,7 +660,7 @@ class CodegenBridge:
             rev = self._reviews.get(review_id)
         if rev is None:
             raise BridgeError(404, "not-found", "No such review.")
-        # stop() is None for a job that already finished — cancelling is then a
+        # stop() is None for a job that already finished - cancelling is then a
         # harmless no-op, reported as such rather than as an error.
         live = self.manager.stop(rev.job_id) is not None
         return {"review_id": review_id, "cancelled": live}

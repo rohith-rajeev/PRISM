@@ -6,7 +6,7 @@ show a list of them and open any one for detail.
 
 Deliberately free of Tkinter: everything here is a plain model plus threads,
 which keeps the scheduler testable headlessly. The UI layer owns the queue this
-module writes to and is the only thing that mutates a Job — see the threading
+module writes to and is the only thing that mutates a Job - see the threading
 note on JobManager.
 """
 
@@ -24,10 +24,10 @@ from pathutil import native_path
 from orchestrator import (INTERNAL_SUMMARY_KEYS, REGION_DEFAULT, Cancelled, RunControl,
                           followup_declined, full_pipeline, run_followup)
 
-# Each job is a full agent run — model calls, AWS, git. Running an unbounded
+# Each job is a full agent run - model calls, AWS, git. Running an unbounded
 # number at once invites provider rate limits and spawns unbounded child
 # processes, so extra jobs queue and start as slots free. Three live jobs
-# turned out to be enough to make model/API rate limits bite in practice —
+# turned out to be enough to make model/API rate limits bite in practice -
 # two stays comfortably under them, with the rest queued instead of stalling.
 MAX_PARALLEL_JOBS = 2
 
@@ -63,7 +63,7 @@ class JobSpec:
     webhook_url: str = None
     custom_instructions: str = ""
     # Where the job came from: "manual" for the New-job form, "codegen" for a PR
-    # codegen handed over (see codegen_bridge). Display and routing only — these are
+    # codegen handed over (see codegen_bridge). Display and routing only - these are
     # deliberately absent from pipeline_kwargs(), so the review/merge pipeline
     # behaves identically whoever asked for it.
     origin: str = "manual"
@@ -200,7 +200,7 @@ class Job:
         self.thread = None
         self._note_lock = threading.Lock()
         self._pending_note = None
-        # The reviewer's conversation, once it has one — lets the person keep
+        # The reviewer's conversation, once it has one - lets the person keep
         # asking about this PR after the job has finished (see
         # JobManager.start_followup). followup_control is that turn's own
         # token: the job's control is already spent by the time it is used.
@@ -235,7 +235,7 @@ class Job:
 
         There is no live channel into an agent turn already in flight (see
         pop_note), so the note waits here until the pipeline next checks for
-        one — between agent turns, not mid-turn.
+        one - between agent turns, not mid-turn.
         """
         text = (text or "").strip()
         if not text:
@@ -280,7 +280,7 @@ class Job:
             settings = spec.summary_bits()
             target = "; ".join(
                 (f"{t.label}: {t.repo_name} @ {t.branch}" if t.has_repo else t.label)
-                + " — " + ", ".join(list(t.files) + [f"{u.name} (uploaded"
+                + " - " + ", ".join(list(t.files) + [f"{u.name} (uploaded"
                                                      + (f", to {u.dest}" if u.dest else "")
                                                      + ")" for u in t.uploads])
                 for t in spec.targets)
@@ -393,7 +393,7 @@ class JobManager:
 
     Threading contract: worker threads only ever put messages on the queue.
     Every mutation of a Job happens on the UI thread, driven by draining that
-    queue — so the model can be read for repaint without locking.
+    queue - so the model can be read for repaint without locking.
     """
 
     def __init__(self, out_q, runner=full_pipeline, max_parallel=None,
@@ -440,7 +440,7 @@ class JobManager:
         return None
 
     def shares_clone_with(self, spec):
-        """An active job using the same checkout — allowed, but worth saying.
+        """An active job using the same checkout - allowed, but worth saying.
 
         Safe because the git sync serialises on the clone path, but the second
         job may visibly wait, so the UI warns rather than letting it look hung.
@@ -461,9 +461,9 @@ class JobManager:
         return job
 
     def retry(self, job_id, model=KEEP_MODEL, persona=None):
-        """Rerun a finished job in place — same id, row and spec.
+        """Rerun a finished job in place - same id, row and spec.
 
-        Same repo, PR id, flags and model — nothing to retype, and nothing
+        Same repo, PR id, flags and model - nothing to retype, and nothing
         new added to the jobs list either: the existing row just goes back
         to queued with its log and verdict cleared. The rerun automatically
         scopes itself to what changed since PRISM's last completed review of
@@ -477,7 +477,7 @@ class JobManager:
 
         None for a job that isn't finished yet (nothing to retry) or doesn't
         exist. Raises DuplicateJob exactly like create() when another active
-        job already covers this PR — retry is not a way around that guard.
+        job already covers this PR - retry is not a way around that guard.
         The job being retried is itself terminal at this point, so it can
         never be the one duplicate_of() finds.
         """
@@ -566,7 +566,7 @@ class JobManager:
             self._notify(job, summary=summary)
         except Exception as e:  # noqa: BLE001
             # Stopping kills the child process, so the failure it provokes is
-            # the stop, not a real error — report it as such.
+            # the stop, not a real error - report it as such.
             if job.control.cancelled():
                 job.emit_event("stopped", None)
                 self._notify(job, stopped=True)
@@ -587,7 +587,7 @@ class JobManager:
         """Put a question or request to the reviewer about a finished job.
 
         Returns the job when it was started, None when it can't be (unknown or
-        still-active job — an active one takes a steering note instead — empty
+        still-active job - an active one takes a steering note instead - empty
         text, or a follow-up already in flight). The reviewer is read-only and
         nothing acts on its answer, so this can never merge or write anything;
         it only adds to the job's log. Call from the UI thread.
@@ -641,7 +641,7 @@ class JobManager:
                 emit(sid, "session")
             reason = followup_declined(reply)
             if reason:
-                emit(f"⛔ Not actioned — {reason}", "warn")
+                emit(f"⛔ Not actioned - {reason}", "warn")
             else:
                 emit("✔ Follow-up answered.", "ok")
         except Cancelled:

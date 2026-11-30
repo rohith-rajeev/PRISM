@@ -1,6 +1,6 @@
 # PRISM
 
-Lightweight, project-agnostic desktop UI (Python **stdlib only** — Tkinter,
+Lightweight, project-agnostic desktop UI (Python **stdlib only** - Tkinter,
 no pip packages) that reviews AWS CodeCommit pull requests and GitLab merge
 requests end-to-end for **any** repository, and reviews requirement and spec documents before work
 starts on them (see [Document review](#document-review)).
@@ -12,7 +12,7 @@ opens the detailed view (progress, conversation, agent questions, Stop). Two
 jobs run concurrently by default and the rest queue, starting automatically as
 slots free.
 
-Jobs are in-memory only — PRISM stays stateless, so closing the window stops
+Jobs are in-memory only - PRISM stays stateless, so closing the window stops
 everything. Each job snapshots its settings when created, so setting up the
 next one never disturbs a job already running, and the pull-request form is
 pre-filled from the last job (usually only the PR id changes); the document-review form
@@ -23,7 +23,7 @@ it is retried; type or paste one into **Search by job ID** above the list to fin
 job. `prism jobs --find <job id>` does the same in a terminal.
 
 ## What it does
-1. You pick the project **root folder** — that's the only required input.
+1. You pick the project **root folder** - that's the only required input.
    PRISM scans it for `.git` clones:
    - **Single repo** (the folder itself is a repo, or holds exactly one
      clone): the mapping step is skipped entirely; the CodeCommit repo box
@@ -31,20 +31,20 @@ job. `prism jobs --find <job id>` does the same in a terminal.
      name can differ from the local folder name).
    - **Multi repo** (2+ clones): a Repository mapping card appears where you
      confirm which clone is **Backend** vs **Frontend** (pre-guessed from
-     generic `-be`/`-fe`/`backend`/`frontend` naming — no project names are
+     generic `-be`/`-fe`/`backend`/`frontend` naming - no project names are
      hardcoded), then pick the review target, PR id, and region.
 2. An agent is used only for genuinely specialized judgment: `pr-reviewer`
    reads the diff and commit history and reports a **Verdict** (Approve /
    Approve with comments / Request changes / Block) plus an **impact score**;
    `conflict-analyst` explains a sync conflict's hunks in plain language when
-   one comes up. Everything mechanical — resolving PR context, checking
+   one comes up. Everything mechanical - resolving PR context, checking
    mergeability, syncing branches, the final pre-merge re-check, the merge
-   itself — is a direct CodeCommit/git call PRISM makes on its own, not an
+   itself - is a direct CodeCommit/git call PRISM makes on its own, not an
    agent decision. Agents decide (and only where deciding needs reading code);
    PRISM performs every write behind gates in code.
-3. PRISM composes the findings block itself from the review's own output —
+3. PRISM composes the findings block itself from the review's own output -
    no agent call, so nothing here can be bounced by a rate limit or a
-   provider outage — and writes it to the **PR description** (markers
+   provider outage - and writes it to the **PR description** (markers
    preserved, stale blocks replaced).
 4. On ✅ Approve / ⚠️ Approve with comments it merges with
    **fast-forward only** (`merge-pull-request-by-fast-forward`).
@@ -54,9 +54,9 @@ job. `prism jobs --find <job id>` does the same in a terminal.
 
 Five checkboxes configure what a job actually does, top to bottom:
 **Agentic PR review** (turn it off to just sync and merge a PR you've already
-reviewed some other way — the merge step then treats that as an explicit
+reviewed some other way - the merge step then treats that as an explicit
 approval rather than a missing verdict, and PRISM's own pre-merge checks
-still run), **Update PR description after review** (gated on the first —
+still run), **Update PR description after review** (gated on the first -
 there is nothing to describe without a review having run, so it's forced off
 and greyed out while review is off), **Sync with base branch when diverged**,
 **Merge PR**, and **Dry run** (skips writes and merges entirely).
@@ -66,20 +66,20 @@ in grey, so you can watch it work; anything running carries a spinner so a long
 step never looks like a hang. A progress bar under the **Start Prisming**
 button tracks the run: the fill stops on the stage in flight, with a marker
 and caption per stage. The stage set itself is dynamic per job, not just
-each stage's state — a job with review off shows only Merge check/Merge, one
+each stage's state - a job with review off shows only Merge check/Merge, one
 with auto-merge off shows only Review/Describe, and so on; a step the job's
 own configuration was never going to touch does not appear on the bar at
 all. The Merge caption switches to "Syncing…" when a fast-forward needs a
 destination→source sync first.
 
-**Stop** cancels at any point — it terminates the running child process and
+**Stop** cancels at any point - it terminates the running child process and
 returns to idle. Source and destination branches are resolved by PRISM
 itself from the PR id, so the agent is never left guessing which one is
 which; if it asks a question for some other reason, a **Reviewer needs your
 input** panel appears with the question and a free-text box, and your reply
 goes straight back into the same agent session. A second box lets you hand it a steering instruction of
-your own at any point while a job is active — no need to wait for it to ask
-first — and, once the job has finished, ask the reviewer follow-up questions
+your own at any point while a job is active - no need to wait for it to ask
+first - and, once the job has finished, ask the reviewer follow-up questions
 about that PR (read-only; unrelated requests are declined). A
 **Custom instructions** field on the new-job screen does the same before a
 review even starts.
@@ -97,10 +97,10 @@ optional **requirements folder** (**Browse** to choose it, kept relative to the
 repository when it is inside one), the model and optional custom instructions.
 Document file names can be typed as paths from the repository root, or picked with
 **Browse repository…**, which lets you select several files in the clone at once. Every
-document review also names its **owner** — the person who answers it, separate from the
-reviewer who ran PRISM — which is required and typed afresh for every request.
+document review also names its **owner** - the person who answers it, separate from the
+reviewer who ran PRISM - which is required and typed afresh for every request.
 
-**Documents that are not on the branch.** Click **Select Files** — text, Markdown,
+**Documents that are not on the branch.** Click **Select Files** - text, Markdown,
 Word, PDF or Excel. An
 uploaded file is reviewed against the selected branch's code even though it isn't
 committed; its comments go into a copy next to it (`spec.prism-review.md`; a PDF gets
@@ -115,7 +115,7 @@ settled and only the size of the change is in question, so you decide whether wo
 start. Otherwise **Approve** (work may start; Minor comments and suggestions are still
 written). Reviews written before v7.0 keep their own wording.
 
-**Who reviews.** Pick one or more personas — all three are selected by default; each reads the document through its own lens:
+**Who reviews.** Pick one or more personas - all three are selected by default; each reads the document through its own lens:
 
 | Persona | Lens |
 |---|---|
@@ -137,7 +137,7 @@ the Architect again follows up the Architect's earlier comments. To rerun a fini
 review as another persona, pick it under **Reviewer role** on the job's page and press
 Retry (`prism retry <id> --persona architect` in a terminal).
 
-**Security standards, on top of every review.** Every review — pull request or document — also validates the change against **OWASP ASVS** and the **OWASP Top 10** (application code), the **CIS AWS Foundations Benchmark / AWS Foundational Security Best Practices** (infrastructure) and **NIST SSDF** (the SDLC). It is an added layer: the review itself is unchanged. The report gives one conclusion per standard — `met`, the findings that break it, or `n/a` with why — on a *Standards* line, which goes into the PR description, or into the document's Coverage. A pull-request report without it is asked for it once; a standard still left out is named in the log so you can check it yourself.
+**Security standards, on top of every review.** Every review - pull request or document - also validates the change against **OWASP ASVS** and the **OWASP Top 10** (application code), the **CIS AWS Foundations Benchmark / AWS Foundational Security Best Practices** (infrastructure) and **NIST SSDF** (the SDLC). It is an added layer: the review itself is unchanged. The report gives one conclusion per standard - `met`, the findings that break it, or `n/a` with why - on a *Standards* line, which goes into the PR description, or into the document's Coverage. A pull-request report without it is asked for it once; a standard still left out is named in the log so you can check it yourself.
 
 **Requirements are optional.** With them, the review centres on whether the
 decomposition satisfies the *entire* requirement and is consistent with the
@@ -166,7 +166,7 @@ Commit, Push and Dry run are switches, like the review/sync/merge stages of a PR
 review. Everything happens in a temporary `git worktree` of the branch, so your
 own clone's checked-out branch, files and uncommitted work are never changed. (As
 for PR reviews, the reviewer's agent files are installed under `.opencode/` in the
-project folder — worth a line in your `.gitignore`.)
+project folder - worth a line in your `.gitignore`.)
 
 **Re-reviews are incremental.** Each run is kept in the section as a numbered
 version, newest first. A later run is told which comments were still open and
@@ -183,15 +183,15 @@ its one commit on top and pushes again; if that fails, the commit is kept under
 
 ## GitLab merge requests
 A pull-request job reads the host from the clone's `origin` remote. CodeCommit works as
-it always has; a GitLab remote (gitlab.com, or a self-managed server — add one whose
+it always has; a GitLab remote (gitlab.com, or a self-managed server - add one whose
 name lacks "gitlab" with `prism config set gitlab_hosts <host>`) is reviewed as a merge
 request through the same stages and gates: review, findings written into the MR
 description (the author's text kept, a stale PRISM block replaced), merge check, sync
 (the target merged into the source with an ordinary merge commit, pushed without
 force; conflicts go through the usual per-hunk choices), then a **fast-forward merge
 only**, of exactly the commit that was reviewed (or the sync commit on top of it). A
-project whose merge method is not fast-forward — or an MR that is a draft, unapproved
-or waiting on a pipeline — is reviewed and described, and the job stops before
+project whose merge method is not fast-forward - or an MR that is a draft, unapproved
+or waiting on a pipeline - is reviewed and described, and the job stops before
 merging. Access uses a token with the `api` scope from `GITLAB_TOKEN` or `prism config
 set gitlab_token` (also under Help); it is never written to a job record, a log, a card
 or a command line. An authentication or permission error stops the job with GitLab's
@@ -199,10 +199,10 @@ own message. Merge requests from forks are refused. The AWS CLI is not needed fo
 GitLab (`prism doctor --repo <clone> --pr <id>` checks the token, project and MR).
 
 ## Large changes need a person's approval
-Every review — pull request or document — classifies the change as `normal` or
+Every review - pull request or document - classifies the change as `normal` or
 `large` (very large or expensive to build, roll back or review safely). PRISM enforces
 the rules in code after reading the report: a large change scores at least 8/10. A pull
-request with impact 7 or more — every large one included — pauses for a person to
+request with impact 7 or more - every large one included - pauses for a person to
 approve the merge, and is merged only on *Proceed*; with nobody to ask (a detached run)
 it is not merged. The chat card flags the change and whether a person approved it. A
 document review with no Blocker or Major open but a large change or an impact of 7 or
@@ -219,22 +219,22 @@ never steers the review or uses a steering round. Command line:
 `prism chat <job id> <question>` (`--new` starts the conversation over).
 
 ## Consistent reviews of the same change
-A change is often reviewed more than once — a retry, another PR, another branch,
-whatever your branching strategy. PRISM remembers what it concluded about it — a short-lived, per-user
-file in the OS temp folder; it never writes to a repository — matched by the code
+A change is often reviewed more than once - a retry, another PR, another branch,
+whatever your branching strategy. PRISM remembers what it concluded about it - a short-lived, per-user
+file in the OS temp folder; it never writes to a repository - matched by the code
 that changed, so it survives rebases and squashes. It gives the reviewer the
 earlier findings as context, so repeat reviews stay consistent and anything missed
-earlier is flagged as a **late find** — because a fix made that late is not
+earlier is flagged as a **late find** - because a fix made that late is not
 covered by the testing in between. The reviewer is also
 required, on the very first pass, to check failure handling and edge cases and
-what the change breaks — staying within the PR's diff, so reviews stay fast. See [`docs/REVIEW_CONSISTENCY.md`](docs/REVIEW_CONSISTENCY.md).
+what the change breaks - staying within the PR's diff, so reviews stay fast. See [`docs/REVIEW_CONSISTENCY.md`](docs/REVIEW_CONSISTENCY.md).
 
 ## Code-generation integration (optional)
 PRISM can take over from an external **code-generation tool** (anything that builds a
-change and opens the PR and speaks PRISM's small local protocol — called *codegen*
+change and opens the PR and speaks PRISM's small local protocol - called *codegen*
 below): when codegen opens a pull request it hands it to PRISM, PRISM reviews it, and on "request
-changes" the findings go back to codegen, which fixes the PR and resubmits — round
-after round, up to a ceiling — until PRISM approves and merges it. Off by
+changes" the findings go back to codegen, which fixes the PR and resubmits - round
+after round, up to a ceiling - until PRISM approves and merges it. Off by
 default; turn it on in **Help → Code-generation integration**. The review itself is the
 ordinary pipeline with every gate intact, local to this machine (loopback +
 token). See [`docs/CODEGEN_INTEGRATION.md`](docs/CODEGEN_INTEGRATION.md).
@@ -252,7 +252,7 @@ one command, and you get both the desktop app and the `prism` command.
 
 The installer downloads the latest release, checks it against the published
 `SHA256SUMS` (and installs nothing if it doesn't match), and puts everything
-under your home directory — **no admin rights or `sudo`**:
+under your home directory - **no admin rights or `sudo`**:
 
 | | Linux | macOS | Windows |
 |---|---|---|---|
@@ -269,11 +269,11 @@ windows.
 PRISM drives other tools; the installer checks for them and tells you which are
 missing. It cannot install them for you:
 
-1. **`git`** — <https://git-scm.com/downloads>
+1. **`git`** - <https://git-scm.com/downloads>
 2. **AWS CLI**, configured with credentials that can read and merge CodeCommit
-   pull requests — <https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html>,
+   pull requests - <https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html>,
    then `aws configure`. The region PRISM pre-fills comes from this.
-3. **`opencode`**, the reviewer engine — <https://opencode.ai>. Run `opencode`
+3. **`opencode`**, the reviewer engine - <https://opencode.ai>. Run `opencode`
    once and connect a model provider, so the reviewer has a model to use.
 
 ### Check it works
@@ -289,7 +289,7 @@ For the desktop app, open **PRISM** from your applications menu / Start menu.
 ### Update and uninstall
 
 - **Update:** `Help → Check for updates` in the app, or `prism update`. Or just
-  run the installer again — it replaces the old copy.
+  run the installer again - it replaces the old copy.
 - **A specific release:** Linux/macOS `… | sh -s -- --version v4.5`;
   Windows `$env:PRISM_VERSION = "v4.5"` before the command.
 - **Uninstall:** Linux/macOS `… | sh -s -- --uninstall`; Windows
@@ -301,7 +301,7 @@ For the desktop app, open **PRISM** from your applications menu / Start menu.
 Download the file for your OS from the
 [latest release](https://github.com/rohith-rajeev/PRISM/releases/latest).
 
-- **Linux** — `PRISM-linux-x86_64.tar.gz` holds three files: `PRISM`,
+- **Linux** - `PRISM-linux-x86_64.tar.gz` holds three files: `PRISM`,
   `PRISM.desktop` and `PRISM.png`. The archive does **not** keep the executable
   bit, which is why running the extracted file fails (`Permission denied`, or
   the CLI "doing nothing"). Fix that, then put it on your PATH:
@@ -315,13 +315,13 @@ Download the file for your OS from the
   The `.desktop` file is only for the applications menu: copy it to
   `~/.local/share/applications/` and set its `Exec=` and `Icon=` lines to the
   full paths of `PRISM` and `PRISM.png`.
-- **macOS** — unzip `PRISM-macos-arm64.zip` (use `ditto -x -k PRISM-macos-arm64.zip .`
-  — plain `unzip` can break the app bundle), move `PRISM.app` to `~/Applications`,
+- **macOS** - unzip `PRISM-macos-arm64.zip` (use `ditto -x -k PRISM-macos-arm64.zip .`
+  - plain `unzip` can break the app bundle), move `PRISM.app` to `~/Applications`,
   and run `xattr -dr com.apple.quarantine ~/Applications/PRISM.app` once: the
   app is not signed with an Apple developer certificate, so Gatekeeper
   otherwise refuses to open a browser-downloaded copy. For the command:
   `ln -sf ~/Applications/PRISM.app/Contents/MacOS/PRISM ~/.local/bin/prism`.
-- **Windows** — unzip `PRISM-windows-x86_64.zip` and put `PRISM.exe` somewhere
+- **Windows** - unzip `PRISM-windows-x86_64.zip` and put `PRISM.exe` somewhere
   permanent; double-click it for the app. Windows SmartScreen may warn about an
   unrecognised publisher the first time (*More info → Run anyway*). To use it
   as a command, add its folder to your PATH.
@@ -340,7 +340,7 @@ Download the file for your OS from the
 
 ## Run
 
-From a source checkout, for development (no install step — stdlib only; end users want [Install](#install) above):
+From a source checkout, for development (no install step - stdlib only; end users want [Install](#install) above):
 
 ```bash
 cd PRISM
@@ -354,14 +354,14 @@ python3 -m pip install -r desktop/requirements-build.txt
 python3 desktop/build.py          # -> dist/PRISM, dist/PRISM.app or dist/PRISM.exe
 ```
 
-PyInstaller can't cross-compile, so each OS builds on its own machine — push to
+PyInstaller can't cross-compile, so each OS builds on its own machine - push to
 `main`/`develop` and the bundled GitHub Actions workflow builds all three and
 uploads them as artifacts. See [`desktop/README.md`](desktop/README.md).
 
 ## Command line
 
 The same pipeline and safety gates as the desktop app, with no window and no
-display — for ssh sessions and scripts. Needs Python 3.8+, the AWS CLI and the
+display - for ssh sessions and scripts. Needs Python 3.8+, the AWS CLI and the
 reviewer engine; Tkinter is not required.
 
 ### Install
@@ -498,7 +498,7 @@ the same PR or documents are already being reviewed, `130` stopped.
 
 ### Configuration
 
-Defaults live in `~/.prism/config.json` — the file the desktop app already uses —
+Defaults live in `~/.prism/config.json` - the file the desktop app already uses -
 under a `cli` key. Edit it by hand, or use `prism config`:
 
 ```json
@@ -557,7 +557,7 @@ prism config path                         # where the file is
 Run in a terminal, questions (merge conflicts, the high-impact merge
 confirmation, merging without a review) are asked right there. Run detached there is nobody to ask, so
 PRISM takes the cautious answer: conflicts are not resolved, and a high-impact
-or unreviewed merge is not confirmed — run in the foreground if you want to answer.
+or unreviewed merge is not confirmed - run in the foreground if you want to answer.
 
 Each CLI job keeps a record and a log under `~/.prism/cli-jobs/`. That is how the
 desktop app's **CLI jobs** screen lists them, stops them (a `<id>.stop` file the
@@ -567,24 +567,24 @@ the header tally can count both kinds. Nothing is written to your repositories.
 ## UI
 Screens behind one header (badge, live job tally with a desktop/CLI split on hover, CLI jobs, Help, back to the list):
 
-- **CLI jobs** — jobs started with `prism` (here or over ssh): status, stage, result,
+- **CLI jobs** - jobs started with `prism` (here or over ssh): status, stage, result,
   Stop and Retry. Click a job to read its live conversation in the app (or use
   `prism logs -f` in a terminal).
-- **Jobs** — one row per job: status, target, verdict, impact, Stop, dismiss.
-- **New job** — two tabs, **PR review** and **Document review** (see
+- **Jobs** - one row per job: status, target, verdict, impact, Stop, dismiss.
+- **New job** - two tabs, **PR review** and **Document review** (see
   [Document review](#document-review)). The PR tab is a Project card plus a two-column row pairing Repository mapping
   with Model & behavior (the model card spans the row for single-repo
   projects), then `Start Prisming` (or `Ctrl+Enter`, once every mandatory
   field is filled in).
-- **Job detail** — a one-line target header with `+ New job` and `Stop`, a progress bar, a
+- **Job detail** - a one-line target header with `+ New job` and `Stop`, a progress bar, a
   compact Verdict + Impact row, the conditional reviewer-question panel, and
   the conversation console with an inline Clear.
-- **Help** — the user manual, rendered from `docs/MANUAL.md` into the app's own
+- **Help** - the user manual, rendered from `docs/MANUAL.md` into the app's own
   palette, plus `Check for updates`.
 
 The version sits quietly in the bottom-right corner and opens Help when
-clicked. The shipped theme is dark only — there is no
-theme toggle. All custom widgets are hand-drawn stdlib Tkinter canvas — still
+clicked. The shipped theme is dark only - there is no
+theme toggle. All custom widgets are hand-drawn stdlib Tkinter canvas - still
 zero dependencies.
 
 ## Model selection
@@ -595,20 +595,20 @@ capped to the first 60 matches, so a long list stays fast to type into),
 mouse-wheel scrolling, and Esc / ✕ / click-outside to dismiss. It is
 fixed-width (never stretches full-width); the live count sits inline next to
 it. It defaults to `opencode/big-pickle`, so a first run works without having
-to pick from the list — change it to anything the engine offers. The choice is
+to pick from the list - change it to anything the engine offers. The choice is
 passed as `--model …` to every agent run in the pipeline.
 
 ## Self-contained agent bundle
 The tool ships every agent it uses in `agents/`, one per pipeline step, each
 project-agnostic and each with its own `permission:` block. Before every run
 PRISM installs the whole folder into `<project>/.opencode/agents/`, so it works
-on any machine with the engine + `aws` installed — no dependency on any other
+on any machine with the engine + `aws` installed - no dependency on any other
 skill, agent, or checkout outside this folder.
 
-No agent's output goes to the pull request directly — PRISM parses the
+No agent's output goes to the pull request directly - PRISM parses the
 reviewer's own report and composes the PR description itself (see above).
-Every agent denies `edit`, `task`, `webfetch`, and — where it has a shell at
-all — the specific `git push` and `aws codecommit merge/update` commands. The
+Every agent denies `edit`, `task`, `webfetch`, and - where it has a shell at
+all - the specific `git push` and `aws codecommit merge/update` commands. The
 reviewer additionally cannot run a pull request's code: tests, builds, package
 installs, virtualenvs and containers are all denied (they were slow, and ran
 untrusted code on your machine). A test in the suite asks the real engine to run
@@ -618,17 +618,17 @@ with.
 
 ## Google Chat notifications
 Optional and off by default. Paste a Google Chat webhook URL into **Help**
-and click **Save** — it's a machine-wide setting stored once in
+and click **Save** - it's a machine-wide setting stored once in
 `~/.prism/config.json`, not a per-job option, and every job created from
 then on picks it up automatically. A card is posted only when the run
-produced a real, parseable verdict — Approve, Approve with comments, Request
-changes, or Block — with the verdict, impact score and whether it was
+produced a real, parseable verdict - Approve, Approve with comments, Request
+changes, or Block - with the verdict, impact score and whether it was
 merged, plus a short reason when it wasn't. A skipped review, a verdict
-PRISM couldn't parse, or an internal error never posts — those aren't review
+PRISM couldn't parse, or an internal error never posts - those aren't review
 outcomes. Posting is entirely PRISM's own HTTP call, no agent involved, and
 it never affects the job it's reporting on: a slow, misconfigured, or
 unreachable webhook is swallowed and logged as a warning, not a failure.
-Leave the field empty to turn it off — nothing else about PRISM changes.
+Leave the field empty to turn it off - nothing else about PRISM changes.
 
 ## Document-review alerts
 The same, for document reviews, with a **separate webhook** in the same **Help** card
@@ -645,7 +645,7 @@ run, posts nothing; a failed post never affects the review.
 
 ## Your name
 The first time PRISM starts it asks for your name or username, once. It names the window
-(`PRISM — Alex`) and signs what you run: the PR description (*Reviewed by: …*), the Google
+(`PRISM - Alex`) and signs what you run: the PR description (*Reviewed by: …*), the Google
 Chat cards, and the heading of each review in a document (*Review v2 · Architect · by Alex*),
 so every review is accountable to someone. It is stored as `username` in
 `~/.prism/config.json`, which an upgrade never touches; change it under **Help** or with
@@ -689,14 +689,14 @@ beside it, unpacked and swapped in, then PRISM offers to restart.
 - The previous copy is renamed rather than deleted, so a failed swap rolls back
   and a locked executable on Windows still updates. It is removed at the next
   launch.
-- It refuses while any job is running or queued — updating restarts a program
+- It refuses while any job is running or queued - updating restarts a program
   that keeps nothing on disk.
 - From a source checkout there is nothing to replace; it says to `git pull`.
 - Checking happens only when asked. There is no background polling.
 
 ## Releasing
 **A merge into `main` is a release.** The workflow works out the next version,
-writes it to `version.py`, commits that, tags it and publishes — no manual
+writes it to `version.py`, commits that, tags it and publishes - no manual
 step.
 
 Versions move a tenth at a time and carry into the whole number at `.9`:
@@ -732,17 +732,17 @@ disagrees with `version.py`.
 - `aws` CLI (CodeCommit access) + `git`
 
 ## Files
-- `app.py` — PRISM UI (four screens, threaded, live log, dry-run toggle)
-- `jobs.py` — job model and scheduler (no Tkinter, unit-tested)
-- `codegen_bridge.py` — optional local link to codegen (no Tkinter, unit-tested); see `docs/CODEGEN_INTEGRATION.md`
-- `orchestrator.py` — backend: reviewer runs, verdict parsing, CodeCommit merge/sync
-- `updater.py` — release check, download, checksum and in-place swap (no Tkinter, unit-tested)
-- `version.py` — the version, in one place, plus the rule for what comes next
-- `tests/` — `python3 -m unittest discover -s tests`
-- `agents/` — one agent per pipeline step, plus `_shared-contract.md`
-- `desktop/` — packaging into a standalone executable (build-time only)
-- `docs/MANUAL.md` — the user manual, also shipped as the in-app Help screen
-- `docs/requirements/PRISM.md` — full tool documentation
+- `app.py` - PRISM UI (four screens, threaded, live log, dry-run toggle)
+- `jobs.py` - job model and scheduler (no Tkinter, unit-tested)
+- `codegen_bridge.py` - optional local link to codegen (no Tkinter, unit-tested); see `docs/CODEGEN_INTEGRATION.md`
+- `orchestrator.py` - backend: reviewer runs, verdict parsing, CodeCommit merge/sync
+- `updater.py` - release check, download, checksum and in-place swap (no Tkinter, unit-tested)
+- `version.py` - the version, in one place, plus the rule for what comes next
+- `tests/` - `python3 -m unittest discover -s tests`
+- `agents/` - one agent per pipeline step, plus `_shared-contract.md`
+- `desktop/` - packaging into a standalone executable (build-time only)
+- `docs/MANUAL.md` - the user manual, also shipped as the in-app Help screen
+- `docs/requirements/PRISM.md` - full tool documentation
 - No runtime dependencies: `requirements.txt` intentionally empty.
 
 ## License
@@ -753,18 +753,18 @@ disagrees with `version.py`.
 - Dry-run toggle previews without any writes/merges.
 - Merge only on Approve verdicts + PR status OPEN.
 - A run that skips the review (sync + merge only, or merge alone) asks
-  "Merge without a review?" before merging, every time. Declining — or having
-  nobody to ask — stops without merging.
+  "Merge without a review?" before merging, every time. Declining - or having
+  nobody to ask - stops without merging.
 - Sync conflicts are never resolved by PRISM: they are captured, the clone is
-  restored, and each hunk is put to you — keep current, take incoming, or
-  abort — before the merge is replayed with your answers.
+  restored, and each hunk is put to you - keep current, take incoming, or
+  abort - before the merge is replayed with your answers.
 - No agent can merge, push or write. Agents decide; PRISM acts, behind gates in
   code that a prompt cannot reach. (The reviewer's deny rules are verified against
   the real engine in the test suite.)
 - An already-merged pull request is reviewed from the commits CodeCommit recorded
   for it; if PRISM verifies there is genuinely nothing to review it says so and
   stops, without spending a model run, merging or writing anything.
-- A review that did not actually read the changes **fails — it never merges**. If
+- A review that did not actually read the changes **fails - it never merges**. If
   the fetch fails and the clone lacks the PR's latest commit, the review does not
   start; a report that says it read nothing ("could not read the diff", "no code
   was reviewed", a "placeholder" verdict or score, `Coverage: 0 files`) or that
@@ -774,8 +774,8 @@ disagrees with `version.py`.
 - A review that has to be stopped (the model stalled, or it ran out of time) ends
   as a clearly marked partial report: the findings are written, but it is never
   merged automatically and never recorded as "reviewed".
-- Closing the window asks first whenever any job exists — PRISM keeps nothing
-  on disk, so that is the only copy of your verdicts — and defaults to *No*.
+- Closing the window asks first whenever any job exists - PRISM keeps nothing
+  on disk, so that is the only copy of your verdicts - and defaults to *No*.
 - A sync refuses to start on a dirty working tree, refuses to push commits that
   exist only in your clone, and returns the clone to the branch you had checked
   out when it finishes.

@@ -1,6 +1,6 @@
 # Agent contract (reference, not an agent)
 
-PRISM only delegates to an agent for genuinely specialized judgment — reading
+PRISM only delegates to an agent for genuinely specialized judgment - reading
 and explaining code. Everything mechanical (resolving PR context, checking
 mergeability, syncing branches, the final pre-merge check) is a direct
 CodeCommit/git call in `orchestrator.py` instead. That currently leaves three
@@ -27,7 +27,7 @@ action is required, say so in `decision:` and stop.
 agent that reads more of the codebase than what PRISM hands it directly in
 the prompt (pr-reviewer) should look for a `graphify-out/` directory at the
 local clone's root before scanning by hand, and use its
-`manifest.json`/`GRAPH_REPORT.md`/`graph.json` as a map of the codebase —
+`manifest.json`/`GRAPH_REPORT.md`/`graph.json` as a map of the codebase -
 cheaper than rediscovering the same structure file-by-file. It's a lookup, not
 a replacement for the diff itself, and it's optional: skip it when it isn't
 there. An agent with no shell (`bash: deny`), like conflict-analyst, has
@@ -46,7 +46,7 @@ greeting, no "I'll start by..." before a command, no restating a tool's
 output in prose before acting on it, no closing recap beyond whatever
 structured output the agent's file asks for. A one-line note earns its keep
 only when it flags something the person reading the transcript actually
-needs — a genuine surprise, a risk, a dead end being abandoned — never as a
+needs - a genuine surprise, a risk, a dead end being abandoned - never as a
 preamble to work that's about to happen anyway. This is not a style
 preference: real usage has seen a single review run into the hundreds of
 thousands of tokens, and narration between tool calls is pure overhead on
@@ -55,7 +55,7 @@ investigation is the job; prose describing that investigation as it happens
 is not.
 
 **Every review states its scale.** `pr-reviewer` and `doc-reviewer` add
-`**Scale:** normal | large — <why>` beside the verdict and impact lines. PRISM reads it
+`**Scale:** normal | large - <why>` beside the verdict and impact lines. PRISM reads it
 and enforces it after parsing (`orchestrator.resolve_scale` / `enforce_scale`): a large
 change is impact 8 or more; a large pull request keeps its verdict and is merged only
 once a person approves it, and a large document is never an approval. A document

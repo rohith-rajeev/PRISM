@@ -1,4 +1,4 @@
-"""The Google Chat webhook notification — a courtesy, not part of the
+"""The Google Chat webhook notification - a courtesy, not part of the
 review, so every test here is really about one invariant: nothing it does
 can ever affect the pipeline that produced the summary.
 """
@@ -44,14 +44,14 @@ class CardShape(unittest.TestCase):
                             reason="verdict blocks merge")
         widgets = card["sections"][0]["widgets"]
         self.assertEqual(widgets[0]["decoratedText"]["text"],
-                         "Not merged — verdict blocks merge")
+                         "Not merged - verdict blocks merge")
         self.assertEqual(widgets[0]["decoratedText"]["startIcon"]["materialIcon"]["name"],
                          "block")
         self.assertEqual(widgets[1]["decoratedText"]["startIcon"]["materialIcon"]["name"],
                          "cancel")
 
     def test_review_skipped_by_configuration_has_no_verdict_widget(self):
-        """Verdict/impact are meaningless with no review having run —
+        """Verdict/impact are meaningless with no review having run -
         showing them would misrepresent a deliberate bypass as a result."""
         card = n.build_card("repo", "12", do_review=False, merged=True)
         widgets = card["sections"][0]["widgets"]

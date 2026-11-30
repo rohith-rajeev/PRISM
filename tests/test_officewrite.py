@@ -118,7 +118,7 @@ class Base(unittest.TestCase):
 
 
 class DocxTests(Base):
-    LINES = ["## Summary", "Overall <fine> & ready — naïve café 日本語", "",
+    LINES = ["## Summary", "Overall <fine> & ready - naïve café 日本語", "",
              "### Findings", "- Missing \"refund\" rule", "- Bad\x00ch\x0bar\x1fs", "plain"]
 
     def setUp(self):
@@ -187,7 +187,7 @@ class DocxTests(Base):
     def test_extract_text_round_trip_in_order(self):
         text = self.extract(self.out, ".docx")
         order = ["Refund policy", "Refunds within 30 days.", "| Cell A | Cell B |", "Closing line.",
-                 "# " + O.SECTION_TITLE, "## Summary", "Overall <fine> & ready — naïve café 日本語",
+                 "# " + O.SECTION_TITLE, "## Summary", "Overall <fine> & ready - naïve café 日本語",
                  "### Findings", "• Missing \"refund\" rule", "• Badchars", "plain"]
         pos = -1
         for item in order:
@@ -220,7 +220,7 @@ class DocxTests(Base):
 
 
 class XlsxTests(Base):
-    ROWS = [["Severity", "Finding"], ["High", "Refund <30 days> & tax — café"],
+    ROWS = [["Severity", "Finding"], ["High", "Refund <30 days> & tax - café"],
             ["Low", "bad\x01char\x0c"], [], ["", "skip first"]]
 
     def setUp(self):
@@ -273,7 +273,7 @@ class XlsxTests(Base):
         self.assertIn("## Sheet: Edge cases (hidden sheet)", text)
         tail = text.split(f"## Sheet: {O.SECTION_TITLE}\n", 1)[1]
         self.assertEqual(tail.splitlines()[:4], ["Severity | Finding",
-                                                 "High | Refund <30 days> & tax — café",
+                                                 "High | Refund <30 days> & tax - café",
                                                  "Low | badchar", " | skip first"])
         self.assertLess(text.index("Name | Refund"), text.index(O.SECTION_TITLE))
 

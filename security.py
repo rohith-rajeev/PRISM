@@ -48,7 +48,7 @@ LINE_FORMAT = ("**Standards:** ASVS: <conclusion> · Top 10: <conclusion> · "
 _GUIDE = "\n".join(f"- {full}: {what}." for _k, _n, full, what in STANDARDS)
 _CONCLUSION = (
     "For each standard the conclusion is one of: `met` (you checked and found nothing), "
-    "the ids of your findings that break it, or `n/a — <why>` when the change or "
+    "the ids of your findings that break it, or `n/a - <why>` when the change or "
     "document touches nothing it covers (for example AWS for a change with no "
     "infrastructure). Name the control in a finding that breaks one, e.g. "
     "\"(OWASP A01:2021)\", \"(ASVS V5.3.4)\", \"(CIS AWS 2.1.1)\", \"(AWS FSBP S3.8)\", "
@@ -72,13 +72,13 @@ DOC_TEXT = (
 REASK_PROMPT = (
     "PRISM could not find your Standards line. Changing nothing else about your review, "
     "send exactly this one line and nothing else, with one conclusion per standard (`met`, "
-    "the ids of your findings that break it, or `n/a — <why>`):\n" + LINE_FORMAT)
+    "the ids of your findings that break it, or `n/a - <why>`):\n" + LINE_FORMAT)
 
 # The last "Standards:" line in a report (bold or not, as a bullet or not).
 STANDARDS_RE = re.compile(r"^[\s>*_`-]*\**Standards\**\s*[:：]\**\s*(.+?)\s*$",
                           re.IGNORECASE | re.MULTILINE)
 # A standard counts as answered only when its label is followed by its own conclusion
-# ("ASVS: met") - a passing mention ("SSDF: n/a — no AWS code") is not an answer.
+# ("ASVS: met") - a passing mention ("SSDF: n/a - no AWS code") is not an answer.
 _SEP = r"[^·;:|]{0,24}[:：]"
 _LABEL_RE = {
     "asvs": re.compile(r"\bASVS\b" + _SEP, re.IGNORECASE),

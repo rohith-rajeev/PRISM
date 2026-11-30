@@ -1,4 +1,4 @@
-# PRISM v7.0 — Functional requirements
+# PRISM v7.0 - Functional requirements
 
 **Status:** ready to build  
 **Baseline:** PRISM 6.5.1, as shipped (desktop app, command line, and `prism-aws-alerts`)  
@@ -44,7 +44,7 @@ These facts are true in 6.5.1 and stay true unless a requirement below says othe
 
 ---
 
-## 3. Document review — files that are not already on a branch
+## 3. Document review - files that are not already on a branch
 
 **FR-DOC-IN.** A document review can start from a file the user drops on the form or chooses with an upload control, as well as from a path already in a repository.
 
@@ -90,7 +90,7 @@ These facts are true in 6.5.1 and stay true unless a requirement below says othe
 
 ---
 
-## 4. Document review — who owns the request
+## 4. Document review - who owns the request
 
 **FR-OWN.** Every document-review message names the owner of the request, so a chat reader can see who should act.
 
@@ -114,7 +114,7 @@ The owner is the person responsible for the document and for answering the revie
 
 ---
 
-## 5. Document review — chat card layout
+## 5. Document review - chat card layout
 
 **FR-CARD.** The document-review Google Chat card presents one decision, who owns it, and where the documents are, in a layout that a reader can scan without the card filling the screen.
 
@@ -147,7 +147,7 @@ Today the card is a single vertical list: role, reviewer, verdict, impact, comme
 
 ---
 
-## 6. Document review — the decision is binary
+## 6. Document review - the decision is binary
 
 **FR-VER.** A document review ends in exactly one of two decisions: **Approve** or **Request changes**.
 
@@ -174,7 +174,7 @@ Approve means work may start from this document. Request changes means work may 
 
 **FR-VER-6.** On an incremental review, the same rule is applied to the comments that remain after the verification pass. A previous version’s heading is left as it was written, including a historical “Approve with comments” from a 6.5.1 run. The new version uses only Approve or Request changes. The chat card and the job show the new version’s decision.
 
-**FR-VER-7.** The chat card and the job state the meaning in the same words every time: Approve — work may start; Request changes — work may not start. The decision is not conveyed by an emoji alone.
+**FR-VER-7.** The chat card and the job state the meaning in the same words every time: Approve - work may start; Request changes - work may not start. The decision is not conveyed by an emoji alone.
 
 ### Acceptance
 
@@ -430,11 +430,11 @@ These bind every requirement above.
 
 GitLab is the priority the request called out, and the document-decision rule changes a gate other work displays. A practical order:
 
-1. **FR-VER** and **FR-SCALE** — both change what “approved” means, and GitLab merge must enforce them from the first GitLab merge.
-2. **FR-GL** — host detection, credentials, description update, fast-forward merge, doctor.
-3. **FR-OWN** and **FR-CARD** — the chat card is rebuilt once, with the owner and the two document decisions.
-4. **FR-DOC-IN** — upload and drop, then the write rules for files that are not on a branch.
-5. **FR-CHAT** — the OUTPUT title, the 70/30 CHAT pane on both job details screens, the written colleague tone, and the running-job command, after findings have a stable shape.
-6. **FR-ALERT** — configuration and the develop pipeline mapping; no change to the Lambda contract if the existing branch routing is used as specified.
+1. **FR-VER** and **FR-SCALE** - both change what “approved” means, and GitLab merge must enforce them from the first GitLab merge.
+2. **FR-GL** - host detection, credentials, description update, fast-forward merge, doctor.
+3. **FR-OWN** and **FR-CARD** - the chat card is rebuilt once, with the owner and the two document decisions.
+4. **FR-DOC-IN** - upload and drop, then the write rules for files that are not on a branch.
+5. **FR-CHAT** - the OUTPUT title, the 70/30 CHAT pane on both job details screens, the written colleague tone, and the running-job command, after findings have a stable shape.
+6. **FR-ALERT** - configuration and the develop pipeline mapping; no change to the Lambda contract if the existing branch routing is used as specified.
 
 Each step is acceptable on its own scenarios before the next step starts. FR-GL is not done until a large GitLab change is refused under FR-SCALE and a CodeCommit merge still passes its existing tests.

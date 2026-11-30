@@ -37,10 +37,10 @@ ROOT = HERE.parent
 
 # The report from the incident, verbatim.
 INCIDENT = """**Verdict:** ⚠️ Approve with comments
-**Impact score:** 1/10 — no code was reviewed, so this score is a placeholder and not a risk assessment.
+**Impact score:** 1/10 - no code was reviewed, so this score is a placeholder and not a risk assessment.
 
 ### Findings (most severe first)
-- **[Medium] Review coverage — `n/a`** I could not read the diff, so this PR has no code findings and no verdict based on its contents. Treat the verdict above as a placeholder and run the review again before merging.
+- **[Medium] Review coverage - `n/a`** I could not read the diff, so this PR has no code findings and no verdict based on its contents. Treat the verdict above as a placeholder and run the review again before merging.
 
 ### Summary
 The review did not complete. No PRISM-prepared block was supplied, and my `git fetch` timed out after 120s. The local `origin/develop...origin/ai_native/LLPMS-2891_PR_void` diff, stat and commit list then returned empty output. I could not get the diff by any other route, so I have not checked correctness, security, tests, infra or impact. The PR's status and any merge conflicts are also unchecked.
@@ -50,10 +50,10 @@ Do you want me to update the PR description with this report? I'd advise against
 """
 
 GOOD = """**Verdict:** ⚠️ Approve with comments
-**Impact score:** 3/10 — small, isolated
+**Impact score:** 3/10 - small, isolated
 
 ### Findings (most severe first)
-- **[Medium] Failure handling — `svc/pay.py:41`** The retry swallows the timeout. Add a bounded retry.
+- **[Medium] Failure handling - `svc/pay.py:41`** The retry swallows the timeout. Add a bounded retry.
 
 ### Summary
 Adds a retry around the payment call. Coverage: svc/pay.py, tests/test_pay.py and the migration; all 3 changed files reviewed.
@@ -82,14 +82,14 @@ class Detection(unittest.TestCase):
                 "There is no verdict based on its contents.",
                 "I have not checked correctness, security or tests.",
                 "I have not reviewed any of the code.",
-                "- **[Medium] Review coverage — `n/a`** nothing",
+                "- **[Medium] Review coverage - `n/a`** nothing",
                 "Coverage: 0 changed files reviewed.",
                 "Coverage: 0 of 14 files reviewed.",
                 "0 changed files were reviewed",
                 "The review did not complete.",
         ):
             with self.subTest(sentence):
-                r = o.parse_review_output("**Verdict:** ✅ Approve\n**Impact score:** 2/10 — x\n"
+                r = o.parse_review_output("**Verdict:** ✅ Approve\n**Impact score:** 2/10 - x\n"
                                           + sentence + "\n")
                 self.assertTrue(r.incomplete_reason, sentence)
                 self.assertFalse(r.merge_allowed())
@@ -110,23 +110,23 @@ class Detection(unittest.TestCase):
     def test_real_reviews_are_never_flagged(self):
         for name, text in {
             "a clean approval with no coverage line":
-                "**Verdict:** ✅ Approve\n**Impact score:** 2/10 — small\n",
+                "**Verdict:** ✅ Approve\n**Impact score:** 2/10 - small\n",
             "an ordinary review with findings and coverage": GOOD,
             "a finding that mentions a placeholder in the code":
-                "**Verdict:** ⚠️ Approve with comments\n**Impact score:** 3/10 — x\n"
-                "- **[Low] Config — `a.yml:3`** A placeholder password is committed.\n",
+                "**Verdict:** ⚠️ Approve with comments\n**Impact score:** 3/10 - x\n"
+                "- **[Low] Config - `a.yml:3`** A placeholder password is committed.\n",
             "coverage of ten files (starts with 1, not 0)":
-                "**Verdict:** ✅ Approve\n**Impact score:** 2/10 — x\n### Summary\n"
+                "**Verdict:** ✅ Approve\n**Impact score:** 2/10 - x\n### Summary\n"
                 "Coverage: 10 changed files reviewed.\n",
             "a file the reviewer could not read, not the diff":
-                "**Verdict:** ✅ Approve\n**Impact score:** 2/10 — x\n### Summary\n"
+                "**Verdict:** ✅ Approve\n**Impact score:** 2/10 - x\n### Summary\n"
                 "I could not read the changes to logo.png (binary). Coverage: 4 of 5 files.\n",
             "files it did not reach":
-                "**Verdict:** ⚠️ Approve with comments\n**Impact score:** 4/10 — x\n### Summary\n"
+                "**Verdict:** ⚠️ Approve with comments\n**Impact score:** 4/10 - x\n### Summary\n"
                 "Coverage: auth and billing; I did not get to the docs folder.\n",
             "a request for changes":
-                "**Verdict:** 🔴 Request changes\n**Impact score:** 7/10 — x\n"
-                "- **[High] x — `a:1`** boom\n",
+                "**Verdict:** 🔴 Request changes\n**Impact score:** 7/10 - x\n"
+                "- **[High] x - `a:1`** boom\n",
         }.items():
             with self.subTest(name):
                 r = o.parse_review_output(text)
@@ -135,8 +135,8 @@ class Detection(unittest.TestCase):
 
     def test_a_cut_short_wrap_up_with_findings_is_kept_as_a_partial_review(self):
         """Only the whole-review phrase is relaxed for a wrap-up; it still never merges."""
-        wrap = ("**Verdict:** ⚠️ Approve with comments\n**Impact score:** 4/10 — partial\n"
-                "- **[Medium] x — `a.py:2`** a finding\n### Summary\nThe review did not complete: "
+        wrap = ("**Verdict:** ⚠️ Approve with comments\n**Impact score:** 4/10 - partial\n"
+                "- **[Medium] x - `a.py:2`** a finding\n### Summary\nThe review did not complete: "
                 "I reached a.py only.\n" + o.CUT_SHORT_MARKER + ": stalled]\n")
         r = o.parse_review_output(wrap)
         self.assertEqual(r.incomplete_reason, "")
@@ -218,13 +218,13 @@ class PipelineRefusesAnUnreadReview(Harness):
 
     def test_an_agent_declared_incomplete_review_fails_the_same_way(self):
         with self.assertRaises(o.ReviewIncomplete):
-            self.run_review("**Verdict:** ❓ Review incomplete\n**Impact score:** n/a — not reviewed\n"
+            self.run_review("**Verdict:** ❓ Review incomplete\n**Impact score:** n/a - not reviewed\n"
                             "### Summary\nThe fetch timed out. Coverage: 0 changed files reviewed.\n")
         self.assertEqual(self.merged + self.described, [])
 
     def test_a_cut_short_review_that_read_nothing_also_fails(self):
         with self.assertRaises(o.ReviewIncomplete):
-            self.run_review("**Verdict:** ✅ Approve\n**Impact score:** 1/10 — x\n"
+            self.run_review("**Verdict:** ✅ Approve\n**Impact score:** 1/10 - x\n"
                             "No code was reviewed.\n" + o.CUT_SHORT_MARKER + ": stalled]\n")
         self.assertEqual(self.merged + self.described, [])
 
@@ -442,7 +442,7 @@ class DocumentReviewsFollowTheSameRule(unittest.TestCase):
     def test_an_approval_that_admits_it_read_nothing_is_not_committed(self):
         before = self.history()
         with self.assertRaises(RuntimeError):
-            self.run_job("**Verdict:** ✅ Approve\n**Impact score:** 1/10 — placeholder\n\n"
+            self.run_job("**Verdict:** ✅ Approve\n**Impact score:** 1/10 - placeholder\n\n"
                          "<<<PRISM-REVIEW>>>\n### Summary\nI could not read the document, so "
                          "there are no comments.\n<<<END-PRISM-REVIEW>>>\n")
         self.assertEqual(self.history(), before)
