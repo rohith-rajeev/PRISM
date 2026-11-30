@@ -565,7 +565,7 @@ are in, on the branch you have checked out.
     prism docs docs/spec.md                          one document, here
     prism docs docs/spec.md docs/decomp.md --branch feat/specs
     prism docs --be docs/spec.md --fe docs/ui.md     backend and frontend
-    prism docs docs/spec.md --persona architect      as the Architect (ba, architect, qa)
+    prism docs docs/spec.md --persona architect      as the Architect (ba, architect, qa, comprehensive)
     prism docs docs/spec.md --persona qa --requirements docs/reqs --no-push
     prism docs docs/spec.md --dry-run                review only, write nothing
     prism docs docs/spec.md -d                       in the background

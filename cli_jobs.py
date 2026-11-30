@@ -124,7 +124,8 @@ def _docs_spec_from_dict(data):
                        and any(t.has_repo for t in targets)):
         raise ValueError("saved document job has no targets")
     try:
-        persona = docreview.normalise_persona(data.get("persona"))
+        # A record from before personas has none: it ran as the Business Analyst.
+        persona = docreview.normalise_persona(data.get("persona") or "ba")
     except ValueError:
         persona = docreview.DEFAULT_PERSONA        # a record from a newer or hand-edited build
     return docreview.DocJobSpec(
@@ -340,7 +341,7 @@ def label(record):
              if t.get("local_repo") else "Uploaded documents") for t in targets) or "?"
         count = sum(len(t.get("files") or []) + len(t.get("uploads") or []) for t in targets)
         try:
-            who = docreview.persona_label(docreview.normalise_persona(spec.get("persona")))
+            who = docreview.persona_label(docreview.normalise_persona(spec.get("persona") or "ba"))
         except ValueError:
             who = docreview.persona_label(docreview.DEFAULT_PERSONA)
         return f"Docs · {who} · {names} · {count} file{'' if count == 1 else 's'}"

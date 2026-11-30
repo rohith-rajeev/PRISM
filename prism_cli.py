@@ -800,7 +800,8 @@ def _add_docs_options(p):
                         "in the repository, with the review in it; repeat per file. Without "
                         "it the review goes into a local copy only")
     p.add_argument("--persona", metavar="NAME",
-                   help="who reviews: ba (Business Analyst, functional; the default), "
+                   help="who reviews: comprehensive (all three, each written as its own "
+                        "section; the default), ba (Business Analyst, functional), "
                         "architect (technical) or qa (quality)")
     p.add_argument("--requirements", metavar="DIR",
                    help="optional: the folder holding the requirements the documents were "
@@ -845,7 +846,8 @@ def build_parser():
         "docs", help="review a spec or requirement document",
         description="Review requirement-decomposition documents or specs against the "
                     "codebase and, if you give them, the requirements they came from, as a "
-                    "Business Analyst, Architect or QA (--persona), always checking security, "
+                    "Business Analyst, Architect, QA or all three (--persona "
+                    "comprehensive), always checking security, "
                     "stability and scalability. The review is written "
                     "into each document as a 'PRISM review comments' section, committed as "
                     "PRISM-<run id>: <message> and pushed - an aid to your own review, not a "
@@ -877,7 +879,7 @@ def build_parser():
                          "'default' selects the engine's default model)")
     rt.add_argument("--persona", metavar="NAME", default=None,
                     help="a document review only: rerun it as another reviewer role - "
-                         "ba, architect or qa (default: the job's own)")
+                         "ba, architect, qa or comprehensive (default: the job's own)")
 
     a = sub.add_parser("ask", help="ask the reviewer about a finished job (read-only)")
     a.add_argument("job_id")

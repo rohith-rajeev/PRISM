@@ -230,8 +230,8 @@ class DocFormLayout(unittest.TestCase):
 
     def test_the_reviewer_persona_is_chosen_with_one_click_and_reaches_the_job(self):
         self._ready_form()
-        self.assertEqual(self.form.build_spec().persona, "ba")             # the default
-        self.assertEqual(list(self.form.persona_btns), ["ba", "architect", "qa"])
+        self.assertEqual(self.form.build_spec().persona, "comprehensive")   # the default
+        self.assertEqual(list(self.form.persona_btns), ["comprehensive", "ba", "architect", "qa"])
         for key, word in (("architect", "Technical"), ("qa", "Quality"), ("ba", "Functional")):
             self.form.persona_btns[key]._click(None)
             self.assertEqual(self.form.build_spec().persona, key)
