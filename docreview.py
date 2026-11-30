@@ -694,31 +694,49 @@ def professionalise(body):
     return "\n".join(out)
 
 
-# A document review ends in exactly one of two decisions (FR-VER). Approve: work may
-# start from this document. Request changes: work may not start until the open
-# findings are addressed and the document is reviewed again. There is no third one:
-# "Approve with comments" read as permission to proceed while a Major was open, and
-# a Blocker is a comment, not a decision.
+# A document review ends in one of three decisions (FR-VER). Approve: work may start
+# from this document. Request changes: work may not start until the open findings are
+# addressed and the document is reviewed again. Manual approval needed (v7.2.3): no
+# Blocker or Major comment is open, but what the document asks to build is large or
+# high-impact, so a person decides whether work may start - PRISM never approves it on
+# its own. "Approve with comments" is still not a decision (it read as permission to
+# proceed while a Major was open), and a Blocker is a comment, not a decision.
 DECISION_APPROVE = "approve"
 DECISION_CHANGES = "request-changes"
-DECISIONS = (DECISION_APPROVE, DECISION_CHANGES)
-_DECISION_WORDS = {DECISION_APPROVE: "Approve", DECISION_CHANGES: "Request changes"}
+DECISION_MANUAL = "manual-approval"
+DECISIONS = (DECISION_APPROVE, DECISION_CHANGES, DECISION_MANUAL)
+_DECISION_WORDS = {DECISION_APPROVE: "Approve", DECISION_CHANGES: "Request changes",
+                   DECISION_MANUAL: "Manual approval needed"}
 _DECISION_MEANING = {DECISION_APPROVE: "work may start",
-                     DECISION_CHANGES: "work may not start"}
-_DECISION_GLYPH = {DECISION_APPROVE: "✅", DECISION_CHANGES: "🔴"}
+                     DECISION_CHANGES: "work may not start",
+                     DECISION_MANUAL: "a person decides whether work may start"}
+_DECISION_GLYPH = {DECISION_APPROVE: "✅", DECISION_CHANGES: "🔴", DECISION_MANUAL: "🟠"}
+# How the decisions combine over a run: the most cautious one wins.
+_DECISION_RANK = {DECISION_APPROVE: 0, DECISION_MANUAL: 1, DECISION_CHANGES: 2}
 
 
-def decide(counts, partial=False, large=False):
+def high_impact(impact):
+    """True for an impact score at or above the threshold at which a person must
+    approve (the same one a pull request's merge uses)."""
+    n = O.impact_number(impact)
+    return n is not None and n >= O.HIGH_IMPACT_THRESHOLD
+
+
+def decide(counts, partial=False, large=False, impact=None):
     """The decision for one document, from its OPEN comments - PRISM's, never the reviewer's.
 
     Any open Blocker or Major comment means Request changes; so does a review PRISM had
-    to cut short (parts were not read) and a change classified as large or expensive.
-    Otherwise - only Minor, only Suggestion, or no comments - Approve. `counts` are the
-    comments that remain open: carried forward, partly resolved and not assessed ones
-    count; resolved and withdrawn ones are not in the body's comment list at all.
+    to cut short (parts were not read). With none of those, a change classified as large
+    or expensive, or an impact of HIGH_IMPACT_THRESHOLD (7) or more, is Manual approval
+    needed: the comments are settled and only the size of the change is in question, so
+    a person decides. Otherwise - only Minor, only Suggestion, or no comments - Approve.
+    `counts` are the comments that remain open: carried forward, partly resolved and not
+    assessed ones count; resolved and withdrawn ones are not in the body's comment list.
     """
-    if partial or large or counts.get("Blocker") or counts.get("Major"):
+    if partial or counts.get("Blocker") or counts.get("Major"):
         return DECISION_CHANGES
+    if large or high_impact(impact):
+        return DECISION_MANUAL
     return DECISION_APPROVE
 
 
@@ -733,9 +751,10 @@ def decision_meaning(key):
 
 def verdict_label(key):
     """The decision as shown everywhere, in the same words every time (FR-VER-7):
-    "✅ Approve — work may start" / "🔴 Request changes — work may not start".
+    "✅ Approve — work may start" / "🔴 Request changes — work may not start" /
+    "🟠 Manual approval needed — a person decides whether work may start".
 
-    Anything that is not one of the two decisions reads as Request changes: a document
+    Anything that is not one of the decisions reads as Request changes: a document
     decision is never rosier than PRISM can show it to be.
     """
     key = key if key in DECISIONS else DECISION_CHANGES
@@ -1412,11 +1431,12 @@ def review_document(prompt, project_dir, emit, model, control, meter, ask=None, 
 # ---- the pipeline ------------------------------------------------------------
 
 def _worst(keys):
-    """The run's decision: Request changes when any document's is, else Approve."""
-    keys = list(keys)
+    """The run's decision: Request changes when any document's is, else Manual approval
+    needed when any document's is, else Approve. An unknown key counts as Request changes."""
+    keys = [k if k in DECISIONS else DECISION_CHANGES for k in keys]
     if not keys:
         return ""
-    return DECISION_APPROVE if all(k == DECISION_APPROVE for k in keys) else DECISION_CHANGES
+    return max(keys, key=_DECISION_RANK.__getitem__)
 
 
 def _read(path):
@@ -1952,11 +1972,11 @@ def _pipeline(project_dir, targets, requirements_path="", model=None,
             for line in O.enforce_scale(res, kind="docs"):
                 emit(line)
             large = res.scale == O.SCALE_LARGE
-            key = decide(counts, partial=partial, large=large)
+            key = decide(counts, partial=partial, large=large, impact=res.impact_score)
             said = O.normalise_verdict(res.verdict_raw) if res.verdict_raw else ""
             said_ok = said in ("approve", "approve-with-comments")
             said_no = said in ("request-changes", "block")
-            if (said_ok and key != DECISION_APPROVE) or (said_no and key == DECISION_APPROVE):
+            if (said_ok and key == DECISION_CHANGES) or (said_no and key == DECISION_APPROVE):
                 # The reviewer's own wording never decides (FR-VER-4); say so without
                 # repeating a label the document decision no longer has.
                 emit(f"⚠ The reviewer's verdict line does not decide a document review. "
@@ -1964,13 +1984,21 @@ def _pipeline(project_dir, targets, requirements_path="", model=None,
                      + (", the partial review" if partial else "")
                      + (" and the large scale" if large else "")
                      + f", is {decision_words(key)}.")
-            if large:
-                plain = not (counts.get("Blocker") or counts.get("Major"))
-                body += ("\n\n> 🔴 **Request changes — the change is large or expensive** to "
-                         "build, roll back or review safely as specified, so work may not "
-                         "start from this document as it stands"
-                         + (", even though no Blocker or Major comment is open" if plain else "")
-                         + "." + (f" Scale: {res.scale_reason}" if res.scale_reason else ""))
+            if key == DECISION_MANUAL:
+                why = ("the change is large or expensive to build, roll back or review "
+                       "safely as specified" if large else
+                       f"its impact is {O.impact_number(res.impact_score)}/10")
+                body += ("\n\n> 🟠 **Manual approval needed** — no Blocker or Major comment "
+                         f"is open, but {why}. PRISM does not approve it on its own: a person "
+                         "decides whether work may start from this document."
+                         + (f" Scale: {res.scale_reason}" if large and res.scale_reason else ""))
+                emit(f"⚠ {rel}: manual approval needed - no Blocker or Major comment is open, "
+                     f"but {why}. A person decides whether work may start.")
+            elif large:
+                body += ("\n\n> 🔴 **The change is also large or expensive** to build, roll "
+                         "back or review safely as specified: once the open comments are "
+                         "resolved, a person still has to approve it."
+                         + (f" Scale: {res.scale_reason}" if res.scale_reason else ""))
             if partial:
                 body += ("\n\n> ⚠️ **Partial review:** the reviewer ran out of time, so parts "
                          "of the document were not examined (see Coverage). A partial review "
@@ -2141,11 +2169,12 @@ def _pipeline(project_dir, targets, requirements_path="", model=None,
                 pass
 
     worst = _worst([r["verdict_key"] for r in results])
-    if failed and worst == DECISION_APPROVE:
+    if failed and worst in (DECISION_APPROVE, DECISION_MANUAL):
         # A run in which a document was not reviewed is not an approval of the run:
         # work may not start from a document nobody read (FR-X-4).
         emit(f"⚠ {len(failed)} document(s) could not be reviewed, so the run's decision is "
-             f"Request changes even though every reviewed document is Approve.")
+             f"Request changes even though every reviewed document is "
+             f"{decision_words(worst)}.")
         worst = DECISION_CHANGES
     scores = [int(r["impact"]) for r in results if str(r["impact"]).isdigit()]
     blockers = sum(r["counts"]["Blocker"] for r in results)
@@ -2190,14 +2219,22 @@ def decision_reason(results, not_reviewed=0):
                 if total["Major"] else ""]
         bits = [b for b in bits if b]
         why.append(" and ".join(bits) + " open")
-    if any(r.get("scale") == O.SCALE_LARGE for r in results):
+    large = any(r.get("scale") == O.SCALE_LARGE for r in results)
+    high = [O.impact_number(r.get("impact")) for r in results if high_impact(r.get("impact"))]
+    if large:
         why.append("large or expensive change")
+    elif high:
+        why.append(f"high impact ({max(high)}/10)")
     if any(r.get("partial") for r in results):
         why.append("review cut short")
     if not_reviewed:
         why.append(f"{not_reviewed} document{'' if not_reviewed == 1 else 's'} not reviewed")
     if not why:
         return "No blocker or major comment open"
+    if why == ["large or expensive change"] or (high and not large and len(why) == 1):
+        # Manual approval needed: the comments are settled, only the size is in question.
+        return f"No blocker or major comment open, but {why[0]}: a person decides whether " \
+               f"work may start"
     text = "; ".join(why)
     return text[0].upper() + text[1:]
 

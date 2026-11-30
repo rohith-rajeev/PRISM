@@ -5893,15 +5893,21 @@ def _classify(text):
 def _verdict_colour(key):
     """Palette key for a verdict. Shared by the card and the jobs-list row so
     the two can never disagree about how severe a verdict looks."""
-    return {"approve": "good", "approve-with-comments": "warn",
+    return {"approve": "good", "approve-with-comments": "warn", "manual-approval": "warn",
             "request-changes": "bad", "block": "bad"}.get(key, "text")
 
 
 def _verdict_key_of(line):
     """Verdict key for colour-coding. Shares the orchestrator's classifier so
     the card can never disagree with the merge decision."""
+    if _MANUAL_RE.search(line or ""):
+        # A document's "Manual approval needed" is not an approval: it waits for a person.
+        return DR.DECISION_MANUAL
     key = normalise_verdict(line or "")
     return "" if key == "unknown" else key
+
+
+_MANUAL_RE = re.compile(r"manual approval|🟠", re.IGNORECASE)
 
 
 _BE_RE = re.compile(r"(^|[-_.])be([-_.]|$)|backend", re.IGNORECASE)

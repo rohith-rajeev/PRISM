@@ -290,17 +290,19 @@ Suggestion), each with a category and an id like `DR-3`, and what the reviewer
 read and did not reach. It is committed as `PRISM-<job id>: …` and pushed to the
 branch.
 
-**The decision** is one of two, set by PRISM from the open comments — the
-reviewer's own wording cannot change it:
+**The decision** is one of three, set by PRISM from the open comments, the scale and
+the impact — the reviewer's own wording cannot change it:
 
 | Decision | Meaning |
 |---|---|
 | ✅ Approve | Work may start. Only Minor comments, Suggestions, or none. |
-| 🔴 Request changes | Work may not start until the open comments are addressed and the document is reviewed again. Any open Blocker or Major, a large change, or a review cut short. |
+| 🔴 Request changes | Work may not start until the open comments are addressed and the document is reviewed again. Any open Blocker or Major, or a review cut short. |
+| 🟠 Manual approval needed | No Blocker or Major is open, but the change is large or its impact is 7/10 or more. PRISM does not approve it on its own: you decide whether work may start. |
 
 Minor comments and suggestions are still written when the decision is Approve.
 The decision in the job header covers all documents in the run (Request changes if
-any document's is), with the highest impact. Older reviews written before v7.0
+any document's is, else Manual approval needed if any document's is), with the highest
+impact. Older reviews written before v7.0
 keep their own wording (for example *Approve with comments*).
 
 **Reviewing again.** Run it again on the same documents after they change. Each

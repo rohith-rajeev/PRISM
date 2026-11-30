@@ -58,8 +58,11 @@ is not.
 `**Scale:** normal | large — <why>` beside the verdict and impact lines. PRISM reads it
 and enforces it after parsing (`orchestrator.resolve_scale` / `enforce_scale`): a large
 change is impact 8 or more; a large pull request keeps its verdict and is merged only
-once a person approves it, and a large document is never an approval. A document review's decision is PRISM's, never the reviewer's: Approve or Request
-changes, computed from the open comments (`docreview.decide`).
+once a person approves it, and a large document is never an approval. A document
+review's decision is PRISM's, never the reviewer's: Approve, Request changes, or Manual
+approval needed (no Blocker or Major open, but a large change or an impact of 7 or more,
+so a person decides), computed from the open comments, scale and impact
+(`docreview.decide`).
 
 **Security standards are an added layer.** On top of its full review (which they replace
 nothing of), every review - pull request or document - is validated against OWASP ASVS,

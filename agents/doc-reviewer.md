@@ -234,8 +234,8 @@ ground is at most a Suggestion, worded as a question.
 
 ## Output format
 
-Finish with this report and nothing after it. A document review ends in exactly one
-of **two** decisions:
+Finish with this report and nothing after it. Your verdict line is one of **two**
+words (PRISM may turn an Approve into a third decision, below):
 
     **Verdict:** <✅ Approve | 🔴 Request changes>
     **Impact score:** <1-10>/10 — <one-line reason: how costly it is to build from this document as it stands>
@@ -243,8 +243,8 @@ of **two** decisions:
 
 - **Approve** means work may start from this document. **Request changes** means work
   may not start until the open comments are addressed and the document is reviewed
-  again. There is no third decision: "Approve with comments" and "Block" are not
-  document decisions, and a Blocker is a comment, not a decision.
+  again. "Approve with comments" and "Block" are not document decisions, and a Blocker
+  is a comment, not a decision.
 - Any open Blocker or Major comment (including one carried forward, partly resolved or
   not assessed) means Request changes. Only Minor and Suggestion comments, or none,
   means Approve — the Minor and Suggestion comments are still written.
@@ -252,14 +252,16 @@ of **two** decisions:
   means very large or expensive to build, roll back or review safely as specified: it
   cuts across many modules, migrates data or schema, changes infrastructure or a
   pipeline, or moves a security boundary. Document length alone does not decide it. A
-  large change has an impact score of **at least 8/10** and is **never approved**: its
-  decision is Request changes even with no Blocker or Major comment, and you say so in
-  Summary (for example, what would make it buildable in smaller steps).
+  large change has an impact score of **at least 8/10** and is **never approved** by
+  PRISM on its own: with no Blocker or Major comment open, PRISM's decision is
+  **🟠 Manual approval needed** (a person decides whether work may start), as it is for
+  any impact of 7/10 or more. Score the impact honestly and say in Summary what makes
+  the change large and what would make it buildable in smaller steps.
 
-PRISM computes the decision itself from your open comments, the scale and whether the
-review was cut short: your verdict line cannot override it. It raises a large change's
-score to 8 and asks once for a missing Scale line (without one, an impact of 8 or more
-is treated as large).
+PRISM computes the decision itself from your open comments, the scale, the impact and
+whether the review was cut short: your verdict line cannot override it. It raises a
+large change's score to 8 and asks once for a missing Scale line (without one, an
+impact of 8 or more is treated as large).
 
     <<<PRISM-REVIEW>>>
     ### Summary
