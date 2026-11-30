@@ -16,8 +16,8 @@ and reads from it for the whole run; if that directory is incomplete or gets
 swept mid-run (a disk-cleanup tool, low disk space, macOS's own periodic
 temp-file reaper catching a cached extraction that sat untouched a few days),
 the app dies with "bundled agents missing" or similar, for no reason a user
-can fix from inside the app. An .app bundle from --onedir has no such step —
-it runs its files straight out of Contents/ — so this class of failure can't
+can fix from inside the app. An .app bundle from --onedir has no such step -
+it runs its files straight out of Contents/ - so this class of failure can't
 happen there. Linux and Windows keep --onefile (a portable single binary and
 a portable .exe) since neither platform's build has surfaced this.
 
@@ -53,13 +53,13 @@ def preflight():
     try:
         importlib.import_module("tkinter")   # probe: must be a real, working tkinter
     except ImportError:
-        fail("this Python has no tkinter — install it first "
+        fail("this Python has no tkinter - install it first "
              "(Debian/Ubuntu: sudo apt install python3-tk; macOS: use python.org "
              "or `brew install python-tk`; Windows: re-run the installer with tcl/tk)")
     try:
         importlib.import_module("PyInstaller")
     except ImportError:
-        fail(f"PyInstaller is missing — install it with:\n"
+        fail(f"PyInstaller is missing - install it with:\n"
              f"    {sys.executable} -m pip install -r {Path('desktop') / 'requirements-build.txt'}")
     for rel in ("app.py", "orchestrator.py", "jobs.py", "updater.py",
                 "prism_cli.py", "cli_jobs.py", "folderpicker.py", "docreview.py", "bundle.py",
@@ -70,7 +70,7 @@ def preflight():
                 Path("agents") / "doc-reviewer.md",
                 Path("docs") / "MANUAL.md"):
         if not (ROOT / rel).is_file():
-            fail(f"missing {rel} — run this from the PRISM checkout")
+            fail(f"missing {rel} - run this from the PRISM checkout")
 
 
 def certifi_bundle():
@@ -156,7 +156,7 @@ def main():
         elif stale.exists():
             stale.unlink()
 
-    # The whole agents folder rides along as data — one file per pipeline step —
+    # The whole agents folder rides along as data - one file per pipeline step -
     # and orchestrator.py finds it via sys._MEIPASS. PyInstaller's --add-data separator is ':' on POSIX
     # and ';' on Windows.
     agent_src = ROOT / "agents"
@@ -164,7 +164,7 @@ def main():
     manual_src = ROOT / "docs" / "MANUAL.md"
     cacert = certifi_bundle()
     if not cacert:
-        print("warning: certifi not installed — this build will rely on the "
+        print("warning: certifi not installed - this build will rely on the "
               "OS's own certificate store for update checks, which is known "
               "to be missing on a fresh macOS install "
               f"(pip install -r {Path('desktop') / 'requirements-build.txt'})")
@@ -246,7 +246,7 @@ def main():
         else:
             size = p.stat().st_size
         print(f"  {p}  ({size / 1048576:.1f} MiB)")
-    print("\nPRISM still needs `opencode`, `aws` and `git` on PATH at run time — "
+    print("\nPRISM still needs `opencode`, `aws` and `git` on PATH at run time - "
           "the bundle ships the UI, not those tools.")
 
 

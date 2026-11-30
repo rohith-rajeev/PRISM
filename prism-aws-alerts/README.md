@@ -23,16 +23,16 @@ right thread in every chat that received the original merge card.
 
 All resources are new (`prism-aws-alerts-*` by default) and independent of any
 other IaC-managed stacks in the same AWS account (e.g. a SAM or CDK
-application) — nothing here is imported from or attached to them.
+application) - nothing here is imported from or attached to them.
 
 ## How it works
 
-1. **`pr-merge-notifier` Lambda** — triggered by an EventBridge rule matching
+1. **`pr-merge-notifier` Lambda** - triggered by an EventBridge rule matching
    `aws.codecommit` / `CodeCommit Pull Request State Change` events where
    `isMerged = True` and the destination branch is one watched by any
    `chat_targets` entry.
    - Calls `codecommit:GetPullRequest` to get the PR title/author and, more
-     importantly, `pullRequestTargets[].mergeMetadata.mergeCommitId` — the
+     importantly, `pullRequestTargets[].mergeMetadata.mergeCommitId` - the
      exact commit that landed on the branch (works regardless of merge
      strategy).
    - Posts a "Pull Request Merged" card to **every** chat target whose
@@ -41,27 +41,27 @@ application) — nothing here is imported from or attached to them.
      (30-day TTL by default) so the deployment step below knows which threads,
      in which chats, to reply to.
 
-2. **`deployment-notifier` Lambda** — triggered by an EventBridge rule
+2. **`deployment-notifier` Lambda** - triggered by an EventBridge rule
    matching `aws.codepipeline` / `CodePipeline Pipeline Execution State
    Change` events where `state = SUCCEEDED` or `FAILED`, for every pipeline
    listed in `pipeline_branches`.
    - Calls `codepipeline:GetPipelineExecution` to read the commit SHA the
      pipeline actually built.
    - Looks that commit up in DynamoDB. If found, posts a card in the
-     same style as the merge card — titled `{environment} deployment
+     same style as the merge card - titled `{environment} deployment
      {succeeded|failed}`, with a colour-coded **SUCCEEDED** (green) or
-     **FAILED** (red) status row, the PR, commit and author — **threaded
+     **FAILED** (red) status row, the PR, commit and author - **threaded
      onto** the original message in each recorded chat. The author is the PR
      author recorded by the merge alert, so both messages name the same
      person; the git commit author is only a fallback.
    - If the commit isn't found (e.g. a manual re-run on an old revision), it
      falls back to `pipeline_branches` to work out which branch was deployed
      and posts a standalone message to every chat watching that branch
-     instead — unless `post_unlinked_deployments = false`, in which case it's
+     instead - unless `post_unlinked_deployments = false`, in which case it's
      dropped.
 
 No SNS topics, CodeCommit notification rules, or existing EventBridge buses
-are touched — both rules run on the account's default event bus, which
+are touched - both rules run on the account's default event bus, which
 already receives these events natively.
 
 ## The develop group
@@ -132,7 +132,7 @@ With that in place:
    terraform apply
    ```
 
-Uses whatever AWS credentials are already active in your shell/CLI profile —
+Uses whatever AWS credentials are already active in your shell/CLI profile -
 no keys are hardcoded anywhere in this project.
 
 ## Environment variables (set on the Lambdas via Terraform)
@@ -148,7 +148,7 @@ no keys are hardcoded anywhere in this project.
 ## Notes / assumptions
 
 - "Merged" is detected via CodeCommit's native PR close event with
-  `isMerged: True` — no CodeCommit notification rule or SNS topic is needed,
+  `isMerged: True` - no CodeCommit notification rule or SNS topic is needed,
   EventBridge already receives this natively.
 - Correlation relies on each CodePipeline execution being triggered by, and
   building, a single push/merge to its branch (matches a typical

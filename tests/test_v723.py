@@ -15,7 +15,7 @@ from test_v65 import Capture  # noqa: E402
 from test_v70 import DocBase, doc_report  # noqa: E402
 
 Z = {s: 0 for s in D.SEVERITIES}
-MANUAL_LABEL = "🟠 Manual approval needed — a person decides whether work may start"
+MANUAL_LABEL = "🟠 Manual approval needed"
 
 
 class Decide(unittest.TestCase):
@@ -46,8 +46,7 @@ class Decide(unittest.TestCase):
     def test_the_reason_says_a_person_decides(self):
         self.assertEqual(
             D.decision_reason([{"counts": dict(Z, Minor=1), "scale": "large", "impact": "8"}]),
-            "No blocker or major comment open, but large or expensive change: a person "
-            "decides whether work may start")
+            "No blocker or major comment open, but large or expensive change")
         self.assertIn("high impact (7/10)", D.decision_reason(
             [{"counts": Z, "scale": "normal", "impact": "7"}]))
         self.assertEqual(D.decision_reason(
@@ -75,7 +74,8 @@ class Pipeline(DocBase):
                          "an Approve from the reviewer is not contradicted by it")
         body = json.dumps(cap.bodies[0], ensure_ascii=False)
         self.assertIn('"name": "pending"', body)
-        self.assertIn("Manual approval needed: a person decides whether work may start", body)
+        self.assertIn("Manual approval needed", body)
+        self.assertNotIn("a person decides", body)
 
     def test_a_large_document_with_a_major_open_is_request_changes_and_says_so(self):
         self.reports = [doc_report("🔴 Request changes", impact=5, scale="large",
@@ -105,7 +105,7 @@ class Desktop(unittest.TestCase):
         self.assertEqual(key, "manual-approval")
         self.assertEqual(A._verdict_colour(key), "warn")
         self.assertEqual(A._verdict_key_of("Manual approval needed"), "manual-approval")
-        self.assertEqual(A._verdict_key_of("✅ Approve — work may start"), "approve")
+        self.assertEqual(A._verdict_key_of("✅ Approve - work may start"), "approve")
         self.assertEqual(A._record_verdict_text(
             {"spec": {"kind": "docs"}, "verdict": "manual-approval"}), "Manual approval needed")
 

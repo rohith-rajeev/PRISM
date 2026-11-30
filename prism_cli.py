@@ -559,7 +559,7 @@ class Reporter:
         beats = 0
         while not self._stop_beat.wait(1.0):
             if CJ.stop_requested(self.id) and not self.control.cancelled():
-                self.line("\n■ Stop requested — terminating the current step…", "warn")
+                self.line("\n■ Stop requested - terminating the current step…", "warn")
                 self.control.cancel()
             beats += 1
             if beats >= CJ.HEARTBEAT_EVERY or self._pending:
@@ -623,6 +623,8 @@ class Reporter:
             self.set(verdict=raw, impact=m.group(2).strip() if m else "")
 
     def progress(self, stage, state):
+        if str(stage).startswith(DR.ROLE_STAGE_PREFIX):
+            return                      # a role's own state: for the desktop checklist
         if state == "active":
             self.set(stage=STAGE_NAMES.get(stage, stage))
 
@@ -669,7 +671,7 @@ def _install_signals(control, reporter):
     def handler(signum, _frame):
         if control.cancelled():
             raise KeyboardInterrupt
-        reporter.line("\n■ Stopping — terminating the current step… "
+        reporter.line("\n■ Stopping - terminating the current step… "
                       "(press Ctrl-C again to leave immediately)", "warn")
         control.cancel()
     for name in ("SIGINT", "SIGTERM"):
@@ -731,7 +733,7 @@ def execute(spec, job_id=None, quiet=False, runner=None, interactive=None):
         fields["findings"] = summary.get("findings") if isinstance(summary.get("findings"),
                                                                     list) else []
         shown = {k: v for k, v in summary.items() if k not in INTERNAL_SUMMARY_KEYS}
-        reporter.line(f"\n—— finished: {shown} ——", "ok")
+        reporter.line(f"\n-- finished: {shown} --", "ok")
     except KeyboardInterrupt:
         status, code = J.STOPPED, EXIT_STOPPED
         reporter.line("\n■ Run stopped.", "warn")
@@ -1228,7 +1230,7 @@ def cmd_ask(args):
                 **({"host": spec.host, "host_url": spec.host_url}
                    if getattr(spec, "is_gitlab", False) else {}))
         reason = followup_declined(reply) if getattr(spec, "kind", "pr") != "docs" else None
-        reporter.line(f"⛔ Not actioned — {reason}" if reason else "✔ Follow-up answered.",
+        reporter.line(f"⛔ Not actioned - {reason}" if reason else "✔ Follow-up answered.",
                       "warn" if reason else "ok")
         if sid:
             reporter.set(session_id=sid)
@@ -1259,7 +1261,7 @@ def record_details(record, log_text=None):
     elif docs:
         settings = spec.summary_bits()
         target = "; ".join(
-            (f"{t.label}: {t.repo_name} @ {t.branch}" if t.has_repo else t.label) + " — "
+            (f"{t.label}: {t.repo_name} @ {t.branch}" if t.has_repo else t.label) + " - "
             + ", ".join(list(t.files) + [f"{u.name} (uploaded)" for u in t.uploads])
             for t in spec.targets)
         host = ""

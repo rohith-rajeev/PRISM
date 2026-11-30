@@ -1,4 +1,4 @@
-"""Render PRISM's screens and save PNGs — a visual smoke test.
+"""Render PRISM's screens and save PNGs - a visual smoke test.
 
 Exists because the rendering differences that matter are per-platform: the
 rounded shapes and font metrics that look right on one OS can look wrong on
@@ -59,7 +59,7 @@ def build(root):
     pump(root, 0.8)
     spec = lambda pr, repo: J.JobSpec(project_dir=".", repo_name=repo, pr_id=pr)  # noqa: E731
     # Token totals are real numbers from a live run that hit millions of
-    # reasoning tokens on a single review — the formatting has to hold up at
+    # reasoning tokens on a single review - the formatting has to hold up at
     # that scale, not just for a tidy round number.
     rows = (("12948", "example-service-be", J.RUNNING, "⚠️ Approve with comments", "6/10",
              {"total": 3921713}),
@@ -95,6 +95,18 @@ def main(out_dir):
     pump(root, 1.0)
     ok &= grab(root, out / f"detail-{sys.platform}.png")
 
+    # A document review by all three roles, part way: the progress checklist.
+    import docreview as D  # noqa: E402
+    docs = manager.create(D.DocJobSpec(project_dir=".", targets=(
+        D.DocTarget("repo", "example-portal-fe", ".", "feature/refunds",
+                    ("docs/refunds.md",)),), owner="Priya"))
+    docs.status = J.RUNNING
+    docs.stages = {D.STAGE_DOC_REVIEW: "active", "role:ba": "done:approve",
+                   "role:architect": "writing", "role:qa": "reviewing"}
+    root.show_detail(docs.id)
+    pump(root, 1.0)
+    ok &= grab(root, out / f"detail-docs-roles-{sys.platform}.png")
+
     root.show_new()
     pump(root, 1.0)
     ok &= grab(root, out / f"newjob-{sys.platform}.png")
@@ -106,7 +118,7 @@ def main(out_dir):
 
     # Switch screens and capture with the bare minimum of event processing.
     # Hand-drawn widgets paint from their <Configure> handler, and macOS defers
-    # those on re-map — which left screens blank until an unrelated event
+    # those on re-map - which left screens blank until an unrelated event
     # forced an expose. This is the condition that exposed it; a correct build
     # shows a fully drawn screen here.
     # The reported sequence: new job -> jobs -> new job. The second visit is
@@ -118,7 +130,7 @@ def main(out_dir):
                      ("fastswitch-help", root.show_help),
                      ("fastswitch-detail", lambda: root.show_detail(1))):
         go()
-        root.update_idletasks()      # geometry only — no redraw events pumped
+        root.update_idletasks()      # geometry only - no redraw events pumped
         time.sleep(0.35)
         ok &= grab(root, out / f"{name}-{sys.platform}.png")
 

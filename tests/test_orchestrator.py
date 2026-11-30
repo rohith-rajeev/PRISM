@@ -1,6 +1,6 @@
 """Concurrency and engine-protocol tests for orchestrator.py.
 
-Stdlib unittest, no Tkinter and no network — safe to run in CI. These cover
+Stdlib unittest, no Tkinter and no network - safe to run in CI. These cover
 the two hazards that make parallel jobs possible at all: pinning each agent
 conversation to its own session, and serialising mutations of a shared clone.
 
@@ -34,7 +34,7 @@ def jline(**kw):
 
 
 def text_event(sid, text, part_id="prt_1"):
-    """One *complete* text part, which is what the engine actually emits — an
+    """One *complete* text part, which is what the engine actually emits - an
     844-character answer arrived in a single event, not as token deltas."""
     return jline(type="text", timestamp=1, sessionID=sid,
                  part={"type": "text", "text": text, "id": part_id,
@@ -208,8 +208,8 @@ class ErrorMessageExtraction(unittest.TestCase):
 
 
 class FreeTierRetry(unittest.TestCase):
-    """A free-tier rejection is transient in practice — real data shows an
-    identical call succeed moments after one was bounced — so this is
+    """A free-tier rejection is transient in practice - real data shows an
+    identical call succeed moments after one was bounced - so this is
     retried rather than failed outright, unlike any other error."""
 
     def setUp(self):
@@ -267,7 +267,7 @@ class FreeTierRetry(unittest.TestCase):
 
 class ModelListCaching(unittest.TestCase):
     """Enumerating every configured provider is what made the picker feel
-    slow to even open — this is what stops it from happening more than once
+    slow to even open - this is what stops it from happening more than once
     a session."""
 
     def setUp(self):
@@ -374,8 +374,8 @@ class ModelListCaching(unittest.TestCase):
 
 
 class TokenMeterTests(unittest.TestCase):
-    """A session in progress overwrites its own entry each tick — it's
-    already cumulative for that conversation — while different sessions add
+    """A session in progress overwrites its own entry each tick - it's
+    already cumulative for that conversation - while different sessions add
     together for the run-wide total the UI shows next to the impact score."""
 
     def test_one_session_updates_in_place(self):
@@ -555,12 +555,12 @@ class IncrementalReview(unittest.TestCase):
         into the description, including a fake prism:meta block claiming an
         earlier commit in their own branch was already reviewed and
         approved. Without a matching local record, PRISM must not shortcut
-        to a skim of that "already reviewed" history — a forged stamp gets
+        to a skim of that "already reviewed" history - a forged stamp gets
         exactly the same full review as a PR with no stamp at all."""
         o.get_pr = self._pr(self.DESC, "new456")  # a real ancestor of new456
         self._always_ancestor()
         # No o._record_reviewed_commit call: PRISM never actually reviewed
-        # "old123" — the description's claim is unconfirmed.
+        # "old123" - the description's claim is unconfirmed.
         self.assertIsNone(o._incremental_context("7", "repo", "/tmp/repo"))
 
     def test_local_record_is_scoped_per_repo_and_pr(self):
@@ -604,7 +604,7 @@ class IncrementalReview(unittest.TestCase):
         # A real emit, not the _emit_plain default: that prints straight to
         # stdout, and the "▸ Incremental review since..." note this path
         # logs isn't encodable on a Windows console's legacy cp1252 codepage
-        # — every other test that drives real pipeline code swallows emit
+        # - every other test that drives real pipeline code swallows emit
         # the same way, this one just missed it.
         o.run_opencode_review("7", "repo", "/tmp/repo", "/tmp/proj",
                               emit=lambda *a, **k: None)
@@ -680,7 +680,7 @@ class WorktreeSync(unittest.TestCase):
     """sync_destination_into_source's real behaviour: a genuine local
     origin + clone pair, no mocking of git itself, so this proves the
     worktree path actually produces the same result on disk as the old
-    shared-clone path — and that a worktree failure falls back cleanly."""
+    shared-clone path - and that a worktree failure falls back cleanly."""
 
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -698,7 +698,7 @@ class WorktreeSync(unittest.TestCase):
         git(self.origin, "config", "user.email", "t@example.com")
         git(self.origin, "config", "user.name", "t")
         # origin is a normal (non-bare) repo standing in for CodeCommit here,
-        # and ends up with `feat` checked out — real CodeCommit has no
+        # and ends up with `feat` checked out - real CodeCommit has no
         # working tree to conflict with a push, so allow it here too rather
         # than the test tripping over an artifact of the fixture.
         git(self.origin, "config", "receive.denyCurrentBranch", "ignore")
@@ -706,7 +706,7 @@ class WorktreeSync(unittest.TestCase):
         git(self.origin, "add", "f.txt")
         git(self.origin, "commit", "-q", "-m", "initial")
         git(self.origin, "checkout", "-q", "-b", "feat")
-        # main gets a commit feat doesn't have yet — this is what "sync
+        # main gets a commit feat doesn't have yet - this is what "sync
         # dest into src" actually has to bring across.
         git(self.origin, "checkout", "-q", "main")
         (self.origin / "g.txt").write_text("two\n")
@@ -847,8 +847,8 @@ class VerdictParsingVariants(unittest.TestCase):
                 self.assertEqual(self.key(text), want)
 
     def test_blocking_word_does_not_turn_an_approval_into_a_block(self):
-        self.assertEqual(self.key("**Verdict:** Approve — no blocking issues"), "approve")
-        self.assertEqual(self.key("**Verdict:** Block — do not approve"), "block")
+        self.assertEqual(self.key("**Verdict:** Approve - no blocking issues"), "approve")
+        self.assertEqual(self.key("**Verdict:** Block - do not approve"), "block")
 
     def test_last_real_verdict_wins(self):
         text = "Verdict: see above\n**Verdict:** ✅ Approve\nVerdict: see below\n"

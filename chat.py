@@ -116,7 +116,7 @@ def _finding_text(f):
         bits.append(where)
     if trace.get("section"):
         bits.append(f"section {trace['section']}")
-    return " · ".join(bits) + f" — {str(f.get('description', '')).strip()}"
+    return " · ".join(bits) + f" - {str(f.get('description', '')).strip()}"
 
 
 def snapshot(info):
@@ -148,12 +148,12 @@ def snapshot(info):
                        verdict or "not reported yet"))
     if info.get("impact"):
         lines.append(_line("Impact", f"{info['impact']}"
-                           + (f" — {info['impact_reason']}" if info.get("impact_reason") else "")))
+                           + (f" - {info['impact_reason']}" if info.get("impact_reason") else "")))
     if info.get("standards"):
         lines.append(_line("Security standards", info["standards"]))
     if info.get("scale"):
         lines.append(_line("Scale", f"{info['scale']}"
-                           + (f" — {info['scale_reason']}" if info.get("scale_reason") else "")))
+                           + (f" - {info['scale_reason']}" if info.get("scale_reason") else "")))
     if info.get("merged") is not None:
         lines.append(_line("Merged", "yes" if info.get("merged") else "no"))
     lines += [_line("Stopped because", info.get("stopped")), _line("Error", info.get("error"))]

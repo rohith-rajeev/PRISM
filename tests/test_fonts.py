@@ -1,4 +1,4 @@
-"""Font resolution — guards a bug that was fatal on one platform only.
+"""Font resolution - guards a bug that was fatal on one platform only.
 
 A blanket search-and-replace once rewrote the Windows preference list to
 reference the very global it is used to define, so `import app` raised
@@ -48,7 +48,7 @@ class FontResolution(unittest.TestCase):
                   if isinstance(n, ast.FunctionDef) and n.name == "_ui_family")
         for node in ast.walk(fn):
             if isinstance(node, ast.Name) and node.id == "_FAMILY":
-                self.fail("_ui_family must not reference _FAMILY — it defines it")
+                self.fail("_ui_family must not reference _FAMILY - it defines it")
 
     def test_picks_from_what_is_installed(self):
         sys.platform = "darwin"

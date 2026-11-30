@@ -19,18 +19,18 @@ import jobs as J  # noqa: E402
 import orchestrator as O  # noqa: E402
 
 REPORT = """**Verdict:** ✅ Approve
-**Impact score:** 4/10 — small
-**Scale:** normal — a small change to one module
+**Impact score:** 4/10 - small
+**Scale:** normal - a small change to one module
 
 <<<PRISM-REVIEW>>>
 ### Summary
 Looks fine overall.
 
 ### Blockers
-- **[Blocker] DR-{n}** · Gap · §2 Payments — REQ-7 has no spec. Evidence: docs/requirements/pay.md. Suggested fix: add one.
+- **[Blocker] DR-{n}** · Gap · §2 Payments - REQ-7 has no spec. Evidence: docs/requirements/pay.md. Suggested fix: add one.
 
 ### Major
-- **[Major] DR-{m}** · Feasibility · §3 — module does not exist. Evidence: src/x.py.
+- **[Major] DR-{m}** · Feasibility · §3 - module does not exist. Evidence: src/x.py.
 
 ### Coverage
 Read everything.
@@ -98,7 +98,7 @@ class Section(unittest.TestCase):
         """Reading a review back must return exactly what was written. Found by a
         live run: the generated header was being read back as part of the body,
         so every re-render nested the older reviews deeper."""
-        bodies = {1: "### Summary\nfirst\n- **[Major] DR-1** · Gap · s — a", 2: "### Summary\nsecond",
+        bodies = {1: "### Summary\nfirst\n- **[Major] DR-1** · Gap · s - a", 2: "### Summary\nsecond",
                   3: "### Summary\nthird"}
         text = "# Spec\n"
         for v in (1, 2, 3):
@@ -114,7 +114,7 @@ class Section(unittest.TestCase):
 
     def test_a_section_without_body_markers_is_still_read(self):
         legacy = (D.SECTION_START + "\n" + D._RUN_OPEN + '{"v":1,"id":"x"} -->\n'
-                  "- **[Major] DR-4** · Gap · s — a\n" + D._RUN_CLOSE + "\n" + D.SECTION_END)
+                  "- **[Major] DR-4** · Gap · s - a\n" + D._RUN_CLOSE + "\n" + D.SECTION_END)
         _b, runs, _a = D.split_document("# S\n" + legacy)
         self.assertEqual(D.open_findings(runs)[0][1], "DR-4")
 
@@ -146,21 +146,21 @@ class Section(unittest.TestCase):
 
 class Findings(unittest.TestCase):
     BODY = ("### Summary\nx\n\n### Previous comments\n"
-            "- **DR-1** · ✅ Resolved — fixed\n- **DR-2** · ❌ Still open — still\n\n"
-            "### Blockers\n- **[Blocker] DR-2** · Gap · §1 — still there.\n"
-            "### Minor\n- **[Minor] DR-5** · Ambiguity · §4 — vague.\n")
+            "- **DR-1** · ✅ Resolved - fixed\n- **DR-2** · ❌ Still open - still\n\n"
+            "### Blockers\n- **[Blocker] DR-2** · Gap · §1 - still there.\n"
+            "### Minor\n- **[Minor] DR-5** · Ambiguity · §4 - vague.\n")
 
     def test_counts_ignore_the_previous_comments_list(self):
         c = D.severity_counts(self.BODY)
         self.assertEqual((c["Blocker"], c["Major"], c["Minor"]), (1, 0, 1))
 
     def test_ids_are_never_reused_across_versions(self):
-        runs = [D.Run({"v": 2}, self.BODY), D.Run({"v": 1}, "- **[Major] DR-9** · Gap · x — y")]
+        runs = [D.Run({"v": 2}, self.BODY), D.Run({"v": 1}, "- **[Major] DR-9** · Gap · x - y")]
         self.assertEqual(D.next_finding_number(runs), 10)
         self.assertEqual(D.next_finding_number([]), 1)
 
     def test_open_findings_come_from_the_newest_review_only(self):
-        runs = [D.Run({"v": 2}, self.BODY), D.Run({"v": 1}, "- **[Major] DR-9** · Gap · x — y")]
+        runs = [D.Run({"v": 2}, self.BODY), D.Run({"v": 1}, "- **[Major] DR-9** · Gap · x - y")]
         self.assertEqual([i for _s, i, _l in D.open_findings(runs)], ["DR-2", "DR-5"])
 
     def test_wrapped_comment_is_kept_whole(self):
@@ -168,16 +168,16 @@ class Findings(unittest.TestCase):
         # shown the whole comment, not its first line (it said "fragments" and left
         # every comment open).
         body = ("### Blockers\n"
-                "- **[Blocker] DR-1** · Gap · Sec 4 — the problem\n"
+                "- **[Blocker] DR-1** · Gap · Sec 4 - the problem\n"
                 "  continues here. Evidence: REQ-12.\n"
                 "    Suggested fix: add it.\n"
-                "- **[Major] DR-2** · Gap · Sec 5 — short.\n"
+                "- **[Major] DR-2** · Gap · Sec 5 - short.\n"
                 "\n### Coverage\n- **Reviewed:** x\n")
         got = D.findings(body)
         self.assertEqual([i for _s, i, _l in got], ["DR-1", "DR-2"])
-        self.assertEqual(got[0][2], "- **[Blocker] DR-1** · Gap · Sec 4 — the problem "
+        self.assertEqual(got[0][2], "- **[Blocker] DR-1** · Gap · Sec 4 - the problem "
                                     "continues here. Evidence: REQ-12. Suggested fix: add it.")
-        self.assertEqual(got[1][2], "- **[Major] DR-2** · Gap · Sec 5 — short.")
+        self.assertEqual(got[1][2], "- **[Major] DR-2** · Gap · Sec 5 - short.")
         self.assertNotIn("\n", got[0][2])
 
     def test_counts_text(self):
@@ -202,11 +202,11 @@ class Verdict(unittest.TestCase):
 
     def test_the_decision_always_says_what_it_means(self):
         """FR-VER-7: the same words every time, never a glyph alone, never a third label."""
-        self.assertEqual(D.verdict_label("approve"), "✅ Approve — work may start")
+        self.assertEqual(D.verdict_label("approve"), "✅ Approve - work may start")
         self.assertEqual(D.verdict_label("request-changes"),
-                         "🔴 Request changes — work may not start")
+                         "🔴 Request changes - work may not start")
         for old in ("approve-with-comments", "block", "", None):
-            self.assertEqual(D.verdict_label(old), "🔴 Request changes — work may not start")
+            self.assertEqual(D.verdict_label(old), "🔴 Request changes - work may not start")
         self.assertEqual(D._worst(["approve", "approve"]), "approve")
         self.assertEqual(D._worst(["approve", "request-changes"]), "request-changes")
 
@@ -361,7 +361,7 @@ class FilePickerCommands(unittest.TestCase):
 class Prompt(unittest.TestCase):
     def test_previous_block_lists_open_comments_and_the_delta(self):
         runs = [D.Run({"v": 1, "id": "r1", "commit": "abcdef123456", "verdict": "x"},
-                      "- **[Major] DR-3** · Gap · s — y")]
+                      "- **[Major] DR-3** · Gap · s - y")]
         block = D.build_previous_block(runs, "-old\n+new\n", D.open_findings(runs))
         self.assertIn("INCREMENTAL", block)
         self.assertIn("DR-3", block)

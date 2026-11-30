@@ -2,7 +2,7 @@
 configured: one for pull-request reviews, and a separate one for document
 reviews.
 
-Stdlib only, and PRISM composes and sends this itself — no agent involved.
+Stdlib only, and PRISM composes and sends this itself - no agent involved.
 The content (verdict, impact, merged status) is already fully known by the
 time the pipeline finishes, so an agent call here would only be one more
 chance to hit a free-tier rate limit for zero benefit, the same reasoning
@@ -48,7 +48,7 @@ _LEADING_SYMBOL_RE = re.compile(r"^[^\w(]+\s*")
 
 
 def _display_author(author_arn):
-    """CodeCommit only gives us the author's IAM ARN — show the trailing
+    """CodeCommit only gives us the author's IAM ARN - show the trailing
     user/role name rather than the full `arn:aws:iam::...` noise.
     """
     return author_arn.rsplit("/", 1)[-1] if author_arn else author_arn
@@ -60,17 +60,17 @@ def build_card(repo_name, pr_id, do_review, verdict_raw=None, verdict_key=None,
               approval=None):
     """A small Google Chat card: one header line, a few widget rows.
 
-    Kept to this shape deliberately — a card that scrolls off a phone screen
+    Kept to this shape deliberately - a card that scrolls off a phone screen
     defeats the point of a *brief* summary. The header identifies the PR
-    itself (id, then repo) — outcome is a widget row, not the subtitle, so
+    itself (id, then repo) - outcome is a widget row, not the subtitle, so
     the header stays stable across a run's lifetime.
     """
     if merged:
         outcome, outcome_icon = "Merged", "merge"
     elif merged is False:
-        outcome, outcome_icon = ("Not merged" + (f" — {reason}" if reason else "")), "block"
+        outcome, outcome_icon = ("Not merged" + (f" - {reason}" if reason else "")), "block"
     else:
-        outcome, outcome_icon = ("Unknown outcome" + (f" — {reason}" if reason else "")), \
+        outcome, outcome_icon = ("Unknown outcome" + (f" - {reason}" if reason else "")), \
             "help"
 
     widgets = [_row("Outcome", outcome, outcome_icon)]
@@ -164,7 +164,7 @@ def _post(webhook_url, card, card_id, emit, what):
 def post_summary(webhook_url, emit=None, **card_kwargs):
     """Best-effort POST of the summary card. Never raises.
 
-    A notification is a courtesy, not part of the review — a webhook that is
+    A notification is a courtesy, not part of the review - a webhook that is
     misconfigured, offline, or rate-limited must never take down a run that
     otherwise completed (or fail one that hadn't), so every failure mode
     here is swallowed and only reported through `emit`.
@@ -193,8 +193,7 @@ NOTE_MAX = 160              # the note is a sentence or two, never cut mid-word
 _DOC_ICON = {"approve": "check_circle", "request-changes": "cancel",
              "manual-approval": "pending"}
 _DOC_MEANING = {"approve": "Work may start", "request-changes": "Work may not start",
-                "manual-approval": "Manual approval needed: a person decides whether work "
-                                   "may start"}
+                "manual-approval": "Manual approval needed"}
 _SEVERITIES = ("Blocker", "Major", "Minor", "Suggestion")
 _RAISED_PREFIX = "Raised to 8/10 because the change is large or expensive"
 
@@ -242,14 +241,14 @@ def short_reason(text, limit=NOTE_MAX):
     text = " ".join(str(text or "").split())
     if text.startswith(_RAISED_PREFIX):
         text = text.split(": ", 1)[1] if ": " in text else ""
-    text = text.strip(" .;:—-")
+    text = text.strip(" .;:\u2014-")
     first = re.split(r"(?<=[.!?])\s", text, maxsplit=1)[0].rstrip(".")
     if len(first) <= limit:
         return first
     cut = first[:limit]
-    for sep in ("; ", ", ", " — ", " - "):
+    for sep in ("; ", ", ", " - ", " - "):
         if sep in cut[limit // 2:]:
-            return cut[:cut.rindex(sep)].rstrip(" ,;—-")
+            return cut[:cut.rindex(sep)].rstrip(" ,;\u2014-")
     return cut[:cut.rindex(" ")] if " " in cut else cut
 
 
