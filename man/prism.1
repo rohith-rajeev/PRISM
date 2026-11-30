@@ -81,7 +81,7 @@ PRISM never guesses between them.
 reviews requirement\-decomposition documents and specs, the same way the desktop
 application's Document review tab does. The reviewer reads the codebase and, when you
 give them, the requirements the documents were decomposed from, through the lens of a
-chosen persona (Business Analyst, Architect, QA, or all three as Comprehensive; see
+chosen personas (any of Business Analyst, Architect and QA, all three by default; see
 .BR \-\-persona ),
 always checking security, stability and scalability. PRISM adds its findings to
 the end of each document as a \(lqPRISM review comments\(rq section, grouped by severity
@@ -324,15 +324,17 @@ The frontend clone; found the same way as the backend one.
 Frontend branch. Default: the one checked out.
 .TP
 .BI \-\-persona " NAME"
-Who reviews, each through its own lens. Default: saved
+Who reviews: one or more of the roles below, joined with
+.B +
+(for example
+.BR ba+qa ),
+each through its own lens. The roles run side by side and each writes its own section
+to the document, with its own comments and decision. Default: saved
 .BR persona ,
-else
-.BR comprehensive .
-.RS
-.TP
+else all three (named
 .B comprehensive
-all three below in one job (Business Analyst, then Architect, then QA), each review
-written to the document as its own section with its own comments and decision.
+on the chat card).
+.RS
 .TP
 .B ba
 Business Analyst, the functional side: do the document's functional requirements align
@@ -560,7 +562,7 @@ and
 apply to both commands, and
 .BR requirements ,
 .B persona
-(\fBba\fR, \fBarchitect\fR or \fBqa\fR),
+(\fBba\fR, \fBarchitect\fR, \fBqa\fR or a combination such as \fBba+qa\fR),
 .B commit
 and
 .B push

@@ -628,7 +628,8 @@ class Desktop(Isolated):
         doc.write_text("# spec\n", encoding="utf-8")
         f.add_uploads("BE", [str(doc)])
         f.owner_var.set(owner)
-        f.persona_btns["qa"]._click(None)
+        for k in ("ba", "architect"):                       # toggled off: QA alone
+            f.persona_btns[k]._click(None)
         # A model the engine lists (an unlisted one is dropped when the list loads).
         p = mock.patch.object(self.A, "list_available_models",
                               lambda *a, **k: ["anthropic/claude-sonnet-5-5"])
@@ -803,7 +804,9 @@ class Desktop(Isolated):
         self.assertEqual(app.detail_persona, "ba")
         docs.status = J.DONE
         first = docs.job_id
-        app.detail_role_btns["architect"]._click(None)
+        app.detail_role_btns["architect"]._click(None)          # on: BA + Architect
+        self.assertEqual(app.detail_persona, "ba+architect")
+        app.detail_role_btns["ba"]._click(None)                 # off: Architect alone
         app._retry_current_job()
         self.assertEqual(docs.spec.persona, "architect")
         self.assertEqual(docs.job_id, first)                     # same job, same ID
