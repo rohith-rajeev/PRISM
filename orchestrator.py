@@ -401,14 +401,14 @@ class RunControl:
 
     def __init__(self):
         self._event = threading.Event()
-        self._proc = None
+        self._procs = []          # several when reviewers run side by side
         self._lock = threading.Lock()
 
     def cancel(self):
         self._event.set()
         with self._lock:
-            proc = self._proc
-        if proc is not None:
+            procs = list(self._procs)
+        for proc in procs:
             kill_tree(proc)
             # Anything that ignored the polite request is not given the choice twice.
             t = threading.Timer(3.0, kill_tree, args=(proc, True))
@@ -424,14 +424,15 @@ class RunControl:
 
     def attach(self, proc):
         with self._lock:
-            self._proc = proc
+            self._procs.append(proc)
         # Cancel may have landed between spawning and attaching; don't strand it.
         if self._event.is_set():
             self.cancel()
 
-    def detach(self):
+    def detach(self, proc=None):
+        """Forget `proc` (every process when None)."""
         with self._lock:
-            self._proc = None
+            self._procs = [] if proc is None else [p for p in self._procs if p is not proc]
 
 
 # A trailing question means the agent stopped and is waiting on the user
@@ -1561,7 +1562,7 @@ def _run_stream_once(cmd, cwd, emit, timeout=None, control=None, json_mode=False
         except Exception:  # noqa: BLE001
             pass
         if control is not None:
-            control.detach()
+            control.detach(proc)
     if control is not None and control.cancelled():
         raise Cancelled("Run stopped.")
     if json_mode:

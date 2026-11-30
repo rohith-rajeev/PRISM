@@ -119,9 +119,10 @@ written). Reviews written before v7.0 keep their own wording.
 
 | Persona | Lens |
 |---|---|
-| **Business Analyst** (`ba`, the default) | Functional: do the document's functional requirements align with the requirements and with themselves, and match what the codebase actually does? |
+| **Business Analyst** (`ba`) | Functional: do the document's functional requirements align with the requirements and with themselves, and match what the codebase actually does? |
 | **Architect** (`architect`) | Technical: the codebase's existing patterns against what the document proposes. Is the proposal valid, and does it lead to security loopholes, bugs or inconsistencies with those patterns? |
 | **QA** (`qa`) | Quality: will implementing this break anything, how does it affect the quality of the product, and can it be tested? |
+| **Comprehensive** (`comprehensive`, the default) | All three in one job: the Business Analyst, then the Architect, then QA. Each review is written to the document as its own section, with its own comments and decision, as if run separately; the job's decision is the worst of the three. |
 
 **Security, stability and scalability are always checked**, whichever persona is
 chosen, and the review states its conclusion on each (PRISM warns if one is
@@ -420,7 +421,7 @@ are inside, the branch you have checked out, files typed the way a shell would
 `--be` / `--fe` it finds the two clones under the folder by name
 (`…-backend`, `…-frontend`) and asks for `--be-clone` / `--fe-clone` when the
 names do not say; it never guesses between clones. Precedence is flag → saved
-default → inferred from the clone → built-in (no requirements, persona `ba`). The jobs show
+default → inferred from the clone → built-in (no requirements, persona `comprehensive`). The jobs show
 up in `prism jobs`, `logs`, `stop`, `retry` and `ask` and on the app's CLI jobs
 screen. In a terminal a review can stop and ask you a question; a detached one
 carries on without an answer.
@@ -436,7 +437,7 @@ carries on without an answer.
 | `--be FILE …` / `--fe FILE …` | documents in the backend / frontend repository (not together with plain `FILE`s) |
 | `--be-clone DIR` / `--fe-clone DIR` | that repository's clone (default: found by folder name) |
 | `--be-branch NAME` / `--fe-branch NAME` | that repository's branch (default: the one checked out) |
-| `--persona NAME` | who reviews: `ba` (Business Analyst, the default), `architect` or `qa` |
+| `--persona NAME` | who reviews: `comprehensive` (all three, one section each; the default), `ba` (Business Analyst), `architect` or `qa` |
 | `--requirements DIR` | optional: the folder holding the requirements; without it the documents are reviewed against the codebase alone |
 | `--model NAME` | reviewer model |
 | `--commit` / `--no-commit` | commit the review comments to the branch, or keep nothing |
@@ -526,7 +527,7 @@ under a `cli` key. Edit it by hand, or use `prism config`:
 | `model` | text | reviewer model |
 | `instructions` | text | extra instructions added to every review (`run` and `docs`) |
 | `requirements` | text | requirements folder for `prism docs` (optional; empty means none) |
-| `persona` | text | reviewer for `prism docs`: `ba`, `architect` or `qa` |
+| `persona` | text | reviewer for `prism docs`: `ba`, `architect`, `qa` or `comprehensive` |
 | `review`, `describe`, `merge`, `sync` | yes/no | defaults for the matching `prism run` flags |
 | `commit`, `push` | yes/no | defaults for the matching `prism docs` flags |
 | `dry_run` | yes/no | default for `--dry-run` on both commands |
