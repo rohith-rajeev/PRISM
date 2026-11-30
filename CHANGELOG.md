@@ -4,6 +4,16 @@ What changed in each release, for people using PRISM — not a commit log.
 This file is what the in-app "check for updates" screen shows for a new
 release, so keep entries short and about what you'd actually notice.
 
+## v7.2.5
+
+- **Reviewer roles are now a multi-select.** The separate *Comprehensive* button is gone:
+  Business Analyst, Architect and QA are toggles, all three on by default. Turn any off for
+  a combination — BA + Architect, Architect + QA, BA + QA — or keep just one. The picked
+  roles review in parallel and each writes its own section, as before. The chat card still
+  says *Comprehensive* for all three (or names the combination) and lists each role's
+  outcome. Set the starting combination with `prism config set persona ba+architect`;
+  `--persona` takes the same form.
+
 ## v7.2.4
 
 - **New reviewer role: Comprehensive — now the default.** One job reviews the document as
