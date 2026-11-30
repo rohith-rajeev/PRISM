@@ -4,6 +4,19 @@ What changed in each release, for people using PRISM — not a commit log.
 This file is what the in-app "check for updates" screen shows for a new
 release, so keep entries short and about what you'd actually notice.
 
+## v7.2.4
+
+- **New reviewer role: Comprehensive — now the default.** One job reviews the document as
+  the Business Analyst, the Architect and QA, and writes all three reviews to it — each as its own
+  section, with its own comments, decision and follow-ups, exactly as three separate jobs
+  would. The three reviewers run in parallel; their reviews are then written to the document
+  one after another (Business Analyst, Architect, QA), so the sections never clash and the
+  comment numbers follow on. A re-review follows up each role's own comments.
+  The chat card lists each role's outcome on its own line (decision, comments, impact)
+  under *Reviews by role*; the card's overall decision is the worst of the three.
+  It is the first choice under Reviewer and the default for `prism docs`; pick Business
+  Analyst, Architect or QA for a single review.
+
 ## v7.2.3
 
 - **New document decision: 🟠 Manual approval needed.** A document with no Blocker or Major

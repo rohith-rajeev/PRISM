@@ -56,7 +56,7 @@ class PersonaDefinitions(unittest.TestCase):
                           ("business-analyst", "ba"), ("business_analyst", "ba"),
                           ("architect", "architect"), ("ARCHITECT", "architect"),
                           ("arch", "architect"), ("qa", "qa"), ("QA", "qa"), ("quality", "qa"),
-                          ("", "ba"), (None, "ba"), ("  ", "ba")):
+                          ("", "comprehensive"), (None, "comprehensive"), ("  ", "comprehensive")):
             with self.subTest(text):
                 self.assertEqual(D.normalise_persona(text), key)
 
@@ -85,7 +85,7 @@ class PersonaDefinitions(unittest.TestCase):
         self.assertIn("Architect review", s.summary_bits())
         self.assertEqual(s.pipeline_kwargs()["persona"], "architect")
         default = D.DocJobSpec("/p", (t,))
-        self.assertEqual((default.persona, default.requirements_path), ("ba", ""))
+        self.assertEqual((default.persona, default.requirements_path), ("comprehensive", ""))
         self.assertIn("no requirements", default.summary_bits())
         self.assertNotIn("no requirements", D.DocJobSpec("/p", (t,), requirements_path="r")
                          .summary_bits())
@@ -279,6 +279,81 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(D.latest_run(runs, None).meta["v"], 4)     # no persona: the newest
 
 
+    # ----- Comprehensive: all three in one job -----
+    def by_persona(self):
+        """The briefs of a Comprehensive run, keyed by persona (they run side by side,
+        so the order they arrive in is not fixed)."""
+        out = {}
+        for p in self.prompts:
+            label = next(l for l in p.splitlines() if l.startswith("PERSONA:"))
+            out[label[len("PERSONA: "):-1]] = p
+        return out
+
+    def test_comprehensive_reviews_in_parallel_and_writes_one_run_per_persona(self):
+        res = self.run_job(persona="comprehensive")
+        briefs = self.by_persona()
+        self.assertEqual(set(briefs), {"Business Analyst", "Architect", "QA"})
+        for p in briefs.values():                    # briefed together, from the same text
+            self.assertIn("Start new comments at DR-1", p)
+        _b, runs, _a = D.split_document(self.remote())
+        # Written one after another, in order, each renumbered to follow the last
+        self.assertEqual([(r.meta["v"], r.meta["persona"]) for r in runs],
+                         [(3, "qa"), (2, "architect"), (1, "ba")])
+        self.assertEqual([sorted(D._ID_RE.findall(r.body)) for r in runs],
+                         [["5", "6"], ["3", "4"], ["1", "2"]])
+        self.assertIn("Comprehensive review comments v1, v2, v3", self.subjects()[0])
+        self.assertEqual(res["documents"], 1)
+        self.assertEqual({f["persona"] for f in res["findings"]}, {"ba", "architect", "qa"})
+
+    def test_a_comprehensive_rereview_follows_up_each_personas_own_comments(self):
+        self.run_job(persona="comprehensive")
+        self.prompts.clear()
+        self.run_job(persona="comprehensive")
+        briefs = self.by_persona()
+        for label, own, other in (("Business Analyst", "] DR-1*", "] DR-3*"),
+                                  ("Architect", "] DR-3*", "] DR-5*"), ("QA", "] DR-5*", "] DR-1*")):
+            self.assertIn("PREVIOUS REVIEW", briefs[label])
+            self.assertIn(own, briefs[label])
+            self.assertNotIn(other, briefs[label])
+            self.assertIn("Start new comments at DR-7", briefs[label])
+
+    def test_the_chat_card_shows_each_roles_outcome(self):
+        import notifier as N
+        sent = {}
+        saved = N._post
+        N._post = lambda url, card, *a, **k: sent.setdefault("card", card) or True
+        self.addCleanup(setattr, N, "_post", saved)
+        self.run_job(persona="comprehensive", webhook_url="https://chat.example/hook")
+        card = sent["card"]
+        (sec,) = [x for x in card["sections"] if x.get("header") == "Reviews by role"]
+        rows = [w["decoratedText"] for w in sec["widgets"]]
+        self.assertEqual([r["text"] for r in rows],
+                         ["<b>Business Analyst</b>", "<b>Architect</b>", "<b>QA</b>"])
+        for r in rows:
+            self.assertIn("Request changes", r["bottomLabel"])
+            self.assertIn("1 major, 1 minor", r["bottomLabel"])
+        self.assertIn("Comprehensive", str(card))
+
+    def test_a_single_role_card_has_no_by_role_section(self):
+        import notifier as N
+        card = N.build_doc_card("Architect", decision="approve")
+        self.assertNotIn("Reviews by role", str(card))
+
+    def test_renumbering_moves_only_the_new_comments(self):
+        body = "DR-2 still open. New: DR-7 and DR-8; see DR-7."
+        self.assertEqual(D.renumber_new_findings(body, 7, 11),
+                         "DR-2 still open. New: DR-11 and DR-12; see DR-11.")
+        self.assertEqual(D.renumber_new_findings(body, 7, 7), body)
+
+    def test_comprehensive_names_and_label(self):
+        for text in ("comprehensive", "Comprehensive", "all", "full"):
+            self.assertEqual(D.normalise_persona(text), D.COMPREHENSIVE)
+        self.assertEqual(D.normalise_persona(""), D.COMPREHENSIVE)          # the default
+        self.assertEqual(D.persona_label(D.COMPREHENSIVE), "Comprehensive")
+        self.assertEqual(D.lenses_of(D.COMPREHENSIVE), ("ba", "architect", "qa"))
+        self.assertEqual(D.lenses_of("qa"), ("qa",))
+
+
 class CommandLine(Isolated):
     def setUp(self):
         super().setUp()
@@ -288,7 +363,7 @@ class CommandLine(Isolated):
         return P.build_docs_spec(args(files=["docs/spec.md"], **kw), cwd=self.clone)
 
     def test_the_persona_flag(self):
-        self.assertEqual(self.spec().persona, "ba")
+        self.assertEqual(self.spec().persona, "comprehensive")
         for given, key in (("architect", "architect"), ("QA", "qa"), ("Business-Analyst", "ba"),
                            ("arch", "architect")):
             self.assertEqual(self.spec(persona=given).persona, key)
@@ -330,7 +405,7 @@ class CommandLine(Isolated):
         loaded = CJ.spec_from_dict(old)                # a v5.1 record: no persona key
         self.assertEqual((loaded.persona, loaded.requirements_path), ("ba", os.path.join("docs", "requirements")))
         old["persona"] = "from-the-future"
-        self.assertEqual(CJ.spec_from_dict(old).persona, "ba")        # unreadable: the default
+        self.assertEqual(CJ.spec_from_dict(old).persona, "comprehensive")   # unreadable: the default
 
     def test_a_run_from_the_command_line_uses_the_persona_end_to_end(self):
         prompts = []

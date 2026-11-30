@@ -67,7 +67,7 @@ class Resolution(Isolated):
         self.assertEqual((t.role, t.branch, t.files), ("repo", "feat/x", (os.path.join("docs", "spec.md"),)))
         self.assertEqual(Path(t.local_repo).resolve(), self.clone.resolve())
         self.assertEqual(spec.requirements_path, "")        # requirements are optional: none assumed
-        self.assertEqual(spec.persona, "ba")
+        self.assertEqual(spec.persona, "comprehensive")
         self.assertTrue(spec.do_commit and spec.do_push and not spec.dry_run)
         self.assertEqual(spec.origin, "cli")
         self.assertEqual(spec.kind, "docs")
@@ -289,7 +289,7 @@ class Records(Isolated):
     def test_label_and_branches(self):
         CJ.create(self.spec(), "d0c001")
         rec = CJ.load("d0c001")
-        self.assertEqual(CJ.label(rec), "Docs · Business Analyst · Backend · 2 files")
+        self.assertEqual(CJ.label(rec), "Docs · Comprehensive · Backend · 2 files")
         self.assertEqual(rec["branches"], "Backend: feat/x")
 
     def test_duplicates_are_per_kind_and_per_documents(self):
@@ -399,7 +399,7 @@ class Running(Isolated):
         code, out, _e = self.run_cmd("jobs", "--all")
         self.assertEqual(code, 0)
         self.assertIn("TARGET", out)
-        self.assertIn("Docs · Business Analyst · clone · 1 file", out)   # clone folder name, 1 doc
+        self.assertIn("Docs · Comprehensive · clone · 1 file", out)   # clone folder name, 1 doc
         self.assertIn("pushed", out)
 
     def test_pull_request_listing_is_unchanged(self):
@@ -425,7 +425,8 @@ class Running(Isolated):
         self.assertEqual(code, 0, err)
         self.assertIn("PREVIOUS REVIEW", self.calls[-1])
         _b, runs, _a = D.split_document(self.remote())
-        self.assertEqual([r.meta["v"] for r in runs], [2, 1])
+        # Comprehensive (the default): three runs per review, BA, Architect, QA
+        self.assertEqual([r.meta["v"] for r in runs], [6, 5, 4, 3, 2, 1])
         self.assertEqual(len(CJ.list_jobs()), 1)                    # same record, rerun in place
 
     def test_ask_continues_the_document_reviewer(self):
@@ -462,7 +463,7 @@ class Running(Isolated):
             origin = sh(clone, "remote", "get-url", "origin").strip()
             self.assertTrue(sh(origin, "log", "-1", "--format=%s", "feat/x").startswith("PRISM-"))
         (rec,) = CJ.list_jobs()
-        self.assertEqual(CJ.label(rec), "Docs · Business Analyst · Backend + Frontend · 2 files")
+        self.assertEqual(CJ.label(rec), "Docs · Comprehensive · Backend + Frontend · 2 files")
 
     def test_config_keys_for_documents(self):
         for key, value in (("requirements", "reqs"), ("commit", "no"), ("push", "no")):

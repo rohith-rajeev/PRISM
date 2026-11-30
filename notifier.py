@@ -269,7 +269,7 @@ def _pair(left, right):
 
 def build_doc_card(persona, owner="", reviewer="", decision="", impact=None,
                    impact_reason="", counts=None, targets=(), job_id=None, outcome=None,
-                   not_reviewed=0, decision_reason=""):
+                   not_reviewed=0, decision_reason="", reviews=()):
     """The card for one document review.
 
     1. Decision - title, the owner as the subtitle, and the decision as an icon with
@@ -284,6 +284,11 @@ def build_doc_card(persona, owner="", reviewer="", decision="", impact=None,
 
     `targets` is a list of dicts: {"label", "role", "repo", "branch", "documents": [
     {"file", "folder", "verdict_key"}]}.
+
+    `reviews` (a Comprehensive review) is one dict per reviewer role, in order:
+    {"persona", "verdict_key", "decision", "counts", "impact"}. Each gets its own line
+    under "Reviews by role", so the three outcomes are seen apart; the decision above is
+    the worst of them.
     """
     decision = _decision(decision)
     header = {"title": "Document review"}
@@ -334,7 +339,18 @@ def build_doc_card(persona, owner="", reviewer="", decision="", impact=None,
     if not_reviewed:
         foot.append(f"{not_reviewed} document{'' if not_reviewed == 1 else 's'} "
                     f"could not be reviewed")
+    by_role = []
+    for rv in reviews or ():
+        bits = [rv.get("decision") or "", comment_counts_text(rv.get("counts")),
+                f"impact {rv['impact']}/10" if rv.get("impact") else ""]
+        by_role.append({"decoratedText": {
+            "startIcon": _icon(_DOC_ICON[_decision(rv.get("verdict_key"))]),
+            "text": f"<b>{_esc(rv.get('persona') or '?')}</b>",
+            # Plain text in Chat: not escaped.
+            "bottomLabel": " · ".join(b for b in bits if b), "wrapText": True}})
     sections = [{"widgets": summary}]
+    if by_role:
+        sections.append({"header": "Reviews by role", "widgets": by_role})
     if docs:
         sections.append({"header": "Documents", "widgets": docs})
     tail = []

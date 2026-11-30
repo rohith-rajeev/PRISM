@@ -18,6 +18,7 @@ Nothing here imports Tk, and nothing here is used by the pull-request pipeline;
 it only borrows engine plumbing from orchestrator.py.
 """
 
+import concurrent.futures
 import difflib
 import json
 import os
@@ -26,6 +27,7 @@ import secrets
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -58,7 +60,7 @@ DEFAULT_REQUIREMENTS_DIR = "docs/requirements"
 # The lens a document is reviewed through. One agent plays all three: PRISM puts the
 # chosen persona's lens (and whether requirements were provided) into the brief, so
 # each is defined here once, in one tested place, rather than in three agent files.
-DEFAULT_PERSONA = "ba"
+DEFAULT_PERSONA = "comprehensive"        # all three; see COMPREHENSIVE below
 PERSONAS = {
     "ba": {
         "label": "Business Analyst",
@@ -119,6 +121,20 @@ PERSONAS = {
     },
 }
 
+# A Comprehensive review is the three personas above, one after another, in one job:
+# each writes its own review run (its own decision, comment numbers and follow-ups),
+# exactly as three separate jobs would, so the document ends with all three.
+COMPREHENSIVE = "comprehensive"
+COMPREHENSIVE_LABEL = "Comprehensive"
+COMPREHENSIVE_ALIASES = ("comprehensive", "all", "full", "complete", "ba+architect+qa")
+COMPREHENSIVE_ORDER = ("ba", "architect", "qa")
+
+
+def lenses_of(persona):
+    """The personas a review runs, in order: one, or all three for Comprehensive."""
+    return COMPREHENSIVE_ORDER if persona == COMPREHENSIVE else (persona,)
+
+
 # Never skipped, whatever the persona and whether or not requirements were provided.
 ALWAYS_CHECKED = ("security", "stability", "scalab")      # "scalab" covers scalability / scalable
 ALWAYS_NAMES = {"security": "security", "stability": "stability", "scalab": "scalability"}
@@ -142,12 +158,17 @@ def normalise_persona(text):
     for key, info in PERSONAS.items():
         if raw == key or raw in info["aliases"]:
             return key
+    if raw in COMPREHENSIVE_ALIASES:
+        return COMPREHENSIVE
     raise ValueError(f"Unknown reviewer persona {text!r}. Choose one of: "
-                     + ", ".join(f"{k} ({v['label']})" for k, v in PERSONAS.items()))
+                     + ", ".join(f"{k} ({v['label']})" for k, v in PERSONAS.items())
+                     + f", {COMPREHENSIVE} ({COMPREHENSIVE_LABEL}: all three)")
 
 
 def persona_label(key):
-    return PERSONAS.get(key, PERSONAS[DEFAULT_PERSONA])["label"]
+    if key == COMPREHENSIVE:
+        return COMPREHENSIVE_LABEL
+    return PERSONAS.get(key, PERSONAS["ba"])["label"]
 
 
 def missing_always_checks(body):
@@ -1139,7 +1160,7 @@ NO_CODEBASE_LINE = "- **Codebase:** No codebase was available for this review."
 
 def build_prompt(target, doc_rel, doc_path, req_folder, req_files, req_truncated,
                  other_docs, worktree, other_worktrees, custom, previous, first_id,
-                 persona=DEFAULT_PERSONA, req_note="", uploaded=None):
+                 persona="ba", req_note="", uploaded=None):
     """The agent's brief for one document. Pure text, so it can be tested.
 
     `req_folder` None means no requirements were provided: the review is of the
@@ -1640,10 +1661,77 @@ def _load_upload(u, scratch, index):
     return out, text
 
 
+def renumber_new_findings(body, first_id, next_id):
+    """`body` with its new comments (DR-`first_id` and up) renumbered from `next_id`.
+
+    The personas of a Comprehensive review run side by side, all told to start at the
+    same number; as each is written after the one before, its new comments move up so
+    no two comments in the document share an id. Earlier comments (below `first_id`)
+    keep theirs.
+    """
+    if next_id == first_id or not body:
+        return body
+    ids = sorted({int(n) for n in _ID_RE.findall(body) if int(n) >= first_id})
+    mapping = {old: next_id + i for i, old in enumerate(ids)}
+    return re.sub(r"\bDR-(\d+)\b",
+                  lambda m: f"DR-{mapping.get(int(m.group(1)), int(m.group(1)))}", body)
+
+
+def _review_lenses(briefs, lenses, rel, run_dir, emit, model, control, meter, ask, get_note,
+                   ck):
+    """Run the reviewer for every lens - side by side when there are several - and
+    return {lens: (ReviewResult, body, session_id, partial)}. Nothing is written here."""
+    many = len(lenses) > 1
+    ask_lock, emit_lock = threading.Lock(), threading.Lock()
+
+    def one(lens):
+        prompt = briefs[lens][0]
+        if many:
+            label = persona_label(lens)
+
+            def say(m, *a, **k):
+                with emit_lock:
+                    if a or k or not isinstance(m, str):
+                        return emit(m, *a, **k)
+                    return emit(f"[{label}] {m}" if m.strip() else m)
+        else:
+            say = emit
+        asker = None
+        if ask is not None:
+            def asker(*a, **k):
+                with ask_lock:                      # one question to the person at a time
+                    return ask(*a, **k)
+        res, body, sid, partial = review_document(
+            prompt, run_dir, say, model, control, meter, ask=asker, get_note=get_note)
+        if res.incomplete_reason or body is None:
+            # One automatic second attempt in a fresh session: a reviewer that gave up
+            # (or lost its way) once usually does not do so twice, and a person should
+            # not have to retry a whole job for one document.
+            why = res.incomplete_reason or "no review report was delivered"
+            say(f"⚠ {rel}: first attempt gave no review ({why}). Trying once more.")
+            ck()
+            retry_prompt = (prompt + "\n\nPRISM has verified that every path above exists "
+                            "and is readable; read them with your tools. A previous "
+                            "attempt at this document did not deliver a review. Read the "
+                            "document and the requirements, then report in the required "
+                            "format.")
+            res, body, sid, partial = review_document(
+                retry_prompt, run_dir, say, model, control, meter, ask=asker,
+                get_note=get_note)
+        return res, body, sid, partial
+
+    if not many:
+        return {lenses[0]: one(lenses[0])}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(lenses)) as pool:
+        futures = {lens: pool.submit(one, lens) for lens in lenses}
+        # .result() re-raises a cancellation or failure from any of them.
+        return {lens: futures[lens].result() for lens in lenses}
+
+
 def _pipeline(project_dir, targets, requirements_path="", model=None,
               do_commit=True, do_push=True, dry_run=False, custom_instructions="",
               progress=None, emit=_emit_plain, control=None, ask=None, get_note=None,
-              persona=DEFAULT_PERSONA, reviewer="", webhook_url=None, owner="",
+              persona="ba", reviewer="", webhook_url=None, owner="",
               job_id=None):
     """Review -> write -> commit -> push, for every document of every target.
 
@@ -1863,226 +1951,254 @@ def _pipeline(project_dir, targets, requirements_path="", model=None,
 
         for d in docs:
             ck()
-            t, wt, rel, old_text = d.target, d.wt, d.name, d.old_text
+            t, wt, rel = d.target, d.wt, d.name
             others = [(o.target.label, str(o.path)) for o in trees if o is not wt]
-            # An uploaded Word, PDF or Excel file holds no PRISM section markers, so only
-            # a document on the branch or an uploaded text file can be incremental.
-            _b, runs, _a = split_document(old_text) if d.suffix in ("",) + TEXT_TYPES \
-                else ("", [], "")
-            previous, open_list = "", []
-            prior = latest_run(runs, persona)
-            if prior is not None:
-                last = prior.meta
-                delta = ""
-                if last.get("commit") and wt is not None and d.upload is None:
-                    shown = _git(wt.path, "show", f"{last['commit']}:{posix_rel(rel)}", check=False)
-                    if shown.returncode == 0:
-                        delta = doc_delta(shown.stdout, old_text)
-                open_list = open_findings(runs, persona)
-                previous = build_previous_block(runs, delta, open_list, persona)
-                emit(f"\n▸ {rel}: incremental {persona_label(persona)} review - "
-                     f"v{last.get('v', '?')} left {len(open_list)} comment(s) open.")
-            else:
-                emit(f"\n▸ {rel}: first {persona_label(persona)} review of this document"
-                     + (" (uploaded)." if d.upload else "."))
+            # One persona, or all three for Comprehensive: each adds its own review run on
+            # top of the previous one, so the document ends with one run per persona.
+            cur_text = d.old_text
+            chained = []                      # runs of a format with no section markers
+            doc_runs = []                     # (run, result) written for this document
+            lenses = lenses_of(persona)
+            # Every lens is briefed from the document as it stands now: the personas'
+            # reviews are tracked apart, so none needs another's result to start.
+            _b, start_runs, _a = split_document(d.old_text) \
+                if d.suffix in ("",) + TEXT_TYPES else ("", [], "")
+            first_id = next_finding_number(start_runs)
             uploaded = None
             if d.upload is not None:
                 uploaded = _FORMAT_NAMES.get(d.suffix, "a text file")
                 if d.suffix in _FORMAT_NAMES:
                     uploaded += f"; you are given its text, extracted by PRISM"
-            prompt = build_prompt(
-                t, rel, d.path, req_folder, req_files, req_trunc,
-                [x for x in all_docs if x != d.key], wt.path if wt else None, others,
-                custom_instructions, previous, next_finding_number(runs), persona=persona,
-                req_note=req_note, uploaded=uploaded)
+            briefs = {}
+            for lens in lenses:
+                previous, open_list = "", []
+                prior = latest_run(start_runs, lens)
+                if prior is not None:
+                    last = prior.meta
+                    delta = ""
+                    if last.get("commit") and wt is not None and d.upload is None:
+                        shown = _git(wt.path, "show", f"{last['commit']}:{posix_rel(rel)}",
+                                     check=False)
+                        if shown.returncode == 0:
+                            delta = doc_delta(shown.stdout, d.old_text)
+                    open_list = open_findings(start_runs, lens)
+                    previous = build_previous_block(start_runs, delta, open_list, lens)
+                    emit(f"\n▸ {rel}: incremental {persona_label(lens)} review - "
+                         f"v{last.get('v', '?')} left {len(open_list)} comment(s) open.")
+                else:
+                    emit(f"\n▸ {rel}: first {persona_label(lens)} review of this document"
+                         + (" (uploaded)." if d.upload else "."))
+                prompt = build_prompt(
+                    t, rel, d.path, req_folder, req_files, req_trunc,
+                    [x for x in all_docs if x != d.key], wt.path if wt else None, others,
+                    custom_instructions, previous, first_id, persona=lens,
+                    req_note=req_note, uploaded=uploaded)
+                briefs[lens] = (prompt, previous, open_list)
             emit(f"═══ {d.key.replace(': ', ' · ', 1)} ═══")
-            res, body, sid, partial = review_document(
-                prompt, run_dir, emit, model, control, meter, ask=ask, get_note=get_note)
-            if res.incomplete_reason or body is None:
-                # One automatic second attempt in a fresh session: a reviewer that gave up
-                # (or lost its way) once usually does not do so twice, and a person should
-                # not have to retry a whole job for one document.
-                why = res.incomplete_reason or "no review report was delivered"
-                emit(f"⚠ {rel}: first attempt gave no review ({why}). Trying once more.")
+            if len(lenses) > 1:
+                emit(f"▸ {rel}: {', '.join(persona_label(x) for x in lenses)} reviewing in "
+                     f"parallel; their comments are written one after another.")
+            reviewed = _review_lenses(briefs, lenses, rel, run_dir, emit, model, control,
+                                      meter, ask, get_note, ck)
+
+            # Written one persona at a time, in order: each run goes on top of the last, so
+            # the sections never overlap and the comment numbers follow on.
+            for lens in lenses:
                 ck()
-                retry_prompt = (prompt + "\n\nPRISM has verified that every path above exists "
-                                "and is readable; read them with your tools. A previous "
-                                "attempt at this document did not deliver a review. Read the "
-                                "document and the requirements, then report in the required "
-                                "format.")
-                res, body, sid, partial = review_document(
-                    retry_prompt, run_dir, emit, model, control, meter, ask=ask,
-                    get_note=get_note)
-            session_id = sid or session_id
-            if sid:
-                emit(sid, "session")
-            if res.caveat:
-                emit(f"⚠ {rel}: the report contains \"{res.caveat[:140]}\" - the review was "
-                     f"delivered and is kept; check its Coverage section for what was not read.")
-            if res.incomplete_reason:
-                # Same rule as a pull request: a reviewer that did not read the document
-                # has no verdict. Nothing is written or committed for it.
-                failed.append(rel)
-                emit(f"⛔ The reviewer did not examine {rel} — {res.incomplete_reason}. "
-                     f"Nothing is written for it. Both attempts failed; check the "
-                     f"requirements folder and the document, then retry the job.")
-                continue
-            if body is None:
-                failed.append(rel)
-                emit(f"⚠ The reviewer did not deliver a review for {rel}; nothing is written "
-                     f"for it. Retry the job to review it again.")
-                continue
-            if wt is None:
-                body = _with_no_codebase_line(body)
-            skipped = missing_always_checks(body)
-            if skipped:
-                emit(f"⚠ The reviewer did not state a conclusion on "
-                     f"{', '.join(ALWAYS_NAMES[w] for w in skipped)}"
-                     f" - it is meant to for every review. Check that area yourself, or run "
-                     f"the review again.")
-            # Every review is validated against the security standards (security.py);
-            # the conclusions are a Coverage bullet, written into the document.
-            standards = security.parse(body)
-            gaps = security.missing(standards)
-            if standards:
-                emit(f"▸ {rel}: security standards — {standards}")
-            if gaps:
-                emit(f"⚠ The review of {rel} states no conclusion on {', '.join(gaps)} - "
-                     f"every review is meant to. Check "
-                     f"{'that' if len(gaps) == 1 else 'those'} yourself, or run the review "
-                     f"again.")
-            earlier = ""
-            if previous:
-                # An incremental review is a verification pass: every comment that was
-                # open must come back with a status, or stay open.
-                body, unassessed = carry_unassessed(body, open_list)
-                statuses = previous_statuses(body)
-                earlier = earlier_summary(statuses, unassessed)
-                if unassessed:
-                    emit(f"⚠ The reviewer did not report on {', '.join(unassessed)}; "
-                         f"{'it stays' if len(unassessed) == 1 else 'they stay'} open "
-                         f"under 'Not assessed'.")
+                old_text = cur_text
+                tag = f" ({persona_label(lens)})" if len(lenses) > 1 else ""
+                _prompt, previous, open_list = briefs[lens]
+                res, body, sid, partial = reviewed[lens]
+                _b, runs, _a = split_document(old_text) if d.suffix in ("",) + TEXT_TYPES \
+                    else ("", list(chained), "")
+                if body is not None:
+                    body = renumber_new_findings(body, first_id, next_finding_number(runs))
+                session_id = sid or session_id
+                if sid:
+                    emit(sid, "session")
+                if res.caveat:
+                    emit(f"⚠ {rel}: the report contains \"{res.caveat[:140]}\" - the review was "
+                         f"delivered and is kept; check its Coverage section for what was not read.")
+                if res.incomplete_reason:
+                    # Same rule as a pull request: a reviewer that did not read the document
+                    # has no verdict. Nothing is written or committed for it.
+                    failed.append(rel + tag)
+                    emit(f"⛔ The reviewer did not examine {rel} — {res.incomplete_reason}. "
+                         f"Nothing is written for it. Both attempts failed; check the "
+                         f"requirements folder and the document, then retry the job.")
+                    continue
+                if body is None:
+                    failed.append(rel + tag)
+                    emit(f"⚠ The reviewer did not deliver a review for {rel}; nothing is written "
+                         f"for it. Retry the job to review it again.")
+                    continue
+                if wt is None:
+                    body = _with_no_codebase_line(body)
+                skipped = missing_always_checks(body)
+                if skipped:
+                    emit(f"⚠ The reviewer did not state a conclusion on "
+                         f"{', '.join(ALWAYS_NAMES[w] for w in skipped)}"
+                         f" - it is meant to for every review. Check that area yourself, or run "
+                         f"the review again.")
+                # Every review is validated against the security standards (security.py);
+                # the conclusions are a Coverage bullet, written into the document.
+                standards = security.parse(body)
+                gaps = security.missing(standards)
+                if standards:
+                    emit(f"▸ {rel}: security standards — {standards}")
+                if gaps:
+                    emit(f"⚠ The review of {rel} states no conclusion on {', '.join(gaps)} - "
+                         f"every review is meant to. Check "
+                         f"{'that' if len(gaps) == 1 else 'those'} yourself, or run the review "
+                         f"again.")
+                earlier = ""
+                if previous:
+                    # An incremental review is a verification pass: every comment that was
+                    # open must come back with a status, or stay open.
+                    body, unassessed = carry_unassessed(body, open_list)
+                    statuses = previous_statuses(body)
+                    earlier = earlier_summary(statuses, unassessed)
+                    if unassessed:
+                        emit(f"⚠ The reviewer did not report on {', '.join(unassessed)}; "
+                             f"{'it stays' if len(unassessed) == 1 else 'they stay'} open "
+                             f"under 'Not assessed'.")
+                    if earlier:
+                        emit(f"▸ {rel}: earlier comments - {earlier}.")
+                counts = severity_counts(body)
+                # Scale first: it can raise the impact and it is part of the decision.
+                note = O.resolve_scale(res)
+                if note:
+                    emit(note)
+                for line in O.enforce_scale(res, kind="docs"):
+                    emit(line)
+                large = res.scale == O.SCALE_LARGE
+                key = decide(counts, partial=partial, large=large, impact=res.impact_score)
+                said = O.normalise_verdict(res.verdict_raw) if res.verdict_raw else ""
+                said_ok = said in ("approve", "approve-with-comments")
+                said_no = said in ("request-changes", "block")
+                if (said_ok and key == DECISION_CHANGES) or (said_no and key == DECISION_APPROVE):
+                    # The reviewer's own wording never decides (FR-VER-4); say so without
+                    # repeating a label the document decision no longer has.
+                    emit(f"⚠ The reviewer's verdict line does not decide a document review. "
+                         f"PRISM's decision, from the open comments ({counts_text(counts)})"
+                         + (", the partial review" if partial else "")
+                         + (" and the large scale" if large else "")
+                         + f", is {decision_words(key)}.")
+                if key == DECISION_MANUAL:
+                    why = ("the change is large or expensive to build, roll back or review "
+                           "safely as specified" if large else
+                           f"its impact is {O.impact_number(res.impact_score)}/10")
+                    body += ("\n\n> 🟠 **Manual approval needed** — no Blocker or Major comment "
+                             f"is open, but {why}. PRISM does not approve it on its own: a person "
+                             "decides whether work may start from this document."
+                             + (f" Scale: {res.scale_reason}" if large and res.scale_reason else ""))
+                    emit(f"⚠ {rel}: manual approval needed - no Blocker or Major comment is open, "
+                         f"but {why}. A person decides whether work may start.")
+                elif large:
+                    body += ("\n\n> 🔴 **The change is also large or expensive** to build, roll "
+                             "back or review safely as specified: once the open comments are "
+                             "resolved, a person still has to approve it."
+                             + (f" Scale: {res.scale_reason}" if res.scale_reason else ""))
+                if partial:
+                    body += ("\n\n> ⚠️ **Partial review:** the reviewer ran out of time, so parts "
+                             "of the document were not examined (see Coverage). A partial review "
+                             "is never an approval: the decision is Request changes.")
+                version = (max(_version_of(r) for r in runs) + 1) if runs else 1
+                meta = {"id": job_id, "v": version, "date": time.strftime("%Y-%m-%d %H:%M"),
+                        "persona": lens, "persona_label": persona_label(lens),
+                        "commit": wt.base_commit if (wt is not None and d.upload is None) else "",
+                        "verdict": verdict_label(key) + (" (partial review)" if partial else ""),
+                        "decision": key, "scale": res.scale,
+                        "impact": f"{res.impact_score}/10" if res.impact_score else "",
+                        "counts": counts_text(counts)}
+                if d.upload is not None:
+                    meta["source"] = "upload"
                 if earlier:
-                    emit(f"▸ {rel}: earlier comments - {earlier}.")
-            counts = severity_counts(body)
-            # Scale first: it can raise the impact and it is part of the decision.
-            note = O.resolve_scale(res)
-            if note:
-                emit(note)
-            for line in O.enforce_scale(res, kind="docs"):
-                emit(line)
-            large = res.scale == O.SCALE_LARGE
-            key = decide(counts, partial=partial, large=large, impact=res.impact_score)
-            said = O.normalise_verdict(res.verdict_raw) if res.verdict_raw else ""
-            said_ok = said in ("approve", "approve-with-comments")
-            said_no = said in ("request-changes", "block")
-            if (said_ok and key == DECISION_CHANGES) or (said_no and key == DECISION_APPROVE):
-                # The reviewer's own wording never decides (FR-VER-4); say so without
-                # repeating a label the document decision no longer has.
-                emit(f"⚠ The reviewer's verdict line does not decide a document review. "
-                     f"PRISM's decision, from the open comments ({counts_text(counts)})"
-                     + (", the partial review" if partial else "")
-                     + (" and the large scale" if large else "")
-                     + f", is {decision_words(key)}.")
-            if key == DECISION_MANUAL:
-                why = ("the change is large or expensive to build, roll back or review "
-                       "safely as specified" if large else
-                       f"its impact is {O.impact_number(res.impact_score)}/10")
-                body += ("\n\n> 🟠 **Manual approval needed** — no Blocker or Major comment "
-                         f"is open, but {why}. PRISM does not approve it on its own: a person "
-                         "decides whether work may start from this document."
-                         + (f" Scale: {res.scale_reason}" if large and res.scale_reason else ""))
-                emit(f"⚠ {rel}: manual approval needed - no Blocker or Major comment is open, "
-                     f"but {why}. A person decides whether work may start.")
-            elif large:
-                body += ("\n\n> 🔴 **The change is also large or expensive** to build, roll "
-                         "back or review safely as specified: once the open comments are "
-                         "resolved, a person still has to approve it."
-                         + (f" Scale: {res.scale_reason}" if res.scale_reason else ""))
-            if partial:
-                body += ("\n\n> ⚠️ **Partial review:** the reviewer ran out of time, so parts "
-                         "of the document were not examined (see Coverage). A partial review "
-                         "is never an approval: the decision is Request changes.")
-            version = (max(_version_of(r) for r in runs) + 1) if runs else 1
-            meta = {"id": job_id, "v": version, "date": time.strftime("%Y-%m-%d %H:%M"),
-                    "persona": persona, "persona_label": persona_label(persona),
-                    "commit": wt.base_commit if (wt is not None and d.upload is None) else "",
-                    "verdict": verdict_label(key) + (" (partial review)" if partial else ""),
-                    "decision": key, "scale": res.scale,
-                    "impact": f"{res.impact_score}/10" if res.impact_score else "",
-                    "counts": counts_text(counts)}
-            if d.upload is not None:
-                meta["source"] = "upload"
-            if earlier:
-                meta["earlier"] = earlier
-            if owner:
-                meta["owner"] = owner
-            if reviewer:
-                meta["reviewer"] = reviewer
-            run = Run(meta, body)
-            text_doc = d.upload is None or d.suffix in TEXT_TYPES
-            new_text = with_review(old_text, run) if text_doc else ""
-            if text_doc and not outside_unchanged(old_text, new_text):
-                raise RuntimeError(f"Refusing to write {rel}: the review would have changed "
-                                   f"text outside its own section.")
-            where = posix_rel(d.upload.dest) if (d.upload is not None and d.upload.dest) else (
-                d.upload.name if d.upload is not None else posix_rel(rel))
-            result = {"role": t.label, "file": rel, "verdict_key": key,
-                      "impact": res.impact_score, "impact_reason": res.impact_reason,
-                      "counts": counts, "version": version, "scale": res.scale,
-                      "scale_reason": res.scale_reason, "uploaded": d.upload is not None,
-                      "partial": bool(partial), "standards": standards,
-                      "path": where, "repo": t.repo_name if t.has_repo else "",
-                      "branch": t.branch if t.has_repo else "",
-                      "folder": (Path(posix_rel(where)).parent.name if "/" in posix_rel(where)
-                                 else (Path(d.upload.path).parent.name
-                                       if d.upload is not None and not d.upload.dest
-                                       else "")),
-                      "copy": "", "dest": d.upload.dest if d.upload is not None else ""}
-            results.append(result)
-            # The comments as data: the same ones the counts above were taken from, each
-            # with where it is (repository, branch, document, heading) - see findings.py.
-            all_findings.extend(findings_mod.parse_doc_findings(
-                _without_previous_block(body), path=where,
-                repo=t.repo_name if t.has_repo else "", branch=t.branch if t.has_repo else "",
-                commit=(wt.base_commit or "") if wt is not None else "",
-                role=t.role, persona=persona, scale=res.scale or None))
-            emit(f"▸ {rel}: {verdict_label(key)}  ·  {counts_text(counts)}  ·  review v{version}")
-            if dry_run:
-                emit(f"▸ Dry run - would add review v{version} to "
-                     + (f"a copy of {rel}." if d.upload is not None else f"{rel}."))
-                continue
-            pg(STAGE_DOC_WRITE, "active")
-            if d.upload is None:
-                _write(d.path, new_text)
-                wt.changed.append(rel)
-                emit(f"▸ Wrote PRISM review comments (v{version}) to {rel}.")
+                    meta["earlier"] = earlier
+                if owner:
+                    meta["owner"] = owner
+                if reviewer:
+                    meta["reviewer"] = reviewer
+                run = Run(meta, body)
+                text_doc = d.upload is None or d.suffix in TEXT_TYPES
+                new_text = with_review(old_text, run) if text_doc else ""
+                if text_doc and not outside_unchanged(old_text, new_text):
+                    raise RuntimeError(f"Refusing to write {rel}: the review would have changed "
+                                       f"text outside its own section.")
+                if text_doc:
+                    cur_text = new_text           # the next persona reviews on top of this one
+                else:
+                    chained.insert(0, run)        # newest first, as split_document gives them
+                result = {}
+                doc_runs.append((run, result))
+                where = posix_rel(d.upload.dest) if (d.upload is not None and d.upload.dest) else (
+                    d.upload.name if d.upload is not None else posix_rel(rel))
+                result.update({"role": t.label, "file": rel, "verdict_key": key,
+                          "persona": lens, "persona_label": persona_label(lens),
+                          "impact": res.impact_score, "impact_reason": res.impact_reason,
+                          "counts": counts, "version": version, "scale": res.scale,
+                          "scale_reason": res.scale_reason, "uploaded": d.upload is not None,
+                          "partial": bool(partial), "standards": standards,
+                          "path": where, "repo": t.repo_name if t.has_repo else "",
+                          "branch": t.branch if t.has_repo else "",
+                          "folder": (Path(posix_rel(where)).parent.name if "/" in posix_rel(where)
+                                     else (Path(d.upload.path).parent.name
+                                           if d.upload is not None and not d.upload.dest
+                                           else "")),
+                          "copy": "", "dest": d.upload.dest if d.upload is not None else ""})
+                results.append(result)
+                # The comments as data: the same ones the counts above were taken from, each
+                # with where it is (repository, branch, document, heading) - see findings.py.
+                all_findings.extend(findings_mod.parse_doc_findings(
+                    _without_previous_block(body), path=where,
+                    repo=t.repo_name if t.has_repo else "", branch=t.branch if t.has_repo else "",
+                    commit=(wt.base_commit or "") if wt is not None else "",
+                    role=t.role, persona=lens, scale=res.scale or None))
+                emit(f"▸ {rel}: {verdict_label(key)}  ·  {counts_text(counts)}  ·  review v{version}")
+                if dry_run:
+                    emit(f"▸ Dry run - would add review v{version} to "
+                         + (f"a copy of {rel}." if d.upload is not None else f"{rel}."))
+                    continue
+                pg(STAGE_DOC_WRITE, "active")
+                if d.upload is None:
+                    _write(d.path, new_text)
+                    if rel not in wt.changed:
+                        wt.changed.append(rel)
+                    emit(f"▸ Wrote PRISM review comments (v{version}) to {rel}.")
+            if dry_run or d.upload is None or not doc_runs:
                 continue
             # An uploaded file: the comments go into a copy (or, for a PDF, a sidecar);
-            # the file the person gave is never modified.
+            # the file the person gave is never modified. One copy holds every persona's run.
+            pg(STAGE_DOC_WRITE, "active")
             u = d.upload
+            versions = ", ".join(f"v{r.meta['v']}" for r, _res in doc_runs)
+            plain = []
+            for r, _res in reversed(doc_runs):                  # newest first, as in text
+                plain += section_plain_lines(r)
             sidecar = ""
             if d.suffix in TEXT_TYPES:
-                data = new_text
+                data = cur_text
             elif d.suffix == ".docx":
                 data = officewrite.append_docx_section(
-                    Path(u.path).read_bytes(), officewrite.SECTION_TITLE, section_plain_lines(run))
+                    Path(u.path).read_bytes(), officewrite.SECTION_TITLE, plain)
             elif d.suffix == ".xlsx":
                 data = officewrite.append_xlsx_sheet(
                     Path(u.path).read_bytes(), "PRISM review",
-                    [[line] for line in [officewrite.SECTION_TITLE] + section_plain_lines(run)])
+                    [[line] for line in [officewrite.SECTION_TITLE] + plain])
             else:                       # .pdf: a Markdown sidecar; the PDF is not touched
-                sidecar = with_review(
-                    f"# PRISM review of {u.name}\n\nThe review of the PDF `{u.name}`. The PDF "
-                    f"itself is not changed.\n", run)
+                sidecar = (f"# PRISM review of {u.name}\n\nThe review of the PDF `{u.name}`. "
+                           f"The PDF itself is not changed.\n")
+                for r, _res in doc_runs:
+                    sidecar = with_review(sidecar, r)
                 data = None
             if data is not None:
                 copy = _write_copy(u.path, data, work_id, emit)
             else:
                 copy = _write_copy(u.path, sidecar, work_id, emit, sidecar=True)
             copies.append(str(copy))
-            result["copy"] = str(copy)
-            emit(f"▸ Wrote PRISM review comments (v{version}) for {u.name} to {copy}"
+            for _r, res_ in doc_runs:
+                res_["copy"] = str(copy)
+            emit(f"▸ Wrote PRISM review comments ({versions}) for {u.name} to {copy}"
                  + (" - the PDF itself is unchanged." if data is None else "."))
             if u.dest and do_commit:
                 dpath = resolve_inside(wt.path, u.dest)
@@ -2133,9 +2249,11 @@ def _pipeline(project_dir, targets, requirements_path="", model=None,
                 mine = [r for r in results if r["role"] == wt.target.label]
                 total = {s: sum(r["counts"][s] for r in mine) for s in SEVERITIES}
                 who = persona_label(persona)
-                brief = (f"{who} review comments v{mine[0]['version']} on {wt.changed[0]}"
-                         if len(mine) == 1
-                         else f"{who} review comments on {len(mine)} documents")
+                n_docs = len({r["file"] for r in mine})
+                versions = ", ".join(f"v{r['version']}" for r in mine)
+                brief = (f"{who} review comments {versions} on {wt.changed[0]}"
+                         if n_docs == 1
+                         else f"{who} review comments on {n_docs} documents")
                 msg = commit_message(job_id, f"{brief} ({counts_text(total)})")
                 _git(wt.path, "add", "--", *[posix_rel(c) for c in wt.changed])
                 _git(wt.path, "commit", "-m", msg)
@@ -2186,7 +2304,12 @@ def _pipeline(project_dir, targets, requirements_path="", model=None,
         O.SCALE_NORMAL if results else "")
     emit(f"\n◆ Verdict: {verdict_label(worst) if worst else 'unknown'}   "
          f"Impact: {impact if impact is not None else '?'}/10 {reason}".rstrip())
-    emit(f"▸ {len(results)} document(s) reviewed, {comments} comment(s), {blockers} blocker(s)"
+    n_docs = len({(r["role"], r["file"]) for r in results})
+    if persona == COMPREHENSIVE:
+        emit("▸ Comprehensive review: " + "; ".join(
+            f"{persona_label(p)} {decision_words(_worst([r['verdict_key'] for r in results if r.get('persona') == p]))}"
+            for p in COMPREHENSIVE_ORDER if any(r.get("persona") == p for r in results)) + ".")
+    emit(f"▸ {n_docs} document(s) reviewed, {comments} comment(s), {blockers} blocker(s)"
          f" - job ID {job_id}." + (f" Find it later with: git log --grep 'PRISM-{job_id}'"
                                if committed else ""))
     all_pushed = bool(committed) and len(pushed) == len(committed)
@@ -2197,7 +2320,7 @@ def _pipeline(project_dir, targets, requirements_path="", model=None,
                       reason, len(failed), do_commit, bool(committed), all_pushed, copies))
     elif webhook_url:
         emit("▸ Dry run: no chat card is posted.")
-    return {"job_id": job_id, "documents": len(results), "not_reviewed": len(failed),
+    return {"job_id": job_id, "documents": n_docs, "not_reviewed": len(failed),
             "comments": comments, "blockers": blockers, "committed": bool(committed),
             "pushed": all_pushed, "decision": worst, "scale": scale, "owner": owner,
             "copies": len(copies),
@@ -2255,16 +2378,38 @@ def _notice(persona, reviewer, owner, job_id, targets, results, worst, impact, i
     total = {sev: sum(r["counts"][sev] for r in results) for sev in SEVERITIES}
     blocks = []
     for t in targets:
-        docs = [{"file": Path(posix_rel(r["path"])).name or r["file"],
-                 "folder": r.get("folder") or "",
-                 "verdict_key": r["verdict_key"]}
-                for r in results if r["role"] == t.label]
+        docs, seen = [], {}
+        for r in results:
+            if r["role"] != t.label:
+                continue
+            if r["file"] in seen:           # Comprehensive: one line per document, its worst
+                entry = seen[r["file"]]
+                entry["verdict_key"] = _worst([entry["verdict_key"], r["verdict_key"]])
+                continue
+            seen[r["file"]] = {"file": Path(posix_rel(r["path"])).name or r["file"],
+                               "folder": r.get("folder") or "",
+                               "verdict_key": r["verdict_key"]}
+            docs.append(seen[r["file"]])
         if docs:
             blocks.append({"label": t.label, "role": t.role,
                            "repo": t.repo_name if t.has_repo else "",
                            "branch": t.branch if t.has_repo else "",
                            "documents": docs})
+    reviews = []
+    if persona == COMPREHENSIVE:
+        for lens in COMPREHENSIVE_ORDER:
+            mine = [r for r in results if r.get("persona") == lens]
+            if not mine:
+                continue
+            key = _worst([r["verdict_key"] for r in mine])
+            scores = [n for n in (O.impact_number(r.get("impact")) for r in mine) if n]
+            reviews.append({"persona": persona_label(lens), "verdict_key": key,
+                            "decision": decision_words(key),
+                            "counts": {sev: sum(r["counts"].get(sev, 0) for r in mine)
+                                       for sev in SEVERITIES},
+                            "impact": max(scores) if scores else None})
     return {"persona": persona_label(persona), "owner": owner, "reviewer": reviewer,
+            "reviews": reviews,
             "decision": worst, "impact": impact, "impact_reason": impact_reason,
             "decision_reason": decision_reason(results, not_reviewed),
             "counts": total, "targets": blocks, "job_id": job_id, "outcome": outcome,
