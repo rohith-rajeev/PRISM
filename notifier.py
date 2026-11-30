@@ -188,9 +188,13 @@ REPO_NAME_MAX = 40          # longer names show their last path segment
 BRANCH_MAX = 60             # longer branches keep their start and end
 NOTE_MAX = 160              # the note is a sentence or two, never cut mid-word
 
-# The decision as a flat Material icon - a tick or a cross - and what it means.
-_DOC_ICON = {"approve": "check_circle", "request-changes": "cancel"}
-_DOC_MEANING = {"approve": "Work may start", "request-changes": "Work may not start"}
+# The decision as a flat Material icon - a tick, a cross, or a pending sign for a
+# decision that waits for a person - and what it means.
+_DOC_ICON = {"approve": "check_circle", "request-changes": "cancel",
+             "manual-approval": "pending"}
+_DOC_MEANING = {"approve": "Work may start", "request-changes": "Work may not start",
+                "manual-approval": "Manual approval needed: a person decides whether work "
+                                   "may start"}
 _SEVERITIES = ("Blocker", "Major", "Minor", "Suggestion")
 _RAISED_PREFIX = "Raised to 8/10 because the change is large or expensive"
 
@@ -269,7 +273,8 @@ def build_doc_card(persona, owner="", reviewer="", decision="", impact=None,
     """The card for one document review.
 
     1. Decision - title, the owner as the subtitle, and the decision as an icon with
-       what it means (a tick: work may start; a cross: work may not start).
+       what it means (a tick: work may start; a cross: work may not start; a pending
+       sign: manual approval needed, a person decides).
     2. Summary - reviewer role and who ran it, comment counts, impact (N/10).
     3. Documents - per repository a one-line heading (role, short repository name,
        branch), then one line per document: its decision icon and file name, with the

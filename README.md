@@ -108,10 +108,12 @@ a Markdown sidecar and is never changed), and it reaches the branch only at a
 destination path you type, with Commit on. With no repository at all, it is reviewed
 against itself and the requirements, and says no codebase was available.
 
-**The decision is binary.** PRISM, not the reviewer, decides: any open Blocker or
-Major comment, a large change, or a review cut short is **Request changes** (work may
-not start); otherwise **Approve** (work may start; Minor comments and suggestions are
-still written). Reviews written before v7.0 keep their own wording.
+**PRISM decides, not the reviewer.** Any open Blocker or Major comment, or a review
+cut short, is **Request changes** (work may not start). With none of those, a large
+change or an impact of 7/10 or more is **Manual approval needed**: the comments are
+settled and only the size of the change is in question, so you decide whether work may
+start. Otherwise **Approve** (work may start; Minor comments and suggestions are still
+written). Reviews written before v7.0 keep their own wording.
 
 **Who reviews.** Pick one persona; each reads the document through its own lens:
 
@@ -196,7 +198,8 @@ the rules in code after reading the report: a large change scores at least 8/10.
 request with impact 7 or more — every large one included — pauses for a person to
 approve the merge, and is merged only on *Proceed*; with nobody to ask (a detached run)
 it is not merged. The chat card flags the change and whether a person approved it. A
-large document review is always Request changes. A report without a Scale line is asked
+document review with no Blocker or Major open but a large change or an impact of 7 or
+more is **Manual approval needed**: you decide. A report without a Scale line is asked
 once; still without one, an impact of 8 or more counts as large.
 
 ## Live chat

@@ -69,8 +69,9 @@ or
 A large change (very large or expensive to build, roll back or review safely) scores
 at least 8/10. A pull request with an impact of 7 or more, and every large one, waits
 for a person to approve the merge; a detached run has nobody to ask and does not merge
-it. The chat card flags the change and whether a person approved it. A large
-document review is always Request changes.
+it. The chat card flags the change and whether a person approved it. A document
+review with no Blocker or Major comment open but a large change, or an impact of 7 or
+more, is Manual approval needed: a person decides.
 .PP A folder that holds several clones needs
 .BR \-\-repo ;
 PRISM never guesses between them.
@@ -86,12 +87,16 @@ always checking security, stability and scalability. PRISM adds its findings to
 the end of each document as a \(lqPRISM review comments\(rq section, grouped by severity
 (Blocker, Major, Minor, Suggestion) with a category and a stable id such as
 .BR DR\-3 .
-A document review ends in one of two decisions:
+A document review ends in one of three decisions:
 .B Approve
-(work may start) or
+(work may start),
 .B Request changes
-(work may not start). PRISM sets it: any open Blocker or Major comment, a review cut
-short, or a change classified as large means Request changes. Every document review
+(work may not start) or
+.B Manual approval needed
+(a person decides whether work may start). PRISM sets it: any open Blocker or Major
+comment, or a review cut short, means Request changes; with neither, a change
+classified as large or an impact of 7 or more means Manual approval needed. Every
+document review
 names its owner
 .RB ( \-\-owner ):
 the person who answers it, shown on the chat card and in the document beside the

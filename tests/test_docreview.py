@@ -195,9 +195,10 @@ class Verdict(unittest.TestCase):
         self.assertEqual(D.decide(dict(z, Minor=3, Suggestion=2)), "approve")
         self.assertEqual(D.decide(dict(z, Suggestion=1)), "approve")
         self.assertEqual(D.decide(z), "approve")
-        # A cut-short review (FR-X-4) and a large change (FR-SCALE-4) are never approvals.
+        # A cut-short review (FR-X-4) is never an approval; a large change (FR-SCALE-4)
+        # with nothing open waits for a person (v7.2.3).
         self.assertEqual(D.decide(z, partial=True), "request-changes")
-        self.assertEqual(D.decide(z, large=True), "request-changes")
+        self.assertEqual(D.decide(z, large=True), "manual-approval")
 
     def test_the_decision_always_says_what_it_means(self):
         """FR-VER-7: the same words every time, never a glyph alone, never a third label."""
