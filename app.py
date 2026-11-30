@@ -360,6 +360,15 @@ class RoundedCard(tk.Frame):
             PAL[self._fill_key], PAL[self._outline_key])
 
 
+def saved_persona():
+    """The reviewer roles a new document review starts with: the `persona` setting in
+    ~/.prism/config.json (e.g. "ba+architect"), else all three."""
+    try:
+        return DR.normalise_persona(CFG.get_cli().get("persona"))
+    except (ValueError, OSError):
+        return DR.DEFAULT_PERSONA
+
+
 class RoundedButton(tk.Canvas):
     """Rounded clickable button. Styles: primary | outline | ghost | field."""
 
@@ -2386,22 +2395,20 @@ class DocReviewForm(tk.Frame):
         mhead = tk.Frame(mi, bg=PAL["card"])
         mhead.pack(fill="x")
         lab(mhead, "Reviewer", font=FONT_B, fg="text").pack(side="left")
+        # The roles are a multi-select: each button toggles its role, at least one stays
+        # on. All three by default (a Comprehensive review), or what the `persona`
+        # setting in ~/.prism/config.json says.
         self.persona_var = tk.StringVar(value=DR.DEFAULT_PERSONA)
-        # Comprehensive (all three) on a row of its own, above the single roles, so the
-        # card is no wider than it was with three buttons.
-        crow = tk.Frame(mi, bg=PAL["card"])
-        crow.pack(fill="x", pady=(4, 0))
         prow = tk.Frame(mi, bg=PAL["card"])
-        prow.pack(fill="x", pady=(6, 0))
+        prow.pack(fill="x", pady=(4, 0))
         self.persona_btns = {}
-        for parent, key, width in ((crow, DR.COMPREHENSIVE, 304), (prow, "ba", 132),
-                                   (prow, "architect", 100), (prow, "qa", 60)):
-            btn = RoundedButton(parent, text=DR.persona_label(key), height=28, width=width,
-                                font=FONT_S, command=lambda k=key: self._set_persona(k))
+        for key, width in (("ba", 132), ("architect", 100), ("qa", 60)):
+            btn = RoundedButton(prow, text=DR.PERSONAS[key]["label"], height=28, width=width,
+                                font=FONT_S, command=lambda k=key: self._toggle_persona(k))
             btn.pack(side="left", padx=(0, 6))
             self.persona_btns[key] = btn
         self.persona_hint = self._hint_label(mi, "", pady=(4, 6))
-        self._set_persona(DR.DEFAULT_PERSONA)
+        self._set_persona(saved_persona())
         self.model_picker = Picker(mi, title="SELECT MODEL", empty_label="Default model",
                                    group_key=None, empty_hint="Loading models…")
         self.model_picker.pack(fill="x", pady=(0, 4))
@@ -2516,15 +2523,26 @@ class DocReviewForm(tk.Frame):
         "architect": "Technical: is the proposal valid and consistent with the codebase's "
                      "patterns, without security holes or bugs?",
         "qa": "Quality: what could this break, and can it be tested?",
-        DR.COMPREHENSIVE: "All three in one go: a Business Analyst, an Architect and a QA "
-                          "review, each written to the document as its own section.",
     }
 
-    def _set_persona(self, key):
-        self.persona_var.set(key)
+    def _toggle_persona(self, key):
+        """Turn one role on or off; the last one left on stays on."""
+        picked = set(DR.lenses_of(self.persona_var.get())) ^ {key}
+        if picked:
+            self._set_persona(DR.persona_of(picked))
+
+    def _set_persona(self, persona):
+        self.persona_var.set(persona)
+        lenses = DR.lenses_of(persona)
         for k, btn in self.persona_btns.items():
-            btn.set_selected(k == key)
-        self.persona_hint.config(text=self.PERSONA_HINTS[key] + "  Security, stability and "
+            btn.set_selected(k in lenses)
+        if len(lenses) == 1:
+            what = self.PERSONA_HINTS[lenses[0]]
+        else:
+            what = (f"{DR.persona_label(persona)}: "
+                    + ", ".join(DR.PERSONAS[k]["label"] for k in lenses)
+                    + " review side by side, each written to the document as its own section.")
+        self.persona_hint.config(text=what + "  Security, stability and "
                                  "scalability are always checked.")
 
     def _sync_stages(self):
@@ -3968,10 +3986,9 @@ class App(tk.Tk):
         self._lab(ri_, "REVIEWER ROLE", font=FONT_XS).pack(side="left", padx=(0, 10))
         self.detail_persona = DR.DEFAULT_PERSONA
         self.detail_role_btns = {}
-        for key, width in ((DR.COMPREHENSIVE, 124), ("ba", 132), ("architect", 100),
-                           ("qa", 60)):
-            btn = RoundedButton(ri_, text=DR.persona_label(key), height=26, width=width,
-                                font=FONT_XS, command=lambda k=key: self._set_detail_persona(k))
+        for key, width in (("ba", 132), ("architect", 100), ("qa", 60)):
+            btn = RoundedButton(ri_, text=DR.PERSONAS[key]["label"], height=26, width=width,
+                                font=FONT_XS, command=lambda k=key: self._toggle_detail_persona(k))
             btn.pack(side="left", padx=(0, 6))
             self.detail_role_btns[key] = btn
         self.detail_role_hint = self._lab(ri_, "", font=FONT_XS)
@@ -4619,22 +4636,31 @@ class App(tk.Tk):
         self.detail_model_hint.config(text=text)
         if getattr(job.spec, "kind", "pr") == "docs":
             self.detail_role_hint.config(
-                text="Pick another role to rerun the review as it when you press Retry."
+                text="Pick the roles to rerun the review as when you press Retry."
                 if job.is_terminal else "Used by this run. Change it before the next Retry.")
 
-    def _set_detail_persona(self, key):
-        """The reviewer role the next Retry of this document review uses."""
-        self.detail_persona = key
+    def _toggle_detail_persona(self, key):
+        """Turn one role on or off for the next Retry; the last one left on stays on."""
+        picked = set(DR.lenses_of(self.detail_persona)) ^ {key}
+        if picked:
+            self._set_detail_persona(DR.persona_of(picked))
+
+    def _set_detail_persona(self, persona):
+        """The reviewer roles the next Retry of this document review uses."""
+        self.detail_persona = persona
+        lenses = DR.lenses_of(persona)
         for k, btn in self.detail_role_btns.items():
-            btn.set_selected(k == key)
+            btn.set_selected(k in lenses)
 
     def _show_role_card(self, job):
         """The reviewer-role row belongs to a document review only; it starts on the
         role this job last ran as."""
         if getattr(job.spec, "kind", "pr") == "docs":
-            self._set_detail_persona(job.spec.persona if (job.spec.persona in DR.PERSONAS
-                                                         or job.spec.persona == DR.COMPREHENSIVE)
-                                     else DR.DEFAULT_PERSONA)
+            try:
+                persona = DR.normalise_persona(job.spec.persona)
+            except ValueError:
+                persona = DR.DEFAULT_PERSONA
+            self._set_detail_persona(persona)
             if not self.detail_role_card.winfo_manager():
                 self.detail_role_card.pack(fill="x", pady=(0, 6), after=self._model_card)
                 self._repaint(self.detail_role_card)

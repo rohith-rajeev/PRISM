@@ -339,6 +339,30 @@ class Pipeline(unittest.TestCase):
         card = N.build_doc_card("Architect", decision="approve")
         self.assertNotIn("Reviews by role", str(card))
 
+    def test_a_combination_reviews_only_the_picked_roles(self):
+        res = self.run_job(persona="architect+qa")
+        self.assertEqual(set(self.by_persona()), {"Architect", "QA"})
+        _b, runs, _a = D.split_document(self.remote())
+        self.assertEqual([(r.meta["v"], r.meta["persona"]) for r in runs],
+                         [(2, "qa"), (1, "architect")])
+        self.assertIn("Architect + QA review comments v1, v2", self.subjects()[0])
+        self.assertEqual(res["documents"], 1)
+
+    def test_combinations_are_named_and_stored_in_one_order(self):
+        for text, key, label in (("ba+qa", "ba+qa", "Business Analyst + QA"),
+                                 ("QA, Business Analyst", "ba+qa", "Business Analyst + QA"),
+                                 (["architect", "ba"], "ba+architect",
+                                  "Business Analyst + Architect"),
+                                 ("ba+architect+qa", "comprehensive", "Comprehensive"),
+                                 ("qa+qa", "qa", "QA")):
+            with self.subTest(text):
+                self.assertEqual(D.normalise_persona(text), key)
+                self.assertEqual(D.persona_label(key), label)
+        with self.assertRaises(ValueError):
+            D.normalise_persona("ba+designer")
+        with self.assertRaises(ValueError):
+            D.persona_of([])
+
     def test_renumbering_moves_only_the_new_comments(self):
         body = "DR-2 still open. New: DR-7 and DR-8; see DR-7."
         self.assertEqual(D.renumber_new_findings(body, 7, 11),

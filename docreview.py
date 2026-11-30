@@ -121,18 +121,34 @@ PERSONAS = {
     },
 }
 
-# A Comprehensive review is the three personas above, one after another, in one job:
-# each writes its own review run (its own decision, comment numbers and follow-ups),
-# exactly as three separate jobs would, so the document ends with all three.
+# The reviewer roles are a combination: any one, two or all three of the personas above
+# (all three by default). Each picked persona writes its own review run (its own
+# decision, comment numbers and follow-ups), exactly as separate jobs would. The
+# combination is stored as one text: a single key ("qa"), the picked keys joined with
+# "+" in the order below ("ba+qa"), or "comprehensive" for all three - which is also
+# how the chat card names it.
 COMPREHENSIVE = "comprehensive"
 COMPREHENSIVE_LABEL = "Comprehensive"
-COMPREHENSIVE_ALIASES = ("comprehensive", "all", "full", "complete", "ba+architect+qa")
+COMPREHENSIVE_ALIASES = ("comprehensive", "all", "full", "complete")
 COMPREHENSIVE_ORDER = ("ba", "architect", "qa")
 
 
 def lenses_of(persona):
-    """The personas a review runs, in order: one, or all three for Comprehensive."""
-    return COMPREHENSIVE_ORDER if persona == COMPREHENSIVE else (persona,)
+    """The personas a review runs, in order: one, a combination, or all three."""
+    if persona == COMPREHENSIVE:
+        return COMPREHENSIVE_ORDER
+    picked = [k for k in str(persona or "").split("+") if k in PERSONAS]
+    return tuple(k for k in COMPREHENSIVE_ORDER if k in picked) or (persona,)
+
+
+def persona_of(keys):
+    """The stored text for a set of persona keys (see lenses_of)."""
+    keys = [k for k in COMPREHENSIVE_ORDER if k in set(keys)]
+    if not keys:
+        raise ValueError("Pick at least one reviewer role.")
+    if len(keys) == len(COMPREHENSIVE_ORDER):
+        return COMPREHENSIVE
+    return "+".join(keys)
 
 
 # Never skipped, whatever the persona and whether or not requirements were provided.
@@ -148,26 +164,44 @@ ALWAYS_TEXT = (
 
 
 def normalise_persona(text):
-    """The persona key for what a person typed ("BA", "business analyst", "Architect"...).
+    """The stored persona text for what a person typed: one role ("BA", "business
+    analyst", "Architect"...), several joined by "+", "," or "/" ("ba+qa", "Architect,
+    QA"), a list of them, or "comprehensive" / "all" for all three.
 
     ValueError, naming the choices, for anything else. Empty means the default.
     """
-    raw = " ".join(str(text or "").strip().lower().replace("_", "-").split())
-    if not raw:
+    parts = text if isinstance(text, (list, tuple, set, frozenset)) else \
+        re.split(r"[+,/]", str(text or ""))
+    keys = []
+    for part in parts:
+        raw = " ".join(str(part or "").strip().lower().replace("_", "-").split())
+        if not raw:
+            continue
+        if raw in COMPREHENSIVE_ALIASES:
+            keys += COMPREHENSIVE_ORDER
+            continue
+        for key, info in PERSONAS.items():
+            if raw == key or raw in info["aliases"]:
+                keys.append(key)
+                break
+        else:
+            raise ValueError(f"Unknown reviewer persona {str(part).strip()!r}. Choose one or "
+                             "more of: "
+                             + ", ".join(f"{k} ({v['label']})" for k, v in PERSONAS.items())
+                             + " - joined with '+' (e.g. ba+qa) - or "
+                             f"{COMPREHENSIVE} for all three")
+    if not keys:
         return DEFAULT_PERSONA
-    for key, info in PERSONAS.items():
-        if raw == key or raw in info["aliases"]:
-            return key
-    if raw in COMPREHENSIVE_ALIASES:
-        return COMPREHENSIVE
-    raise ValueError(f"Unknown reviewer persona {text!r}. Choose one of: "
-                     + ", ".join(f"{k} ({v['label']})" for k, v in PERSONAS.items())
-                     + f", {COMPREHENSIVE} ({COMPREHENSIVE_LABEL}: all three)")
+    return persona_of(keys)
 
 
 def persona_label(key):
+    """"Architect"; "Business Analyst + QA" for a combination; "Comprehensive" for all."""
     if key == COMPREHENSIVE:
         return COMPREHENSIVE_LABEL
+    lenses = lenses_of(key)
+    if len(lenses) > 1:
+        return " + ".join(PERSONAS[k]["label"] for k in lenses)
     return PERSONAS.get(key, PERSONAS["ba"])["label"]
 
 
@@ -2305,10 +2339,10 @@ def _pipeline(project_dir, targets, requirements_path="", model=None,
     emit(f"\n◆ Verdict: {verdict_label(worst) if worst else 'unknown'}   "
          f"Impact: {impact if impact is not None else '?'}/10 {reason}".rstrip())
     n_docs = len({(r["role"], r["file"]) for r in results})
-    if persona == COMPREHENSIVE:
-        emit("▸ Comprehensive review: " + "; ".join(
+    if len(lenses_of(persona)) > 1:
+        emit(f"▸ {persona_label(persona)} review: " + "; ".join(
             f"{persona_label(p)} {decision_words(_worst([r['verdict_key'] for r in results if r.get('persona') == p]))}"
-            for p in COMPREHENSIVE_ORDER if any(r.get("persona") == p for r in results)) + ".")
+            for p in lenses_of(persona) if any(r.get("persona") == p for r in results)) + ".")
     emit(f"▸ {n_docs} document(s) reviewed, {comments} comment(s), {blockers} blocker(s)"
          f" - job ID {job_id}." + (f" Find it later with: git log --grep 'PRISM-{job_id}'"
                                if committed else ""))
@@ -2396,8 +2430,8 @@ def _notice(persona, reviewer, owner, job_id, targets, results, worst, impact, i
                            "branch": t.branch if t.has_repo else "",
                            "documents": docs})
     reviews = []
-    if persona == COMPREHENSIVE:
-        for lens in COMPREHENSIVE_ORDER:
+    if len(lenses_of(persona)) > 1:
+        for lens in lenses_of(persona):
             mine = [r for r in results if r.get("persona") == lens]
             if not mine:
                 continue

@@ -261,6 +261,13 @@ document through its own lens:
 - **QA** — the quality side: will implementing this break anything, how does it
   affect the quality of the product, and can it be tested?
 
+The roles are a multi-select and **all three are selected by default**: click a role to
+turn it off or on (one always stays on), for any combination such as Architect + QA. The
+picked roles review side by side; their reviews are written to the document one after
+another, each its own section with its own comments and decision. All three is named
+**Comprehensive** on the chat card, which shows each role's outcome. To start with another
+combination, set `persona` (e.g. `ba+architect`) with `prism config set persona ...`.
+
 Whichever you pick, **security, stability and scalability are always checked**,
 and the review states a conclusion on each. Run the document again with another
 persona to see it from another side; each persona's reviews are kept apart, so
@@ -565,7 +572,7 @@ are in, on the branch you have checked out.
     prism docs docs/spec.md                          one document, here
     prism docs docs/spec.md docs/decomp.md --branch feat/specs
     prism docs --be docs/spec.md --fe docs/ui.md     backend and frontend
-    prism docs docs/spec.md --persona architect      as the Architect (ba, architect, qa, comprehensive)
+    prism docs docs/spec.md --persona architect      as the Architect (ba, architect, qa, or e.g. ba+qa)
     prism docs docs/spec.md --persona qa --requirements docs/reqs --no-push
     prism docs docs/spec.md --dry-run                review only, write nothing
     prism docs docs/spec.md -d                       in the background

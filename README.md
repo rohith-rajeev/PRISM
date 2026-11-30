@@ -115,14 +115,20 @@ settled and only the size of the change is in question, so you decide whether wo
 start. Otherwise **Approve** (work may start; Minor comments and suggestions are still
 written). Reviews written before v7.0 keep their own wording.
 
-**Who reviews.** Pick one persona; each reads the document through its own lens:
+**Who reviews.** Pick one or more personas — all three are selected by default; each reads the document through its own lens:
 
 | Persona | Lens |
 |---|---|
 | **Business Analyst** (`ba`) | Functional: do the document's functional requirements align with the requirements and with themselves, and match what the codebase actually does? |
 | **Architect** (`architect`) | Technical: the codebase's existing patterns against what the document proposes. Is the proposal valid, and does it lead to security loopholes, bugs or inconsistencies with those patterns? |
 | **QA** (`qa`) | Quality: will implementing this break anything, how does it affect the quality of the product, and can it be tested? |
-| **Comprehensive** (`comprehensive`, the default) | All three in one job: the Business Analyst, then the Architect, then QA. Each review is written to the document as its own section, with its own comments and decision, as if run separately; the job's decision is the worst of the three. |
+
+The reviewer buttons are a multi-select: any one, two (e.g. Architect + QA) or all three.
+The picked roles review side by side and their reviews are written to the document one
+after another, each its own section with its own comments and decision, as if run
+separately; the job's decision is the worst of them. All three is called
+**Comprehensive** on the chat card, which lists each role's outcome. Change the default
+with `prism config set persona ba+architect` (the `persona` key in `~/.prism/config.json`).
 
 **Security, stability and scalability are always checked**, whichever persona is
 chosen, and the review states its conclusion on each (PRISM warns if one is
@@ -421,7 +427,7 @@ are inside, the branch you have checked out, files typed the way a shell would
 `--be` / `--fe` it finds the two clones under the folder by name
 (`…-backend`, `…-frontend`) and asks for `--be-clone` / `--fe-clone` when the
 names do not say; it never guesses between clones. Precedence is flag → saved
-default → inferred from the clone → built-in (no requirements, persona `comprehensive`). The jobs show
+default → inferred from the clone → built-in (no requirements, all three personas). The jobs show
 up in `prism jobs`, `logs`, `stop`, `retry` and `ask` and on the app's CLI jobs
 screen. In a terminal a review can stop and ask you a question; a detached one
 carries on without an answer.
@@ -437,7 +443,7 @@ carries on without an answer.
 | `--be FILE …` / `--fe FILE …` | documents in the backend / frontend repository (not together with plain `FILE`s) |
 | `--be-clone DIR` / `--fe-clone DIR` | that repository's clone (default: found by folder name) |
 | `--be-branch NAME` / `--fe-branch NAME` | that repository's branch (default: the one checked out) |
-| `--persona NAME` | who reviews: `comprehensive` (all three, one section each; the default), `ba` (Business Analyst), `architect` or `qa` |
+| `--persona NAME` | who reviews: one or more of `ba`, `architect`, `qa`, joined with `+` (e.g. `ba+qa`); default all three |
 | `--requirements DIR` | optional: the folder holding the requirements; without it the documents are reviewed against the codebase alone |
 | `--model NAME` | reviewer model |
 | `--commit` / `--no-commit` | commit the review comments to the branch, or keep nothing |
@@ -527,7 +533,7 @@ under a `cli` key. Edit it by hand, or use `prism config`:
 | `model` | text | reviewer model |
 | `instructions` | text | extra instructions added to every review (`run` and `docs`) |
 | `requirements` | text | requirements folder for `prism docs` (optional; empty means none) |
-| `persona` | text | reviewer for `prism docs`: `ba`, `architect`, `qa` or `comprehensive` |
+| `persona` | text | reviewer roles for `prism docs` and the desktop form: `ba`, `architect`, `qa` or a combination such as `ba+qa` (empty: all three) |
 | `review`, `describe`, `merge`, `sync` | yes/no | defaults for the matching `prism run` flags |
 | `commit`, `push` | yes/no | defaults for the matching `prism docs` flags |
 | `dry_run` | yes/no | default for `--dry-run` on both commands |
