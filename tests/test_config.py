@@ -1,4 +1,4 @@
-"""Persistent app-level settings — currently just the Google Chat webhook.
+"""Persistent app-level settings - currently just the Google Chat webhook.
 
 Points CONFIG_DIR/CONFIG_PATH at a temp directory for every test so this
 never touches the real ~/.prism on the machine running the suite.

@@ -246,7 +246,7 @@ class HumanApprovalFlagged(PrBase):
 
     def run_with(self, impact, scale, answer):
         return self.run_pr(PR_REPORT.format(impact=impact, why="w",
-                                            scale=f"**Scale:** {scale} — schema\n"),
+                                            scale=f"**Scale:** {scale} - schema\n"),
                            webhook_url="https://chat.example/x",
                            ask=self.ask(answer) if answer else None)
 
@@ -274,8 +274,8 @@ class HumanApprovalFlagged(PrBase):
         self.assertNotIn("did not approve", text)
 
     def test_a_large_change_the_verdict_holds_says_only_that_it_is_large(self):
-        report = ("**Verdict:** 🔴 Request changes\n**Impact score:** 9/10 — x\n"
-                  "**Scale:** large — y\n")
+        report = ("**Verdict:** 🔴 Request changes\n**Impact score:** 9/10 - x\n"
+                  "**Scale:** large - y\n")
         self.run_pr(report, webhook_url="https://chat.example/x", ask=self.ask("proceed"))
         self.assertEqual(self.asked, [])                     # no merge to approve
         self.assertIsNone(self.posted[-1]["approval"])
@@ -345,14 +345,14 @@ class DocPipelineJobId(DocBase):
 # ======================================== security standards, an added layer ====
 import security as SEC  # noqa: E402
 
-STANDARDS = "**Standards:** ASVS: met · Top 10: F2 · AWS: n/a — no infrastructure · SSDF: met"
+STANDARDS = "**Standards:** ASVS: met · Top 10: F2 · AWS: n/a - no infrastructure · SSDF: met"
 
 
 class SecurityStandards(unittest.TestCase):
     def test_the_four_standards_and_their_line(self):
         self.assertEqual(SEC.NAMES, ("ASVS", "Top 10", "AWS", "SSDF"))
         line = SEC.parse("**Verdict:** ✅ Approve\n" + STANDARDS + "\n- finding")
-        self.assertEqual(line, "ASVS: met · Top 10: F2 · AWS: n/a — no infrastructure · "
+        self.assertEqual(line, "ASVS: met · Top 10: F2 · AWS: n/a - no infrastructure · "
                                "SSDF: met")
         self.assertEqual(SEC.missing(line), [])
         self.assertEqual(SEC.parse("- **Standards:** ASVS: met"), "ASVS: met")
@@ -360,7 +360,7 @@ class SecurityStandards(unittest.TestCase):
         self.assertEqual(SEC.missing("CIS AWS 2.1: F3 · OWASP Top-10: met · ASVS: met · "
                                      "SSDF: met"), [])
         # A passing mention is not an answer: AWS has no conclusion of its own here.
-        self.assertEqual(SEC.missing("ASVS: met · Top 10: met · SSDF: n/a — no AWS code"),
+        self.assertEqual(SEC.missing("ASVS: met · Top 10: met · SSDF: n/a - no AWS code"),
                          ["AWS"])
         self.assertEqual(SEC.parse("no line here"), "")
         self.assertEqual(SEC.missing(""), list(SEC.NAMES))
@@ -394,7 +394,7 @@ class SecurityStandards(unittest.TestCase):
 
 class PrSecurityStandards(PrBase):
     def report(self, standards=True):
-        return PR_REPORT.format(impact=2, why="w", scale="**Scale:** normal — x\n"
+        return PR_REPORT.format(impact=2, why="w", scale="**Scale:** normal - x\n"
                                 + (STANDARDS + "\n" if standards else ""))
 
     def test_a_report_with_the_line_is_read_logged_and_written_to_the_description(self):
@@ -402,7 +402,7 @@ class PrSecurityStandards(PrBase):
         res = self.run_pr(self.report(), emit=lambda m, tag=None: lines.append(m))
         self.assertTrue(res["merged"])                           # the review is unchanged
         self.assertEqual(res["review"].standards,
-                         "ASVS: met · Top 10: F2 · AWS: n/a — no infrastructure · SSDF: met")
+                         "ASVS: met · Top 10: F2 · AWS: n/a - no infrastructure · SSDF: met")
         self.assertFalse(any("Standards line" in t for t in self.turns))
         self.assertTrue(any(m.startswith("▸ Security standards: ASVS") for m in lines))
         (_args, kw), = self.described
@@ -437,7 +437,7 @@ class DocSecurityStandards(DocBase):
             "- **Scalability:** nothing found.\n- " + STANDARDS))
         res = self.run_job()
         self.assertIn("**Standards:** ASVS: met · Top 10: F2", self.remote())
-        self.assertTrue(any("security standards — ASVS: met" in m for m in self.log))
+        self.assertTrue(any("security standards - ASVS: met" in m for m in self.log))
         self.assertFalse(any("no conclusion on" in m for m in self.log))
         self.assertEqual(res["documents"], 1)
 
@@ -761,7 +761,7 @@ class Desktop(Isolated):
         self.settle()
         self.assertEqual(self.shown_rows(), [])
         self.assertIn("No pull-request reviews yet", app.jobs_empty.cget("text"))
-        self.assertIn("1 document review — click to see it", app.jobs_empty.cget("text"))
+        self.assertIn("1 document review - click to see it", app.jobs_empty.cget("text"))
 
     def test_command_line_jobs_have_the_same_two_tabs(self):
         app = self.app
@@ -789,6 +789,42 @@ class Desktop(Isolated):
         self.assertEqual(focused, [1])
         app.show_new()
         self.assertIsNone(app._focus_search())             # only on a job list
+
+    # ---- the progress checklist of a review by several roles ----
+    def test_a_several_role_review_shows_each_roles_progress_on_the_job_page(self):
+        app = self.app
+        docs = app.manager.create(doc_spec("comprehensive"))
+        app.show_detail(docs.id)
+        self.settle()
+        self.assertFalse(app.detail_roles_line.winfo_ismapped())     # nothing reported yet
+        feed = lambda stage, state: app._handle(docs, "progress", (stage, state))
+        for key in ("ba", "architect", "qa"):
+            feed("role:" + key, "waiting")
+        feed("role:ba", "done:approve")
+        feed("role:architect", "writing")
+        feed("role:qa", "reviewing")
+        self.settle()
+        self.assertTrue(app.detail_roles_line.winfo_ismapped())
+        words = {k: w.cget("text") for k, (_i, _m, w) in app.detail_role_items.items()}
+        self.assertEqual(words, {"ba": "Business Analyst · approve",
+                                 "architect": "Architect · writing comments…",
+                                 "qa": "QA · reviewing…"})
+        marks = [app.detail_role_items[k][1].cget("text") for k in ("ba", "architect", "qa")]
+        self.assertEqual(marks, ["●", "◑", "◐"])
+        # In the order they are written, whatever order the states arrived in
+        order = sorted(app.detail_role_items, key=lambda k: app.detail_role_items[k][0]
+                       .winfo_x())
+        self.assertEqual(order, ["ba", "architect", "qa"])
+        # The stage bar is untouched by them
+        self.assertNotIn("role:ba", app.seg.states)
+
+    def test_a_single_role_review_has_no_progress_checklist(self):
+        app = self.app
+        docs = app.manager.create(doc_spec("qa"))
+        app.show_detail(docs.id)
+        app._handle(docs, "progress", ("doc_review", "active"))
+        self.settle()
+        self.assertFalse(app.detail_roles_line.winfo_ismapped())
 
     # ---- a retry as another reviewer role ----
     def test_the_job_page_offers_the_reviewer_role_for_a_document_review_only(self):

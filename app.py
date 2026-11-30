@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PRISM — desktop UI (stdlib only).
+"""PRISM - desktop UI (stdlib only).
 
 Reviews AWS CodeCommit pull requests with a bundled reviewer agent, updates
 the PR description, and auto-merges on approval; and reviews requirement and
@@ -111,7 +111,7 @@ def _ui_family(available=None):
 
     Every font in the app used to be hardcoded to "Segoe UI", which ships only
     with Windows. On macOS and Linux Tk silently substituted something else,
-    with different metrics — which is why spacing and alignment looked subtly
+    with different metrics - which is why spacing and alignment looked subtly
     wrong off Windows. Resolved by platform, then checked against the families
     Tk actually reports once a root exists.
     """
@@ -181,7 +181,7 @@ ALL_STAGE_DEFS = STAGE_DEFS + DOC_STAGE_DEFS
 
 
 def _relevant_stages(spec):
-    """Which of STAGE_DEFS this job's own configuration could ever touch —
+    """Which of STAGE_DEFS this job's own configuration could ever touch -
     a job that skips review has nothing to show for Review or Describe
     (which depends on it), and one that skips merge has nothing for Merge
     check or Merge. Shown for a specific job, not the fixed set every run
@@ -208,7 +208,7 @@ def _rr(canvas, x1, y1, x2, y2, r, fill, outline, tags="rr", width=1):
     horizontal or vertical hairline across buttons, pills and cards.
 
     One polygon has no seams to show on any platform, antialiases properly on
-    Aqua, and replaces six to fourteen canvas items with one — which also makes
+    Aqua, and replaces six to fourteen canvas items with one - which also makes
     the spinner and resize redraws noticeably cheaper.
 
     Coordinates are snapped to integers: fractional ones put edges between
@@ -243,7 +243,7 @@ def _spinner(canvas, cx, cy, r, frame, colour):
 
     Work happens in a subprocess for minutes at a time with nothing to show
     for it, so a static dot reads as "stuck". Frames are advanced by the
-    existing queue pump rather than a timer of their own — the app has
+    existing queue pump rather than a timer of their own - the app has
     exactly one `after` loop and keeping it that way is deliberate.
     """
     canvas.create_oval(cx - r, cy - r, cx + r, cy + r,
@@ -289,7 +289,7 @@ class RoundedCard(tk.Frame):
         want_w = self.inner.winfo_reqwidth() + 2 * self._r
         want_h = self.inner.winfo_reqheight() + 2 * self._r
         # Reconfiguring to the size it already has still emits a Configure,
-        # which comes straight back here — a feedback loop that shows up as
+        # which comes straight back here - a feedback loop that shows up as
         # jitter while anything is animating.
         if (want_w, want_h) != getattr(self, "_last_req", None):
             self._last_req = (want_w, want_h)
@@ -322,7 +322,7 @@ class RoundedCard(tk.Frame):
         placed in the canvas with create_window, and its size is applied from
         the canvas's <Configure>. After a re-map macOS delivers a small
         Configure and defers the real one, which left the card drawing its
-        outline at full size while the content stayed clipped to a sliver —
+        outline at full size while the content stayed clipped to a sliver -
         a correctly shaped but completely empty card.
         """
         w = self.canvas.winfo_width()
@@ -396,7 +396,7 @@ class RoundedButton(tk.Canvas):
         self._draw()
 
     def set_command(self, command):
-        """Repoint the click handler — used where one button slot changes
+        """Repoint the click handler - used where one button slot changes
         meaning with job state (Stop while running, Retry once finished)
         rather than adding a second button next to it."""
         self._command = command
@@ -407,7 +407,7 @@ class RoundedButton(tk.Canvas):
         Canvas text is not clipped to the widget, so an over-long clone or
         model name would otherwise be drawn straight over the rounded border.
         """
-        # Ellipsising something this short only loses information — an icon
+        # Ellipsising something this short only loses information - an icon
         # glyph is better clipped than replaced by "…".
         if max_px <= 0 or len(text) <= 2:
             return text
@@ -491,7 +491,7 @@ class ProgressBar(tk.Canvas):
     """Pipeline progress: one continuous track plus stage captions.
 
     Deliberately not a segmented control. The previous version drew four
-    bordered cells with dividers, which reads as a row of clickable tabs —
+    bordered cells with dividers, which reads as a row of clickable tabs -
     people tried to click it. Here there are no cell borders and no dividers;
     a single fill grows left to right, which is the one shape everybody
     already understands as progress.
@@ -506,7 +506,7 @@ class ProgressBar(tk.Canvas):
 
     def reset(self, stages=None):
         """`stages` restricts the bar to just those stage ids, in STAGE_DEFS
-        order — a job configured to skip review, say, has nothing meaningful
+        order - a job configured to skip review, say, has nothing meaningful
         to show for Review (or Describe, which depends on it), and one job's
         dots should not include a step it was never going to run. None (or
         an empty result) falls back to the full set, so the placeholder
@@ -671,7 +671,7 @@ class CheckRow(tk.Frame):
             self._on_change()
 
     def set_enabled(self, enabled):
-        """Grey out and stop responding to clicks — for a checkbox whose
+        """Grey out and stop responding to clicks - for a checkbox whose
         setting has no effect while another one is off (e.g. there is
         nothing to describe without a review having run)."""
         self._enabled = enabled
@@ -704,13 +704,13 @@ class CheckRow(tk.Frame):
 
 
 class AgentPanel(RoundedCard):
-    """Conditional conversation panel — hidden until the reviewer asks.
+    """Conditional conversation panel - hidden until the reviewer asks.
 
     The agent stops and asks when an input is missing or a branch is
     ambiguous; without this the run simply dead-ended on "could not parse a
     verdict". Height is deliberately fixed: the panel appears mid-run, above
     the log, and a panel that grew with the question pushed its own Send
-    button off-screen. The question scrolls instead. Plain Tk — no new
+    button off-screen. The question scrolls instead. Plain Tk - no new
     dependencies, nothing added to the packaged size.
     """
 
@@ -766,7 +766,7 @@ class AgentPanel(RoundedCard):
         self.present(question)
         self.entry.pack_forget()
         self.hint.pack_forget()
-        # Send and Skip would resolve to nothing meaningful here — the answer
+        # Send and Skip would resolve to nothing meaningful here - the answer
         # has to be one of the choices, and Abort is among them.
         self.send_btn.pack_forget()
         self.skip_btn.pack_forget()
@@ -821,7 +821,7 @@ class ChatPane(tk.Frame):
     the person's questions and the chat's answers are told apart line by line. It sits
     on the card colour, not the log's near-black, so it reads as its own section."""
 
-    HINT = "Ask about this job — its status, verdict or findings…"
+    HINT = "Ask about this job - its status, verdict or findings…"
     BG = "card"
 
     def __init__(self, parent, on_send):
@@ -924,7 +924,7 @@ class Dialog(tk.Toplevel):
     """Modal in PRISM's own palette.
 
     Tk's messagebox draws a light system panel, which is jarring against a
-    dark app and — for the quit prompt especially — makes the one dialog that
+    dark app and - for the quit prompt especially - makes the one dialog that
     destroys work look like it belongs to something else. This is the same
     rounded card, button and colour language as the rest of the UI.
     """
@@ -1087,8 +1087,8 @@ class ThinScrollbar(tk.Canvas):
     console. Everything else in this UI is hand-drawn already; this keeps the
     one remaining native control from standing out.
 
-    Implements the standard scrollbar protocol — set(first, last) as the
-    widget's yscrollcommand, and calls command("moveto", f) on drag — so it is
+    Implements the standard scrollbar protocol - set(first, last) as the
+    widget's yscrollcommand, and calls command("moveto", f) on drag - so it is
     a drop-in for tk.Scrollbar.
     """
 
@@ -1232,7 +1232,7 @@ class JobRow(RoundedCard):
                             fg=PAL["muted"], anchor="w", cursor="hand2")
         self.sub.grid(row=1, column=1, sticky="w")
 
-        self.verdict = tk.Label(inner, text="—", font=FONT_S, bg=PAL["card"],
+        self.verdict = tk.Label(inner, text="-", font=FONT_S, bg=PAL["card"],
                                 fg=PAL["muted"], anchor="w", width=24)
         self.verdict.grid(row=0, column=2, rowspan=2, sticky="w", padx=(10, 6))
         self.impact = tk.Label(inner, text="", font=FONT_S, bg=PAL["card"],
@@ -1243,7 +1243,7 @@ class JobRow(RoundedCard):
         self.tokens_lbl.grid(row=0, column=4, rowspan=2, sticky="w", padx=(0, 8))
 
         # One button slot, two meanings: "Stop" while the job is active,
-        # "↻ Retry" once it's finished — set per-refresh() below rather than
+        # "↻ Retry" once it's finished - set per-refresh() below rather than
         # adding a second button that would crowd an already-compact row.
         self.stop_btn = RoundedButton(inner, text="Stop", style="outline",
                                       height=26, width=76, font=FONT_XS,
@@ -1262,7 +1262,7 @@ class JobRow(RoundedCard):
         """Animate the dot only.
 
         This used to call refresh(), reconfiguring every label in the row 12
-        times a second for a change confined to one 14px canvas — visible as
+        times a second for a change confined to one 14px canvas - visible as
         flicker on platforms that repaint eagerly.
         """
         if not getattr(self, "_spin", False):
@@ -1278,7 +1278,7 @@ class JobRow(RoundedCard):
                   J.DONE: "good"}.get(job.status, "muted")
         self.dot.delete("all")
         self.dot.config(bg=PAL["card"])
-        # Spin only while genuinely working — a job waiting on the user is not
+        # Spin only while genuinely working - a job waiting on the user is not
         # making progress and should not pretend to be.
         self._spin = job.status in (J.RUNNING, J.STOPPING)
         self._dot_colour = colour
@@ -1691,7 +1691,7 @@ class Picker(tk.Frame):
                 b.bind("<Leave>", lambda e, f=full: e.widget.config(
                     bg=PAL["accent_tint"] if f == self._value else PAL["card"]))
         if len(matches) > len(shown):
-            tk.Label(self._inner, text=f"  … {len(matches) - len(shown)} more — "
+            tk.Label(self._inner, text=f"  … {len(matches) - len(shown)} more - "
                      f"keep typing to narrow it down", font=FONT_S,
                      bg=PAL["card"], fg=PAL["muted"]).pack(anchor="w", padx=12, pady=(6, 8))
 
@@ -1767,7 +1767,7 @@ def _inline(widget, s, base):
 def _flush_table(widget, rows):
     """Lay a Markdown pipe table out as an actual grid, not padded text.
 
-    This used to `.ljust()` plain text into monospace columns — readable in
+    This used to `.ljust()` plain text into monospace columns - readable in
     principle, but the padding was computed by character count, which drifts
     out of alignment wherever a cell holds a wide glyph (the verdict/impact
     emoji) or the platform substitutes a different monospace font for the
@@ -1977,7 +1977,7 @@ class UpdateDialog(tk.Toplevel):
         self.update_idletasks()
         self._centre(parent)
         # A silent (startup) check builds this same "checking" state but
-        # stays withdrawn — it only actually appears if _pump finds a real
+        # stays withdrawn - it only actually appears if _pump finds a real
         # update, via _reveal() below. An unprompted "you're up to date" or
         # "couldn't check" popup on every launch would be the opposite of
         # what an alert-only-when-relevant startup check is for.
@@ -2228,7 +2228,7 @@ class UpdateDialog(tk.Toplevel):
         self._show_downloading()
         self._spawn(self._work_install)
         # The poll loop stops itself once it lands on a resting state (see
-        # _pump) — "available" was exactly that, so nothing was left running
+        # _pump) - "available" was exactly that, so nothing was left running
         # to pick up "downloading"'s progress messages without this. Without
         # it the dialog sat on "Starting…" forever: the queue was filling up,
         # nothing was ever draining it.
@@ -2420,11 +2420,11 @@ class DocReviewForm(tk.Frame):
                  self.commit_var, on_change=self._sync_stages).pack(anchor="w")
         self.push_row = CheckRow(mi, "Push the commit to the remote", self.push_var)
         self.push_row.pack(anchor="w")
-        self.dry_row = CheckRow(mi, "Dry run — review only, write nothing", self.dry_var,
+        self.dry_row = CheckRow(mi, "Dry run - review only, write nothing", self.dry_var,
                                 muted=True, on_change=self._sync_stages)
         self.dry_row.pack(anchor="w")
         self._hint_label(mi, "The review is written into each document as a \"PRISM review "
-                             "comments\" section, to aid your own review — not replace "
+                             "comments\" section, to aid your own review - not replace "
                              "it.", pady=(6, 0))
         self._sync_stages()
 
@@ -2478,7 +2478,7 @@ class DocReviewForm(tk.Frame):
         inner.config(padx=12, pady=6)
         title = app._lab(inner, "", font=FONT_B, fg="text")
         title.pack(anchor="w")
-        sub = self._hint_label(inner, "Optional — leave empty to skip this repository.",
+        sub = self._hint_label(inner, "Optional - leave empty to skip this repository.",
                                pady=(0, 4))
         app._lab(inner, "Clone").pack(anchor="w", pady=(0, 2))
         picker = Picker(inner, title="SELECT CLONE", empty_label="Select clone…",
@@ -2687,7 +2687,7 @@ class DocReviewForm(tk.Frame):
             merged = typed + [r for r in in_repo if r not in typed]
             card["files"].delete("1.0", "end")
             card["files"].insert("1.0", "\n".join(merged))
-        card["uhint"].config(text="Not added — " + " ".join(refused) if refused else "",
+        card["uhint"].config(text="Not added - " + " ".join(refused) if refused else "",
                              fg=PAL["bad"] if refused else PAL["muted"])
         self.app._repaint(card["card"])
 
@@ -2753,7 +2753,7 @@ class DocReviewForm(tk.Frame):
         if base is None or not base.is_dir():
             self.mode = "single"
             self._layout()
-            self._set_hint("Select your project folder to begin — PRISM scans it for git "
+            self._set_hint("Select your project folder to begin - PRISM scans it for git "
                            "clones." if base is None else "Select a valid root folder.",
                            "muted" if base is None else "bad")
             return
@@ -2790,7 +2790,7 @@ class DocReviewForm(tk.Frame):
             if fe:
                 self.cards["FE"]["picker"].set_custom(fe)
             self._layout()
-            self._set_hint(f"{len(subs)} clones detected — fill in the repository or "
+            self._set_hint(f"{len(subs)} clones detected - fill in the repository or "
                            f"repositories whose documents you want reviewed.", "muted")
 
     def _layout(self):
@@ -2803,7 +2803,7 @@ class DocReviewForm(tk.Frame):
             be["card"].grid(row=0, column=0, columnspan=1, sticky="nsew", padx=(0, 5))
             fe["title"].config(text="Frontend repository")
             fe["card"].grid(row=0, column=1, columnspan=1, sticky="nsew", padx=(5, 0))
-            be["sub"].config(text="Optional — leave empty to skip this repository.")
+            be["sub"].config(text="Optional - leave empty to skip this repository.")
         else:
             be["title"].config(text="Repository")
             be["sub"].config(text="The branch and documents to review.")
@@ -2850,7 +2850,7 @@ class DocReviewForm(tk.Frame):
         used = [r for r in self._active() if self._used(r)]
         if not used:
             return "Documents", ("Enter a branch and the document file name(s) to review"
-                                 + (" — for either or both repositories."
+                                 + (" - for either or both repositories."
                                     if self.mode == "multi" else "."))
         seen = {}
         for role in used:
@@ -2976,7 +2976,7 @@ class App(tk.Tk):
         # still sitting next to this one. It could not be deleted then - on
         # Windows it was the running process - but it can be now.
         U.cleanup_previous()
-        # A quiet, once-per-launch check — the window paints first (hence the
+        # A quiet, once-per-launch check - the window paints first (hence the
         # delay), and the dialog itself only ever becomes visible if there is
         # actually something to tell the user about (see UpdateDialog's
         # silent mode). "Check for updates" in Help still works the same way
@@ -3112,7 +3112,7 @@ class App(tk.Tk):
         self._jobs_empty_action = None
         self.jobs_empty.bind("<Button-1>", lambda _e: self._jobs_empty_clicked())
 
-    _JOBS_EMPTY = ("No jobs yet.\n\nStart one with “New job” — each pull request "
+    _JOBS_EMPTY = ("No jobs yet.\n\nStart one with “New job” - each pull request "
                    "runs as its own job,\nand several can run at the same time.")
     # The two kinds of job, as the list's tabs name them.
     _KIND_NAMES = {"pr": ("Pull requests", "pull-request review", "pull-request reviews"),
@@ -3487,8 +3487,8 @@ class App(tk.Tk):
             self.cli_list.inner, text=self._CLI_EMPTY,
             font=FONT_S, bg=PAL["page"], fg=PAL["muted"], justify="center")
 
-    _CLI_EMPTY = ("No command-line jobs.\n\nRun  prism run <pr-id>  in a terminal — here or "
-                  "over ssh — and it shows up here.\nThis list is for stopping and "
+    _CLI_EMPTY = ("No command-line jobs.\n\nRun  prism run <pr-id>  in a terminal - here or "
+                  "over ssh - and it shows up here.\nThis list is for stopping and "
                   "retrying; follow a job's output with  prism logs <id> -f.")
 
     # ---------------- screen 4: the manual, built in ----------------
@@ -3613,7 +3613,7 @@ class App(tk.Tk):
     def _refresh_webhook_status(self):
         configured = bool(CFG.get_webhook_url())
         self.webhook_status.config(
-            text="✓ Notifications on" if configured else "Off — not set",
+            text="✓ Notifications on" if configured else "Off - not set",
             fg=PAL["good"] if configured else PAL["muted"])
 
     def _save_docs_webhook(self):
@@ -3628,20 +3628,20 @@ class App(tk.Tk):
     def _refresh_gitlab_token_status(self):
         token = GL.get_token()
         self.gitlab_token_status.config(
-            text=f"✓ Set ({GL.mask(token)})" if token else "Not set — needed for GitLab",
+            text=f"✓ Set ({GL.mask(token)})" if token else "Not set - needed for GitLab",
             fg=PAL["good"] if token else PAL["muted"])
 
     def _refresh_docs_webhook_status(self):
         configured = bool(CFG.get_docs_webhook_url())
         self.docs_webhook_status.config(
-            text="✓ Alerts on" if configured else "Off — not set",
+            text="✓ Alerts on" if configured else "Off - not set",
             fg=PAL["good"] if configured else PAL["muted"])
 
     # ---------------- who is reviewing ----------------
     def _apply_window_title(self):
-        """The window is named after the person using it: "PRISM — <name>"."""
+        """The window is named after the person using it: "PRISM - <name>"."""
         name = CFG.get_username()
-        self.title(f"PRISM — {name}" if name else "PRISM")
+        self.title(f"PRISM - {name}" if name else "PRISM")
 
     def _save_username(self):
         name = CFG.clean_username(self.username_var.get())
@@ -3656,7 +3656,7 @@ class App(tk.Tk):
     def _refresh_username_status(self):
         name = CFG.get_username()
         self.username_status.config(
-            text="✓ Saved" if name else "Not set — login used",
+            text="✓ Saved" if name else "Not set - login used",
             fg=PAL["good"] if name else PAL["muted"])
 
     def _ask_username_first_time(self):
@@ -3690,7 +3690,7 @@ class App(tk.Tk):
         """Start or stop the bridge to match the saved setting.
 
         Never raises: a busy port or a read-only home directory just leaves the
-        bridge off with the reason on screen — PRISM itself carries on.
+        bridge off with the reason on screen - PRISM itself carries on.
         """
         settings = CFG.get_codegen()
         if self.codegen is not None:
@@ -3719,11 +3719,11 @@ class App(tk.Tk):
         elif getattr(self, "_codegen_error", ""):
             text, colour = f"⚠ Could not start: {self._codegen_error}", PAL["bad"]
         else:
-            text, colour = "Off — PRISM is not listening for a code-generation tool", PAL["muted"]
+            text, colour = "Off - PRISM is not listening for a code-generation tool", PAL["muted"]
         self.codegen_status.config(text=text, fg=colour)
 
     def _drain_codegen(self):
-        """Admit what the bridge's HTTP threads queued. UI thread only — the
+        """Admit what the bridge's HTTP threads queued. UI thread only - the
         same rule as every other mutation of a job (see JobManager)."""
         bridge = self.codegen
         if bridge is None:
@@ -3831,11 +3831,11 @@ class App(tk.Tk):
         self.gl_project_entry = self._entry(self.host_row, self.gl_project_var, mono=True)
         self._host_info = GL.classify_remote("")
         self._host_clone = None
-        # detection state — filled by _refresh_detection()
+        # detection state - filled by _refresh_detection()
         self.repo_var = tk.StringVar()
         self.target_var = tk.StringVar(value="BE")
         self.mode = "single"
-        self.detected = []      # [(name, path)] — subdir clones, never hardcoded
+        self.detected = []      # [(name, path)] - subdir clones, never hardcoded
         self.single_path = None  # resolved single clone path (None → API mode)
         self.tbe_btn = None
         self.tfe_btn = None
@@ -3903,7 +3903,7 @@ class App(tk.Tk):
         self.upd_row.pack(anchor="w")
         for txt, var, muted in (("Sync with base branch when diverged", self.syn_var, False),
                                 ("Merge PR", self.mrg_var, False),
-                                ("Dry run — skip writes and merges", self.dry_var, True)):
+                                ("Dry run - skip writes and merges", self.dry_var, True)):
             CheckRow(mi, txt, var, muted=muted).pack(anchor="w")
         self._lab(mi, "Custom instructions (optional)").pack(anchor="w", pady=(6, 2))
         self.instr_text = tk.Text(mi, height=3, font=FONT_S, bg=PAL["field"],
@@ -3983,16 +3983,35 @@ class App(tk.Tk):
         self.detail_role_card = rc_
         ri_ = rc_.inner
         ri_.config(padx=12, pady=5)
-        self._lab(ri_, "REVIEWER ROLE", font=FONT_XS).pack(side="left", padx=(0, 10))
+        # Two rows sharing one caption column, so the progress line starts under the
+        # role buttons it reports on: what the next Retry uses, then (only while
+        # several roles run, or once they have) where each role has got to.
+        ri_.grid_columnconfigure(1, weight=1)
+        self._lab(ri_, "REVIEWER ROLE", font=FONT_XS).grid(row=0, column=0, sticky="w",
+                                                           padx=(0, 10))
+        rrow = tk.Frame(ri_, bg=PAL["card"])
+        rrow.grid(row=0, column=1, sticky="w")
         self.detail_persona = DR.DEFAULT_PERSONA
         self.detail_role_btns = {}
         for key, width in (("ba", 132), ("architect", 100), ("qa", 60)):
-            btn = RoundedButton(ri_, text=DR.PERSONAS[key]["label"], height=26, width=width,
+            btn = RoundedButton(rrow, text=DR.PERSONAS[key]["label"], height=26, width=width,
                                 font=FONT_XS, command=lambda k=key: self._toggle_detail_persona(k))
             btn.pack(side="left", padx=(0, 6))
             self.detail_role_btns[key] = btn
-        self.detail_role_hint = self._lab(ri_, "", font=FONT_XS)
+        self.detail_role_hint = self._lab(rrow, "", font=FONT_XS)
         self.detail_role_hint.pack(side="left", padx=(4, 0))
+        self.detail_roles_caption = self._lab(ri_, "PROGRESS", font=FONT_XS)
+        self.detail_roles_line = tk.Frame(ri_, bg=PAL["card"])
+        # One item per role, created once and only re-labelled: no layout churn while
+        # the job runs. A glyph in the state's colour, then the role and its state.
+        self.detail_role_items = {}
+        for key in DR.COMPREHENSIVE_ORDER:
+            item = tk.Frame(self.detail_roles_line, bg=PAL["card"])
+            mark = tk.Label(item, text="", font=FONT_S, bg=PAL["card"], width=2, anchor="w")
+            mark.pack(side="left")
+            words = tk.Label(item, text="", font=FONT_XS, bg=PAL["card"], fg=PAL["muted"])
+            words.pack(side="left")
+            self.detail_role_items[key] = (item, mark, words)
         # ---- progress: below the action, because it reports on it ----
         self.seg = ProgressBar(root)
         self.seg.pack(fill="x", pady=(2, 4))
@@ -4012,11 +4031,11 @@ class App(tk.Tk):
                                     bg=PAL["card"], fg=PAL["text"], anchor="w",
                                     justify="left")
         self.verdict_val.grid(row=1, column=0, sticky="ew")
-        self.impact_val = tk.Label(vi, text="—", font=(_FAMILY, _pt(11), "bold"),
+        self.impact_val = tk.Label(vi, text="-", font=(_FAMILY, _pt(11), "bold"),
                                    bg=PAL["card"], fg=PAL["text"], anchor="w",
                                    justify="left")
         self.impact_val.grid(row=1, column=1, sticky="ew")
-        self.tokens_val = tk.Label(vi, text="—", font=(_FAMILY, _pt(11), "bold"),
+        self.tokens_val = tk.Label(vi, text="-", font=(_FAMILY, _pt(11), "bold"),
                                    bg=PAL["card"], fg=PAL["muted"], anchor="w",
                                    justify="left")
         self.tokens_val.grid(row=1, column=2, sticky="ew")
@@ -4121,7 +4140,7 @@ class App(tk.Tk):
     def _sync_review_dependency(self):
         """"Update PR description" has nothing to draw from without a review
         having run, so it's forced off and greyed out while "Agentic PR
-        review" is off — restoring whatever it was set to once review comes
+        review" is off - restoring whatever it was set to once review comes
         back on, rather than losing the user's choice.
         """
         reviewing = self.rev_var.get()
@@ -4160,10 +4179,10 @@ class App(tk.Tk):
     def _load_models_async(self, force=False, _auto=False):
         """Feed the picker from the engine's model list without freezing the UI.
 
-        The worker thread never touches Tk (not thread-safe) — it posts the
+        The worker thread never touches Tk (not thread-safe) - it posts the
         list to the main-thread queue consumed by _drain_logs. Cached at the
         orchestrator level after the first call, so every job created in this
-        session reuses the same list instead of re-asking the engine — that
+        session reuses the same list instead of re-asking the engine - that
         enumeration is what made the picker feel slow to even open. Only the
         refresh button (↻) forces a fresh ask.
         """
@@ -4204,8 +4223,8 @@ class App(tk.Tk):
             return
         if self._models_retries < self._MODELS_MAX_RETRIES:
             self._models_retries += 1
-            self.model_count.config(text="could not list models — retrying…")
-            self.model_picker.set_empty_hint("Couldn't list models yet — retrying…")
+            self.model_count.config(text="could not list models - retrying…")
+            self.model_picker.set_empty_hint("Couldn't list models yet - retrying…")
             self._models_retry_job = self.after(
                 self._MODELS_RETRY_EVERY,
                 lambda: self._load_models_async(force=True, _auto=True))
@@ -4258,7 +4277,7 @@ class App(tk.Tk):
             self._refresh_detection()
 
     def _on_proj_changed(self, *_a):
-        """Debounced re-scan — typing a path fires one write per keystroke."""
+        """Debounced re-scan - typing a path fires one write per keystroke."""
         # The repo name is derived from the folder, so it must not outlive it.
         self.repo_var.set("")
         if getattr(self, "_detect_job", None) is not None:
@@ -4281,7 +4300,7 @@ class App(tk.Tk):
         - Root folder itself is a repo → single mode, mapping skipped.
         - 0–1 subdir clones → single mode (0 = API mode, repo name typed in).
         - 2+ subdir clones → multi mode: user confirms BE/FE mapping.
-        Nothing is hardcoded — everything comes from `.git` discovery plus
+        Nothing is hardcoded - everything comes from `.git` discovery plus
         generic backend/frontend name heuristics.
         """
         raw = self.proj_var.get().strip()
@@ -4292,7 +4311,7 @@ class App(tk.Tk):
             self.single_path = None
             self._place_midrow()
             self._refresh_host()
-            self._set_hint("Select your project folder to begin — "
+            self._set_hint("Select your project folder to begin - "
                            "PRISM scans it for git clones.", "muted")
             return
         base = Path(raw)
@@ -4316,7 +4335,7 @@ class App(tk.Tk):
                 self.single_path = str(base)
                 if not self.repo_var.get().strip():
                     self.repo_var.set(base.name)
-                self._set_hint(f"Single repository: {base.name} — mapping skipped.", "muted")
+                self._set_hint(f"Single repository: {base.name} - mapping skipped.", "muted")
             elif len(subs) == 1:
                 self.single_path = subs[0][1]
                 if not self.repo_var.get().strip():
@@ -4324,7 +4343,7 @@ class App(tk.Tk):
                 self._set_hint(f"Single repository detected: {subs[0][0]}.", "muted")
             else:
                 self.single_path = None
-                self._set_hint("No local clones detected — review will use the "
+                self._set_hint("No local clones detected - review will use the "
                                "CodeCommit API. Type the repo name manually.", "warn")
             self._place_midrow()
         else:
@@ -4335,7 +4354,7 @@ class App(tk.Tk):
             self.fe_picker.set_models(names)
             self._auto_guess(names)
             self._place_midrow()
-            self._set_hint(f"{len(subs)} clones detected — confirm backend / frontend "
+            self._set_hint(f"{len(subs)} clones detected - confirm backend / frontend "
                            f"mapping below.", "muted")
         self._rebuild_target_row()
         self._refresh_host()
@@ -4414,7 +4433,7 @@ class App(tk.Tk):
             if self.gl_project_entry.winfo_manager():
                 self.gl_project_entry.pack_forget()
             if info["host"] == GL.HOST_UNSUPPORTED:
-                self.host_lab.config(text="Host: not supported — this clone's origin is neither "
+                self.host_lab.config(text="Host: not supported - this clone's origin is neither "
                                           "CodeCommit nor GitLab.", fg=PAL["bad"])
             else:
                 self.host_lab.config(
@@ -4451,7 +4470,7 @@ class App(tk.Tk):
             return
         self.stage_state[stage] = state
         if stage == STAGE_SYNC:
-            # Sync has no cell of its own — it borrows the Merge cell.
+            # Sync has no cell of its own - it borrows the Merge cell.
             if state == "active":
                 self.seg.set_stage(STAGE_MERGE, "active", "Syncing…")
             elif state == "done":
@@ -4460,7 +4479,7 @@ class App(tk.Tk):
                 self.seg.set_stage(STAGE_MERGE, "error")
             return
         if stage == STAGE_MERGE and self.stage_state.get(STAGE_SYNC) in ("active", "error"):
-            # Sync owns the cell while running, and keeps it after a failure —
+            # Sync owns the cell while running, and keeps it after a failure -
             # a trailing "merge skipped" must not paint over the error state.
             return
         if stage == STAGE_MERGE:
@@ -4476,7 +4495,7 @@ class App(tk.Tk):
         """Show just `N/10`, prefixed by an icon scaled to the score."""
         m = _IMPACT_RE.search(raw or "")
         if not m:
-            self.impact_val.config(text="—", fg=PAL["text"])
+            self.impact_val.config(text="-", fg=PAL["text"])
             return
         score, out_of = m.group(1), m.group(2)
         icon, colour = _impact_style(score, out_of)
@@ -4485,9 +4504,9 @@ class App(tk.Tk):
 
     def _paint_tokens(self, tokens):
         """Live running total for the whole pipeline run, updated as it goes
-        rather than only once the run finishes — see TokenMeter."""
+        rather than only once the run finishes - see TokenMeter."""
         total = (tokens or {}).get("total")
-        self.tokens_val.config(text=_format_tokens(total) if total else "—")
+        self.tokens_val.config(text=_format_tokens(total) if total else "-")
 
     def _paint_verdict(self):
         try:
@@ -4515,7 +4534,7 @@ class App(tk.Tk):
         self._repaint(screen)
 
     def _repaint(self, widget):
-        """Settle geometry, re-apply content sizes, then redraw — in that order.
+        """Settle geometry, re-apply content sizes, then redraw - in that order.
 
         Everything custom in this UI paints from its <Configure> handler and
         returns early until it has a real size. Showing a screen relies on Tk
@@ -4536,7 +4555,7 @@ class App(tk.Tk):
                 stack.extend(w.winfo_children())
             except Exception:  # noqa: BLE001
                 pass
-        for w in nodes:                       # pass 1 — geometry
+        for w in nodes:                       # pass 1 - geometry
             fn = getattr(w, "resize_content", None)
             if callable(fn):
                 try:
@@ -4547,7 +4566,7 @@ class App(tk.Tk):
             self.update_idletasks()           # let pass 1 take effect
         except Exception:  # noqa: BLE001
             pass
-        for w in nodes:                       # pass 2 — paint
+        for w in nodes:                       # pass 2 - paint
             fn = getattr(w, "_draw", None)
             if callable(fn):
                 try:
@@ -4652,6 +4671,51 @@ class App(tk.Tk):
         for k, btn in self.detail_role_btns.items():
             btn.set_selected(k in lenses)
 
+    # Each role's state on the job page: glyph, its colour, and the words after the role.
+    _ROLE_LOOK = {DR.ROLE_WAITING: ("○", "muted", "waiting"),
+                  DR.ROLE_REVIEWING: ("◐", "accent", "reviewing…"),
+                  DR.ROLE_WRITING: ("◑", "accent", "writing comments…"),
+                  DR.ROLE_FAILED: ("✕", "bad", "not reviewed")}
+    # Empty, half, full: a done role is a full dot in its decision's colour.
+    _DECISION_LOOK = {"approve": ("●", "good"), "manual-approval": ("●", "warn"),
+                      "request-changes": ("●", "bad")}
+
+    def _paint_roles(self, job):
+        """The progress line of a review by several roles: one item per role, in the
+        order they are written. Hidden for a single role - the stage bar says it all."""
+        stages = {k[len(DR.ROLE_STAGE_PREFIX):]: v for k, v in (job.stages or {}).items()
+                  if str(k).startswith(DR.ROLE_STAGE_PREFIX)}
+        shown = getattr(job.spec, "kind", "pr") == "docs" and len(stages) > 1
+        if not shown:
+            self.detail_roles_caption.grid_remove()
+            self.detail_roles_line.grid_remove()
+            return
+        for key, (item, mark, words) in self.detail_role_items.items():
+            state = stages.get(key)
+            if state is None:
+                item.pack_forget()
+                continue
+            if state.startswith(DR.ROLE_DONE):
+                decision = state[len(DR.ROLE_DONE):]
+                glyph, colour = self._DECISION_LOOK.get(decision, ("●", "bad"))
+                after = DR.decision_words(decision).lower()
+                fg = "text"
+            else:
+                glyph, colour, after = self._ROLE_LOOK.get(state, ("○", "muted", state))
+                fg = "text" if state in (DR.ROLE_REVIEWING, DR.ROLE_WRITING) else "muted"
+            mark.config(text=glyph, fg=PAL[colour])
+            words.config(text=f"{DR.PERSONAS[key]['label']} · {after}", fg=PAL[fg])
+            if not item.winfo_manager():
+                item.pack(side="left", padx=(0, 18))
+        # Keep the order fixed whatever arrived first.
+        for key in DR.COMPREHENSIVE_ORDER:
+            item = self.detail_role_items[key][0]
+            if item.winfo_manager():
+                item.pack_forget()
+                item.pack(side="left", padx=(0, 18))
+        self.detail_roles_caption.grid(row=1, column=0, sticky="w", padx=(0, 10), pady=(6, 1))
+        self.detail_roles_line.grid(row=1, column=1, sticky="w", pady=(6, 1))
+
     def _show_role_card(self, job):
         """The reviewer-role row belongs to a document review only; it starts on the
         role this job last ran as."""
@@ -4661,6 +4725,7 @@ class App(tk.Tk):
             except ValueError:
                 persona = DR.DEFAULT_PERSONA
             self._set_detail_persona(persona)
+            self._paint_roles(job)
             if not self.detail_role_card.winfo_manager():
                 self.detail_role_card.pack(fill="x", pady=(0, 6), after=self._model_card)
                 self._repaint(self.detail_role_card)
@@ -4680,7 +4745,7 @@ class App(tk.Tk):
     # ---------------- jobs list ----------------
     def _refresh_jobs_list(self):
         """Running jobs (queued ones included) first, finished ones in a
-        section below, newest first — so live work is never buried under
+        section below, newest first - so live work is never buried under
         history."""
         inner = self.jobs_list.inner
         created = False
@@ -4744,10 +4809,10 @@ class App(tk.Tk):
                 n = counts[other]
                 noun = o_one if n == 1 else o_many
                 verb = (" matches" if n == 1 else " match") if query else ""
-                text += f"\n\n{n} {noun}{verb} — click to see {'it' if n == 1 else 'them'}."
+                text += f"\n\n{n} {noun}{verb} - click to see {'it' if n == 1 else 'them'}."
             elif query and any(CJ.matches(r, query) for r in self.cli_records):
                 self._jobs_empty_action = "cli"
-                text += "\n\nA command-line job does — click to see it in CLI jobs."
+                text += "\n\nA command-line job does - click to see it in CLI jobs."
             clickable = self._jobs_empty_action is not None
             self.jobs_empty.config(text=text, cursor="hand2" if clickable else "",
                                    fg=PAL["accent_text"] if clickable else PAL["muted"])
@@ -4811,7 +4876,7 @@ class App(tk.Tk):
         return running, asking
 
     def _refresh_pill(self):
-        """Header tally — app-level, since no single job owns the header.
+        """Header tally - app-level, since no single job owns the header.
 
         Counts desktop and command-line jobs together: both are PRISM at work
         on this machine's behalf. The split is in the hover text.
@@ -5142,14 +5207,14 @@ class App(tk.Tk):
             model=self.model_picker.get() or None,
             do_review=self.rev_var.get(),
             # There is nothing to describe without a review having run, no
-            # matter what the checkbox happens to show — the UI already
+            # matter what the checkbox happens to show - the UI already
             # forces and greys it out, this just holds regardless.
             do_update_desc=self.rev_var.get() and self.upd_var.get(),
             do_merge=self.mrg_var.get(),
             do_sync=self.syn_var.get(), dry_run=self.dry_var.get(),
             # Read fresh at job-creation time rather than cached at app
             # startup, so saving a webhook in Help takes effect on the very
-            # next job without needing a restart — and still gets frozen
+            # next job without needing a restart - and still gets frozen
             # into this one job's own spec once created, same as everything
             # else here.
             webhook_url=CFG.get_webhook_url() or None,
@@ -5157,7 +5222,7 @@ class App(tk.Tk):
             custom_instructions=self.instr_text.get("1.0", "end").strip())
 
     def _populate_form(self, spec):
-        """Seed the form from a previous job — usually only the PR id changes."""
+        """Seed the form from a previous job - usually only the PR id changes."""
         self.proj_var.set(spec.project_dir)
         self.region_var.set(spec.region)
         self.rev_var.set(spec.do_review)
@@ -5185,7 +5250,7 @@ class App(tk.Tk):
 
         Silent when anything mandatory is missing (a beep, no dialog) and when
         a dialog is open or another screen is showing, so a stray keypress can
-        never start — or warn about — a job nobody is looking at the form for.
+        never start - or warn about - a job nobody is looking at the form for.
         """
         if self.screen is not self.new_screen or self.grab_current() is not None:
             return None
@@ -5233,8 +5298,8 @@ class App(tk.Tk):
         if sharer is not None and not ask_confirm(
                 self, "Same clone",
                 f"{sharer.spec.label} is already using this clone.\n\n"
-                f"Both jobs can run — git operations on a shared checkout are "
-                f"serialised — but one may wait for the other.",
+                f"Both jobs can run - git operations on a shared checkout are "
+                f"serialised - but one may wait for the other.",
                 confirm="Start anyway", cancel="Cancel"):
             return
         elsewhere = CJ.find_duplicate(spec)
@@ -5262,7 +5327,7 @@ class App(tk.Tk):
         if job.status == J.STOPPED:      # was queued, never started
             job.append_log("■ Removed from the queue before it started.", "warn")
         else:
-            job.append_log("\n■ Stopping — terminating the current step…", "warn")
+            job.append_log("\n■ Stopping - terminating the current step…", "warn")
         if job_id == self.selected_job_id:
             self._render_job(job)
         self._refresh_jobs_list()
@@ -5273,7 +5338,7 @@ class App(tk.Tk):
             self._stop_job(self.selected_job_id)
 
     def _retry_job(self, job_id):
-        """Resubmit a finished job's exact spec as a new one — same repo, PR
+        """Resubmit a finished job's exact spec as a new one - same repo, PR
         id and flags, no form to refill. The new job's own review picks up
         automatically where PRISM's last one left off (see JobManager.retry)."""
         job = self.manager.jobs.get(job_id)
@@ -5306,7 +5371,7 @@ class App(tk.Tk):
                 self, "Stop and remove",
                 f"{job.label} is still running.\n\nStopping it terminates the "
                 f"reviewer and git processes it started. Its log and verdict are "
-                f"discarded — PRISM keeps nothing on disk.",
+                f"discarded - PRISM keeps nothing on disk.",
                 confirm="Stop and remove", cancel="Keep it", tone="bad"):
             return
         self.manager.remove(job_id)
@@ -5333,6 +5398,7 @@ class App(tk.Tk):
             self.seg.set_stage(sid, state)
         if job.stages.get(STAGE_SYNC) == "active":
             self.seg.set_stage(STAGE_MERGE, "active", "Syncing…")
+        self._paint_roles(job)
         self.verdict_val.config(text=job.verdict_raw or "Not run yet")
         self._verdict_key = job.verdict_key
         self._paint_verdict()
@@ -5427,10 +5493,10 @@ class App(tk.Tk):
         self._refresh_jobs_list()
         self._refresh_pill()
 
-    _NOTE_PLACEHOLDER = "Add an instruction — the reviewer picks it up at its next turn…"
-    _ASK_PLACEHOLDER = ("Ask about this pull request — the reviewer answers from this "
+    _NOTE_PLACEHOLDER = "Add an instruction - the reviewer picks it up at its next turn…"
+    _ASK_PLACEHOLDER = ("Ask about this pull request - the reviewer answers from this "
                         "job's context…")
-    _ASK_DOCS_PLACEHOLDER = ("Ask about this document review — the reviewer answers from "
+    _ASK_DOCS_PLACEHOLDER = ("Ask about this document review - the reviewer answers from "
                              "what it read…")
     _ASK_BUSY_PLACEHOLDER = "Waiting for the reviewer's answer…"
 
@@ -5439,7 +5505,7 @@ class App(tk.Tk):
 
         While the job is active it queues a steering note for the reviewer's
         next turn. Once it has finished, the same box asks the reviewer a
-        follow-up about this pull request (read-only — see
+        follow-up about this pull request (read-only - see
         JobManager.start_followup); it only goes quiet while one is answering.
         """
         if job.is_terminal:
@@ -5476,7 +5542,7 @@ class App(tk.Tk):
         if not job.is_active:
             return
         job.queue_note(text)
-        job.append_log(f"📝 Note queued — the reviewer picks it up at its next turn: "
+        job.append_log(f"📝 Note queued - the reviewer picks it up at its next turn: "
                        f"{text[:200]}", "warn")
         self.note_entry.delete(0, "end")
         _restore_placeholder(self.note_entry)
@@ -5526,7 +5592,7 @@ class App(tk.Tk):
         finished = [j for j in self.manager.jobs.values() if j.is_terminal]
         if not active and not finished:
             return True            # nothing to lose; don't nag
-        lines = ["PRISM is stateless — nothing is saved to disk, so closing "
+        lines = ["PRISM is stateless - nothing is saved to disk, so closing "
                  "this window discards everything below."]
         if active:
             started = "it started" if len(active) == 1 else "they started"
@@ -5592,7 +5658,7 @@ class App(tk.Tk):
 
     def _tick_animation(self):
         """Advance spinners. Idle when nothing is working, so a settled app
-        costs nothing — the pump still runs, it just has no frames to draw."""
+        costs nothing - the pump still runs, it just has no frames to draw."""
         working = [j for j in self.manager.jobs.values()
                    if j.status in (J.RUNNING, J.STOPPING)]
         cli_working = [r for r in self.cli_records
@@ -5620,7 +5686,7 @@ class App(tk.Tk):
         if kind == "log":
             line, tag = payload if isinstance(payload, tuple) else (payload, None)
             if tag == "tokens":
-                # A live running total, not a transcript line — update the
+                # A live running total, not a transcript line - update the
                 # meter and skip the log buffer entirely so it doesn't push
                 # real conversation out of the ring buffer or show up as
                 # unreadable JSON if the log is ever displayed.
@@ -5689,7 +5755,10 @@ class App(tk.Tk):
             job.stages[stage] = state
             if shown:
                 self.stage_state = job.stages
-                self._on_progress(stage, state)
+                if str(stage).startswith(DR.ROLE_STAGE_PREFIX):
+                    self._paint_roles(job)
+                else:
+                    self._on_progress(stage, state)
             return False
         if kind == "ask":
             job.pending_question = payload
@@ -5712,7 +5781,7 @@ class App(tk.Tk):
                     job.tokens = payload["tokens"]
                 shown_payload = {k: v for k, v in payload.items() if k != "tokens"} \
                     if isinstance(payload, dict) else payload
-                job.append_log(f"\n—— finished: {shown_payload} ——", "ok")
+                job.append_log(f"\n-- finished: {shown_payload} --", "ok")
             elif kind == "stopped":
                 job.status = J.STOPPED
                 job.append_log("\n■ Run stopped.", "warn")
@@ -5747,7 +5816,7 @@ class _BadgeProxy:
 def _default_project_dir():
     """Working folder to start on: deliberately none.
 
-    PRISM used to guess — the parent of the checkout from source, the current
+    PRISM used to guess - the parent of the checkout from source, the current
     directory when packaged. Launched from a desktop shortcut the working
     directory is $HOME, so the app scanned the user's entire home on startup
     and pre-filled the repo box from whatever clone it happened to find there
@@ -5768,7 +5837,7 @@ def _add_placeholder(entry, text):
         # Self-healing backstop: if something other than on_key/clear_
         # placeholder changed the field's text (a paste that slips past the
         # printable-char check below, an IME commit, ...), the widget can end
-        # up showing real content while _has_ph is still True — _entry_value()
+        # up showing real content while _has_ph is still True - _entry_value()
         # would then silently read "" back even though the field looks filled
         # in. Reconcile the flag from what's actually on screen instead of
         # trusting every event to have updated it.
@@ -5799,12 +5868,12 @@ def _add_placeholder(entry, text):
     entry.bind("<FocusIn>", on_in)
     entry.bind("<FocusOut>", on_out)
     entry.bind("<KeyPress>", on_key)
-    # Pasting (Ctrl+V — common when copying a PR id straight out of the
+    # Pasting (Ctrl+V - common when copying a PR id straight out of the
     # CodeCommit console URL) fires <KeyPress> for the shortcut key itself
     # with a non-printable e.char, so on_key above never runs: the pasted
     # digits land in the field but _has_ph stays True, and the very next
     # click into the field (<FocusIn> -> clear_placeholder) then wipes them
-    # out again because it still believes it's looking at the placeholder —
+    # out again because it still believes it's looking at the placeholder -
     # forcing a second, manual retype. <<Paste>> closes that specific gap;
     # <KeyRelease> -> sync_state is the general backstop for anything else
     # that changes the text without going through on_key the same way.
@@ -5891,12 +5960,12 @@ def _impact_style(score, out_of=10):
 
 
 def _format_tokens(n):
-    """Compact token count — a reasoning-heavy step can run into the millions,
+    """Compact token count - a reasoning-heavy step can run into the millions,
     where the raw digit count stops being readable at a glance."""
     try:
         n = int(n)
     except (TypeError, ValueError):
-        return "—"
+        return "-"
     if n >= 1_000_000:
         return f"{n / 1_000_000:.2f}M"
     if n >= 1_000:
@@ -5905,7 +5974,7 @@ def _format_tokens(n):
 
 
 def _plural(n, singular, plural=None):
-    """"1 job" / "3 jobs" — these strings are shown to people."""
+    """"1 job" / "3 jobs" - these strings are shown to people."""
     return f"{n} {singular if n == 1 else (plural or singular + 's')}"
 
 
@@ -5913,8 +5982,8 @@ def _classify(text):
     """Tag for a line PRISM emitted itself.
 
     Marker-driven on purpose. The previous version tagged any line containing
-    "error" or "fail" as a failure, which painted ordinary agent commentary —
-    "its error handling", "the failing test" — in alarming red.
+    "error" or "fail" as a failure, which painted ordinary agent commentary -
+    "its error handling", "the failing test" - in alarming red.
     """
     if text.startswith(("◆", "✅")):
         return "ok"
@@ -5951,7 +6020,7 @@ _FE_RE = re.compile(r"(^|[-_.])fe([-_.]|$)|frontend", re.IGNORECASE)
 
 def _guess_role(folder_name):
     """Guess 'BE' / 'FE' from a clone folder name using generic conventions
-    (a -be/-fe suffix or a backend/frontend word). Returns '' when unsure —
+    (a -be/-fe suffix or a backend/frontend word). Returns '' when unsure -
     the user then confirms manually. No project names are hardcoded."""
     be = bool(_BE_RE.search(folder_name or ""))
     fe = bool(_FE_RE.search(folder_name or ""))

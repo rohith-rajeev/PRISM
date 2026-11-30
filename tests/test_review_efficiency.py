@@ -39,8 +39,8 @@ class Isolated(unittest.TestCase):
 
 
 class Watchdog(Isolated):
-    """A run is stopped for a real stall or the backstop ceiling — not for being
-    slow while still producing output — and the person is told it is alive."""
+    """A run is stopped for a real stall or the backstop ceiling - not for being
+    slow while still producing output - and the person is told it is alive."""
 
     def setUp(self):
         super().setUp()
@@ -103,9 +103,9 @@ class Watchdog(Isolated):
                           control=ctl, idle_timeout=60, timeout=60)
 
 
-REPORT = ("## PR #7 — r (a → b)\n**Verdict:** ⚠️ Approve with comments\n"
-          "**Impact score:** 3/10 — small\n\n### Findings (most severe first)\n"
-          "- **[Medium] x — `a.py:1`** y\n\n### Summary\nCoverage: a.py only.\n")
+REPORT = ("## PR #7 - r (a → b)\n**Verdict:** ⚠️ Approve with comments\n"
+          "**Impact score:** 3/10 - small\n\n### Findings (most severe first)\n"
+          "- **[Medium] x - `a.py:1`** y\n\n### Summary\nCoverage: a.py only.\n")
 
 
 class WrapUp(Isolated):
@@ -204,7 +204,7 @@ class PartialPipeline(Isolated):
         return o.full_pipeline(self.clone, "repo", "7", local_repo=self.clone,
                                emit=lambda m, *a, **k: self.logged.append(m), **kw)
 
-    PARTIAL_APPROVE = ("**Verdict:** ✅ Approve\n**Impact score:** 2/10 — small\n"
+    PARTIAL_APPROVE = ("**Verdict:** ✅ Approve\n**Impact score:** 2/10 - small\n"
                        + o.CUT_SHORT_MARKER + ": stalled]\n")
 
     def test_it_is_not_merged_even_when_the_verdict_is_approve(self):
@@ -224,14 +224,14 @@ class PartialPipeline(Isolated):
         self.assertEqual(o._load_history(), [])
 
     def test_a_complete_review_is_unchanged_in_every_respect(self):
-        res = self.run_with("**Verdict:** ✅ Approve\n**Impact score:** 2/10 — small\n")
+        res = self.run_with("**Verdict:** ✅ Approve\n**Impact score:** 2/10 - small\n")
         self.assertTrue(res["merged"])
         self.assertEqual(o._locally_confirmed_reviewed_commit("repo", "7"), "a" * 40)
         self.assertNotIn("partial", self.described["verdict"])
 
     def test_a_partial_request_changes_still_goes_back_for_fixes(self):
-        res = self.run_with("**Verdict:** 🔴 Request changes\n**Impact score:** 6/10 — r\n"
-                            "- **[High] x — `a:1`** boom\n" + o.CUT_SHORT_MARKER + ": stalled]\n")
+        res = self.run_with("**Verdict:** 🔴 Request changes\n**Impact score:** 6/10 - r\n"
+                            "- **[High] x - `a:1`** boom\n" + o.CUT_SHORT_MARKER + ": stalled]\n")
         self.assertFalse(res["merged"])
         self.assertEqual(len(res["review"].findings), 1)
 
@@ -462,7 +462,7 @@ class PromptStaysUnderTheOsLimit(RealRepo):
 class StalledEngineEndToEnd(RealRepo):
     """The failure users hit, simulated with a stand-in engine: it starts, says a
     little, then goes silent. Real processes, real stream parsing, real wrap-up and
-    pipeline — nothing about PRISM is stubbed except the model."""
+    pipeline - nothing about PRISM is stubbed except the model."""
 
     ENGINE = """#!{python}
 import json, sys, time
@@ -480,9 +480,9 @@ else:                                         # a healthy review
     ev(type="text", sessionID=sid, part={{"type": "text", "id": "p1", "sessionID": sid,
        "text": {report!r}}})
 """
-    REPORT = ("**Verdict:** ✅ Approve\n**Impact score:** 2/10 — small\n"
-              "**Scale:** normal — one file\n**Standards:** ASVS: met · Top 10: met · AWS: n/a — no infrastructure · SSDF: met\n\n### Findings\n"
-              "- **[Low] x — `app.py:6`** y\n\n### Summary\nCoverage: app.py.\n")
+    REPORT = ("**Verdict:** ✅ Approve\n**Impact score:** 2/10 - small\n"
+              "**Scale:** normal - one file\n**Standards:** ASVS: met · Top 10: met · AWS: n/a - no infrastructure · SSDF: met\n\n### Findings\n"
+              "- **[Low] x - `app.py:6`** y\n\n### Summary\nCoverage: app.py.\n")
 
     def setUp(self):
         super().setUp()
@@ -595,7 +595,7 @@ class ReviewerPermissions(unittest.TestCase):
             re.M),
         "engine has no `debug agent` (removed in 2.x)")
     def test_the_real_engine_enforces_them(self):
-        """Ask the actual engine to run commands as this agent — no model involved."""
+        """Ask the actual engine to run commands as this agent - no model involved."""
         with tempfile.TemporaryDirectory() as tmp:
             agents = Path(tmp) / ".opencode" / "agents"
             agents.mkdir(parents=True)

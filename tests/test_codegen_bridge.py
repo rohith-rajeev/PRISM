@@ -1,4 +1,4 @@
-"""codegen bridge tests — no Tkinter, no AWS, no real engine.
+"""codegen bridge tests - no Tkinter, no AWS, no real engine.
 
 The HTTP tests run a real server on a loopback port with the manager's
 pipeline replaced by a stub, so they exercise the actual request path:
@@ -140,14 +140,14 @@ class Outcomes(unittest.TestCase):
         self.assertEqual(IB.outcome_from_summary({}, None)[0], IB.DECISION_NEEDS_HUMAN)
 
     def test_feedback_does_not_tell_the_agent_to_ignore_where_a_defect_recurs(self):
-        rv = review("request-changes", ["- **[High]** a.py:3 — bug. Same pattern also at: b.py:9."])
+        rv = review("request-changes", ["- **[High]** a.py:3 - bug. Same pattern also at: b.py:9."])
         text = IB.feedback_text(rv, IB.DECISION_CHANGES)
         self.assertIn("wherever a finding says it recurs", text)
         self.assertIn("Same pattern also at: b.py:9.", text)
         self.assertNotIn("within the original", text)
 
     def test_feedback_only_when_there_is_something_to_fix(self):
-        rv = review("request-changes", ["- **[High]** a.py:3 — bug"])
+        rv = review("request-changes", ["- **[High]** a.py:3 - bug"])
         self.assertIn("a.py:3", IB.feedback_text(rv, IB.DECISION_CHANGES))
         self.assertEqual(IB.feedback_text(rv, IB.DECISION_MERGED), "")
         self.assertEqual(IB.feedback_text(rv, IB.DECISION_NEEDS_HUMAN), "")
@@ -320,14 +320,14 @@ class Live(Env):
         self.assertTrue(polled["merged"])
 
     def test_changes_requested_carries_feedback(self):
-        self.summary = {"review": review("request-changes", ["- **[High]** x.py:1 — bad"]),
+        self.summary = {"review": review("request-changes", ["- **[High]** x.py:1 - bad"]),
                         "merged": False, "stopped": "verdict-blocks-merge"}
         self.release.set()
         _s, resp = self.call("POST", "/v1/reviews", self.body())
         out = self.wait_finished(resp["review_id"])
         self.assertEqual(out["decision"], IB.DECISION_CHANGES)
         self.assertIn("x.py:1", out["feedback"])
-        self.assertEqual(out["findings"], ["- **[High]** x.py:1 — bad"])
+        self.assertEqual(out["findings"], ["- **[High]** x.py:1 - bad"])
 
     def test_a_crashing_pipeline_is_reported_as_failed(self):
         def boom(**kw):

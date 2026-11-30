@@ -165,7 +165,7 @@ class ReviewUsesIt(Repo):
         def stream(cmd, cwd, emit, control=None, json_mode=False, meter=None):
             self.started.append(1)
             self.prompts.append(cmd[-1])
-            return 0, "**Verdict:** ✅ Approve\n**Impact score:** 2/10 — small\n", "sid"
+            return 0, "**Verdict:** ✅ Approve\n**Impact score:** 2/10 - small\n", "sid"
         o._run_stream_resilient = stream
         self.log = []
 

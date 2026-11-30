@@ -29,17 +29,17 @@ from test_docreview import make_remote_and_clone  # noqa: E402
 
 # A review that states its conclusions on the three always-checked areas.
 FULL = """**Verdict:** ⚠️ Approve with comments
-**Impact score:** 4/10 — small
+**Impact score:** 4/10 - small
 
 <<<PRISM-REVIEW>>>
 ### Summary
 Reviewed as the persona asked.
 
 ### Major
-- **[Major] DR-{n}** · Pattern · §2 — diverges from how the codebase does it. Evidence: src/x.py.
+- **[Major] DR-{n}** · Pattern · §2 - diverges from how the codebase does it. Evidence: src/x.py.
 
 ### Minor
-- **[Minor] DR-{m}** · Ambiguity · §3 — vague.
+- **[Minor] DR-{m}** · Ambiguity · §3 - vague.
 
 ### Coverage
 Read the document and the code.
@@ -260,7 +260,7 @@ class Pipeline(unittest.TestCase):
 
     def test_a_review_from_before_personas_counts_as_the_earlier_review_for_any_persona(self):
         legacy = D.Run({"id": "old", "v": 1, "date": "d", "commit": "", "verdict": "x"},
-                       "- **[Major] DR-1** · Gap · s — a legacy comment")
+                       "- **[Major] DR-1** · Gap · s - a legacy comment")
         runs = [legacy]
         for persona in D.PERSONAS:
             self.assertIs(D.latest_run(runs, persona), legacy)

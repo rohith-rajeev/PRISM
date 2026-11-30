@@ -42,8 +42,8 @@ class TokenFormatting(unittest.TestCase):
         self.assertEqual(self.format_tokens(3_921_713), "3.92M")
 
     def test_missing_or_junk_reads_as_a_dash(self):
-        self.assertEqual(self.format_tokens(None), "—")
-        self.assertEqual(self.format_tokens("not a number"), "—")
+        self.assertEqual(self.format_tokens(None), "-")
+        self.assertEqual(self.format_tokens("not a number"), "-")
 
 
 if __name__ == "__main__":

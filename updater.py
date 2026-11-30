@@ -149,7 +149,7 @@ def _ssl_context():
     HTTPS call fails with CERTIFICATE_VERIFY_FAILED. desktop/build.py bundles
     certifi's CA file next to the frozen executable for exactly this reason;
     this just has to find it. A source checkout (not frozen) has no bundle
-    and doesn't need one — the interpreter's own default context works there
+    and doesn't need one - the interpreter's own default context works there
     the same way it does for any other Python script.
     """
     global _SSL_CONTEXT

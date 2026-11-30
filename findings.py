@@ -70,7 +70,7 @@ _LATE_RE = re.compile(r"\blate[\s-]+find\b", re.IGNORECASE)
 _BACKTICKED_RE = re.compile(r"`([^`]+)`")
 # "src/a.py", "src/a.py:12", "src/a.py:12-18"; also Windows "C:\\a\\b.py:12".
 _PATH_LINE_RE = re.compile(r"^(?P<path>.+?)(?::(?P<line>\d+)(?:\s*[-–]\s*(?P<end>\d+))?)?$")
-_DASH_SPLIT_RE = re.compile(r"\s+[—–-]\s+")
+_DASH_SPLIT_RE = re.compile("\\s+[\u2014\u2013-]\\s+")   # older documents used dashes
 
 
 def _trace(**given):
@@ -130,7 +130,7 @@ def parse_pr_findings(lines, repo="", pull_request="", branch="", target_branch=
                       commit="", scale=None):
     """Findings from the reviewer's one-line bullets.
 
-    Each line is ``- **[High] Category — `path/to/file:line`** what is wrong ...``
+    Each line is ``- **[High] Category - `path/to/file:line`** what is wrong ...``
     (agents/pr-reviewer.md). A line that does not follow it exactly still becomes
     a finding - severity and text are all one needs - with whatever could be read.
     """
@@ -153,7 +153,7 @@ def parse_pr_findings(lines, repo="", pull_request="", branch="", target_branch=
         if located:
             path, line, end = _split_location(located)
         label = head[:head.find("`")] if "`" in head else head
-        label = label.strip(" \t—–-:·*_")
+        label = label.strip(" \t\u2014–-:·*_")
         out.append(make_finding(
             f"F{len(out) + 1}", KIND_PR, severity, " ".join(text.split()),
             _trace(repo=repo or None, pull_request=str(pull_request) or None,
@@ -183,14 +183,14 @@ def parse_doc_findings(body, path="", repo="", branch="", commit="", role="",
     ``body`` is the part of the review that lists the *current* comments (the caller
     removes the "Previous comments" status list, which describes comments already
     dealt with). The format is
-    ``- **[Major] DR-2** · Feasibility · <section> — <problem>. Evidence: ...``.
+    ``- **[Major] DR-2** · Feasibility · <section> - <problem>. Evidence: ...``.
     """
     out = []
     for m in _DOC_LINE_RE.finditer(body or ""):
         severity, ident = m.group(1).lower(), m.group(2).upper()
         text = _comment_text(body, m.start())
         head = _DOC_LINE_RE.match(text)
-        # What follows the bold "[Sev] DR-n": " · Gap · Section — problem ...".
+        # What follows the bold "[Sev] DR-n": " · Gap · Section - problem ...".
         after = text[head.end():] if head else ""
         kind_label, section, description = "", None, after.strip(" ·\t")
         pieces = [p.strip() for p in after.split("·", 2)]
