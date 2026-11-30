@@ -1,9 +1,9 @@
 # Desktop builds
 
-End users: install a release with the one-line installer in the [main README](../README.md#install) — this page is for building one yourself.
+End users: install a release with the one-line installer in the [main README](../README.md#install) - this page is for building one yourself.
 
 Packages PRISM into a standalone executable so it can be launched without a
-Python checkout. The app itself stays stdlib-only — [PyInstaller](https://pyinstaller.org)
+Python checkout. The app itself stays stdlib-only - [PyInstaller](https://pyinstaller.org)
 is a **build-time** dependency, never a runtime one.
 
 | Platform | Output | How it's launched |
@@ -19,7 +19,7 @@ python3 -m pip install -r desktop/requirements-build.txt
 python3 desktop/build.py
 ```
 
-Flags: `--onedir` (folder layout — slower to copy, faster to start),
+Flags: `--onedir` (folder layout - slower to copy, faster to start),
 `--no-icon`, `--keep-build` (keeps intermediates for debugging).
 
 macOS always builds `--onedir` regardless of this flag: a `--onefile` build
@@ -37,7 +37,7 @@ error: `sudo apt install python3-tk` on Debian/Ubuntu, `brew install python-tk`
 
 ## One platform per machine
 
-PyInstaller does not cross-compile — it wraps the interpreter it is running
+PyInstaller does not cross-compile - it wraps the interpreter it is running
 under, so a macOS app must be built on macOS, a `.exe` on Windows, and so on.
 There is no flag that changes this.
 
@@ -54,16 +54,16 @@ GitHub Release.
 
 ## Runtime prerequisites
 
-The bundle contains the PRISM UI and its reviewer agent — **not** the external
+The bundle contains the PRISM UI and its reviewer agent - **not** the external
 tools it drives. The machine still needs, on `PATH`:
 
-- `opencode` — the agent runtime (also probed at `~/.opencode/bin`, `~/.local/bin`)
-- `aws` — CodeCommit access, already authenticated
-- `git` — diff inspection and the destination→source sync
+- `opencode` - the agent runtime (also probed at `~/.opencode/bin`, `~/.local/bin`)
+- `aws` - CodeCommit access, already authenticated
+- `git` - diff inspection and the destination→source sync
 
 ## Installing the Linux desktop entry
 
-Copy the binary somewhere stable first — a launcher pointing into a source
+Copy the binary somewhere stable first - a launcher pointing into a source
 checkout breaks the moment the repo moves:
 
 ```bash
@@ -81,7 +81,7 @@ gtk-update-icon-cache -f -t ~/.local/share/icons/hicolor 2>/dev/null || true
 
 For a system-wide install use `/opt/prism` and `/usr/share/...` instead (needs
 root). The generated entry sets `StartupWMClass=Prism`, which matches the
-`WM_CLASS` the app sets via Tk's `className` — that is what makes a running
+`WM_CLASS` the app sets via Tk's `className` - that is what makes a running
 window group under its own dock icon instead of a generic "Tk" one.
 
 ## Code signing
@@ -99,6 +99,6 @@ the public workflow.
 
 ## Files
 
-- `build.py` — preflight checks, icon generation, PyInstaller invocation
-- `make_icon.py` — stdlib-only PNG/ICO/ICNS generator for the ◇ badge
-- `requirements-build.txt` — pinned PyInstaller range
+- `build.py` - preflight checks, icon generation, PyInstaller invocation
+- `make_icon.py` - stdlib-only PNG/ICO/ICNS generator for the ◇ badge
+- `requirements-build.txt` - pinned PyInstaller range

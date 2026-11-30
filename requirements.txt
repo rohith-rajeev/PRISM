@@ -1,1 +1,1 @@
-# No third-party dependencies — Python stdlib only (tkinter included).
+# No third-party dependencies - Python stdlib only (tkinter included).

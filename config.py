@@ -1,8 +1,8 @@
-"""Small persistent app-level settings — the person's name and the Google Chat
+"""Small persistent app-level settings - the person's name and the Google Chat
 webhook URLs. One JSON file, stdlib only.
 
 Deliberately separate from a Job: a Job snapshots its settings once, at
-creation, and never changes again once running, but this is the opposite —
+creation, and never changes again once running, but this is the opposite -
 a machine-wide setting the user configures once and expects every future
 job to just pick up, including ones from a session that hasn't started yet.
 """
@@ -155,7 +155,7 @@ def set_codegen(**changes):
 # ---- command-line defaults -----------------------------------------------------
 # What `prism run <pr>` assumes when a flag is not given, so the same few
 # choices are not retyped on every run (or on every machine reached over ssh).
-# Stored under one "cli" key in this same file — the desktop app reads the file
+# Stored under one "cli" key in this same file - the desktop app reads the file
 # too and ignores keys it does not use. Empty text means "not set": the CLI then
 # works it out from the current folder (see prism_cli.resolve_target).
 # `requirements`, `persona`, `commit` and `push` are for `prism docs` (document review);

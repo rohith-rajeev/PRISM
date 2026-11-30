@@ -1,4 +1,4 @@
-"""Job model and scheduler tests — no Tkinter, safe for CI."""
+"""Job model and scheduler tests - no Tkinter, safe for CI."""
 import queue
 import sys
 import threading
@@ -122,7 +122,7 @@ class RetryTests(unittest.TestCase):
 
     def test_retrying_an_active_job_is_a_no_op(self):
         job = self.m.create(spec("214"))
-        self.assertEqual(job.status, J.QUEUED)   # active — nothing to retry yet
+        self.assertEqual(job.status, J.QUEUED)   # active - nothing to retry yet
         self.assertIsNone(self.m.retry(job.id))
         self.assertEqual(len(self.m.jobs), 1)
 
@@ -359,7 +359,7 @@ class FollowUp(unittest.TestCase):
         self.release.set()
         self.mgr.start_followup(self.job.id, "what's the weather")
         logs = [p[0] for k, p in self._events() if k == "log"]
-        self.assertTrue(any(m.startswith("⛔ Not actioned — nope") for m in logs), logs)
+        self.assertTrue(any(m.startswith("⛔ Not actioned - nope") for m in logs), logs)
 
     def test_one_at_a_time_and_empty_text_ignored(self):
         self.job.status = J.DONE

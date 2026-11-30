@@ -44,7 +44,7 @@ why it could not start. A failure to start never affects the rest of PRISM.
 
 ## What PRISM does with a request
 
-A request becomes an **ordinary job** — it appears in the Jobs list marked
+A request becomes an **ordinary job** - it appears in the Jobs list marked
 `via codegen` and runs through the same review → describe → merge pipeline as one
 you started by hand. Nothing about the pipeline is relaxed:
 
@@ -56,7 +56,7 @@ you started by hand. Nothing about the pipeline is relaxed:
 - one active job per PR, and a sync conflict is still put to you hunk by hunk.
 
 The reviewer is told the PR came from codegen, what codegen was asked to build (so it
-checks the PR delivers it), and — from round 2 — to confirm each earlier finding
+checks the PR delivers it), and - from round 2 - to confirm each earlier finding
 was really fixed. Its verdict rules are unchanged.
 
 ## The loop and its stops
@@ -75,10 +75,10 @@ was really fixed. Its verdict rules are unchanged.
 Anything PRISM does not recognise is reported as `needs-human`, never as
 something codegen should loop on. The loop is bounded three ways:
 
-1. `max_iterations` — a request beyond it is refused with `iteration-limit`.
+1. `max_iterations` - a request beyond it is refused with `iteration-limit`.
    PRISM keeps its own count per PR as well, so a codegen that forgets to
    increment the round cannot get around it.
-2. **No new commits** — a resubmission whose PR source commit is the one PRISM
+2. **No new commits** - a resubmission whose PR source commit is the one PRISM
    already reviewed is refused with `no-new-commits`, so an agent that did not
    push can't burn a review.
 3. A person pressing Stop on the job, or quitting PRISM.
@@ -100,7 +100,7 @@ it on exit:
 No file means PRISM is not running (or the integration is off). Every request
 needs `Authorization: Bearer <token>`.
 
-### `POST /v1/reviews` — ask for a review
+### `POST /v1/reviews` - ask for a review
 
 ```json
 {
@@ -122,7 +122,7 @@ Required: `request_id`, `repo_name`, `pr_id`, `local_repo` (absolute path of a g
 clone). Everything else is optional. `request_id` is the idempotency key: a
 retried POST returns the original review (`200`, `"duplicate": true`) instead of
 queueing another. `options.auto_merge` can only turn merging **off**; it can
-never override PRISM's own setting. `callback.url` must be a loopback address —
+never override PRISM's own setting. `callback.url` must be a loopback address -
 anything else is refused (`bad-callback`), so a request cannot make PRISM call
 out to the network.
 
@@ -146,7 +146,7 @@ out to the network.
   "state": "finished", "decision": "changes-requested", "merged": false,
   "verdict": "request-changes", "verdict_raw": "🔴 Request changes",
   "impact_score": "4", "impact_reason": "…",
-  "findings": ["- **[High]** calc.py:9 — off by one"],
+  "findings": ["- **[High]** calc.py:9 - off by one"],
   "feedback": "PRISM reviewed this pull request … Fix every finding below …",
   "reason": "", "finished_at": 1790000123
 }
@@ -158,7 +158,7 @@ result from a duplicate delivery. While a review is still running the GET
 returns `{state: "queued" | "running" | "needs-input" | …}` with no `decision`.
 
 PRISM POSTs the outcome to `callback.url` (bearer = `callback.token`), retrying a
-few times with backoff; a `4xx` is final. **Delivery is best-effort — the
+few times with backoff; a `4xx` is final. **Delivery is best-effort - the
 authoritative copy is always available to poll**, and codegen polls as a safety
 net. The callback waits until the job reads as finished in PRISM first, so a
 resubmission sent the instant codegen hears can never be refused as a duplicate.
@@ -191,7 +191,7 @@ finished.
 
 PRISM stays stateless: finished reviews are kept **in memory only** (the last
 200) so they can be polled. If PRISM restarts mid-review, codegen's poll gets
-`404`, and codegen resubmits under the same `request_id` — PRISM treats it as a
+`404`, and codegen resubmits under the same `request_id` - PRISM treats it as a
 fresh review (and its own record of the last reviewed commit, in
 `~/.prism/`, still makes the follow-up review incremental). Quitting PRISM asks
 for confirmation as before; jobs from codegen count as ordinary jobs there.
@@ -203,7 +203,7 @@ If two PRISM windows are open, the one started last owns the discovery file.
 | Symptom | Likely cause |
 |---|---|
 | Status says "Could not start: …" | A fixed `port` is taken, or `~/.prism` is not writable. Set `port` back to `0`. |
-| Nothing is ever submitted | PRISM's integration is off, or PRISM was not running — codegen retries for a while, then tells its session. |
+| Nothing is ever submitted | PRISM's integration is off, or PRISM was not running - codegen retries for a while, then tells its session. |
 | `no-new-commits` | codegen's agent finished a round without pushing to the PR branch. |
 | `iteration-limit` | The PR has used its rounds; review it by hand or raise `max_iterations`. |
 | Job sits at "Needs input" | The impact gate or the reviewer is waiting for **you** in PRISM. |
@@ -211,13 +211,13 @@ If two PRISM windows are open, the one started last owns the discovery file.
 
 ## Code map
 
-- `codegen_bridge.py` — server, validation, outcome shaping, callback delivery
+- `codegen_bridge.py` - server, validation, outcome shaping, callback delivery
   (stdlib only, no Tkinter, unit-tested).
-- `jobs.py` — `JobSpec.origin` / `origin_ref` (display only; absent from
+- `jobs.py` - `JobSpec.origin` / `origin_ref` (display only; absent from
   `pipeline_kwargs()`) and the optional `on_outcome` hook. With no hook the
   scheduler behaves exactly as before.
-- `config.py` — `get_codegen()` / `set_codegen()`.
-- `app.py` — the Help card, the bridge's lifecycle, and `_drain_codegen`, which
+- `config.py` - `get_codegen()` / `set_codegen()`.
+- `app.py` - the Help card, the bridge's lifecycle, and `_drain_codegen`, which
   admits requests **on the UI thread** (the only thread allowed to mutate jobs).
-- `tests/test_codegen_bridge.py` — validation, the HTTP surface end to end, the
+- `tests/test_codegen_bridge.py` - validation, the HTTP surface end to end, the
   loop's guards, and that a job with no bridge is untouched.

@@ -1,8 +1,8 @@
-# PRISM — User Manual
+# PRISM - User Manual
 
 PRISM reviews AWS CodeCommit pull requests for you. It reads the PR, gives a
-verdict and an impact score, optionally writes its findings onto the PR, and —
-if you let it — merges it.
+verdict and an impact score, optionally writes its findings onto the PR, and -
+if you let it - merges it.
 
 You can review several pull requests at the same time. Each one is a **job**.
 
@@ -18,7 +18,7 @@ Three tools must be installed and working on your machine:
 | `aws` | Reading and merging the pull request |
 | `git` | Reading the diff and commit history |
 
-Your AWS credentials must already be valid — PRISM never logs you in. If your
+Your AWS credentials must already be valid - PRISM never logs you in. If your
 session has expired, run your usual `aws sso login` first.
 
 **Launch it** by clicking PRISM in your applications menu, or run `./run.sh`
@@ -48,26 +48,26 @@ remote is. A CodeCommit remote works as described here. A GitLab remote (gitlab.
 or your own server) is reviewed as a **merge request**: *Host* shows the GitLab
 project, which you can correct when the server's path differs, and the id is the
 merge request number (`!214` works too). It goes through the same review,
-description, sync and merge steps, merging by **fast-forward only** — a project set
+description, sync and merge steps, merging by **fast-forward only** - a project set
 to merge commits or squashing is reviewed and described, then stops before merging.
 GitLab needs an access token with the *api* scope: save it under Help (*GitLab
 token*) or set `GITLAB_TOKEN`. A remote that is neither CodeCommit nor GitLab is
 refused. (A self-managed GitLab whose name doesn't contain "gitlab": `prism config
 set gitlab_hosts <host>`.)
 
-**3. Enter the PR id** — just the number, e.g. `214`. That's the only thing
+**3. Enter the PR id** - just the number, e.g. `214`. That's the only thing
 PRISM needs to find the PR: it looks up the source and destination branches
 itself from the PR id and repository, so you never have to type a branch name.
 
 **4. Check the region** (defaults to `us-east-1`).
 
 **5. (Optional) Add custom instructions.** A free-text box under the model
-picker lets you steer the review — "focus on the auth changes", "skip the
+picker lets you steer the review - "focus on the auth changes", "skip the
 generated files", anything relevant. Leave it empty for an ordinary review.
 The reviewer is given these instructions up front, before it starts
 reading, and notes in its summary how it applied them.
 
-**6. Click `▶ Start Prisming`** — or press `Ctrl+Enter` from anywhere on the form. The shortcut does nothing until the PR id, working folder, region and repository (or clone mapping) are all filled in.
+**6. Click `▶ Start Prisming`** - or press `Ctrl+Enter` from anywhere on the form. The shortcut does nothing until the PR id, working folder, region and repository (or clone mapping) are all filled in.
 
 That's it. PRISM opens the job's detail view and starts working.
 
@@ -83,19 +83,19 @@ The **progress bar** fills through up to four stages:
 Review  →  Describe  →  Merge check  →  Merge
 ```
 
-Only the stages this job could actually reach are shown — a job with
+Only the stages this job could actually reach are shown - a job with
 **Agentic PR review** off shows just `Merge check → Merge`, one with
 **Merge PR** off shows just `Review → Describe`, and so on.
 
 The **CONVERSATION** panel shows what the reviewer is doing:
 
-- **Blue text** — the reviewer thinking out loud.
-- **Grey `⚙` lines** — commands it is running (reading files, `git diff`, AWS calls).
-- **Plain text** — PRISM's own progress messages.
-- **Red** — an actual error.
+- **Blue text** - the reviewer thinking out loud.
+- **Grey `⚙` lines** - commands it is running (reading files, `git diff`, AWS calls).
+- **Plain text** - PRISM's own progress messages.
+- **Red** - an actual error.
 
 A **spinning icon** means work is genuinely happening. Reviews take a few
-minutes, and long quiet stretches are normal — the spinner is how you know it
+minutes, and long quiet stretches are normal - the spinner is how you know it
 hasn't hung.
 
 Click `Clear` to empty the panel. `← Jobs` takes you back to the list.
@@ -104,7 +104,7 @@ Click `Clear` to empty the panel. `← Jobs` takes you back to the list.
 
 ## Reading the result
 
-**Verdict** — what the reviewer concluded:
+**Verdict** - what the reviewer concluded:
 
 | | Meaning | Will PRISM merge it? |
 |---|---|---|
@@ -113,7 +113,7 @@ Click `Clear` to empty the panel. `← Jobs` takes you back to the list.
 | 🔴 Request changes | Needs work | **No** |
 | ⛔ Block | Do not merge | **No** |
 
-**Impact** — how much of the system this PR touches, 1 to 10. It's about blast
+**Impact** - how much of the system this PR touches, 1 to 10. It's about blast
 radius, not how big the diff is:
 
 | Score | | Meaning |
@@ -126,7 +126,7 @@ radius, not how big the diff is:
 A **normal** change with an impact of 7 or more pauses before merging and asks you to
 confirm.
 
-**Scale** — every review also says whether the change is **normal** or **large**.
+**Scale** - every review also says whether the change is **normal** or **large**.
 Large means very large or expensive to build, roll back or review safely: it cuts
 across many modules, migrates data or schema, changes infrastructure or a pipeline,
 or moves a security boundary (line count alone never decides it). A large change is
@@ -143,8 +143,8 @@ The reviewer's reasoning is in the **OUTPUT** panel.
 description too. A finding is about the lines **this PR** changes. It can also
 say where else in the PR the same mistake repeats, so one fix covers them all:
 
-- *Same pattern also at: …* — other places in this PR with the same problem.
-- *(late find — missed in PR #n)* — a problem in code an earlier review (for
+- *Same pattern also at: …* - other places in this PR with the same problem.
+- *(late find - missed in PR #n)* - a problem in code an earlier review (for
   example on an earlier PR) had already covered. See **Reviewing the same
   change more than once**, under Settings. When a review has any, the job log
   and the PR description carry a warning, because a fix made now has not been
@@ -161,8 +161,8 @@ anything it could not verify.
 
 ## When the reviewer asks you something
 
-Sometimes it needs your input — a genuinely missing detail the PR itself
-doesn't make clear. (Source and destination branches are not one of these —
+Sometimes it needs your input - a genuinely missing detail the PR itself
+doesn't make clear. (Source and destination branches are not one of these -
 PRISM resolves them itself from the PR id, so you're never asked to pick
 between two branches.) A **`💬 Reviewer needs your input`** panel appears with
 the question and a text box.
@@ -170,22 +170,22 @@ the question and a text box.
 Type a normal sentence and press **Enter** (or click `Send ▸`). The job carries
 on with your answer.
 
-Click **`Skip`** if you'd rather not answer — the job finishes with what it has.
+Click **`Skip`** if you'd rather not answer - the job finishes with what it has.
 
 **Steering a review while it runs.** You don't have to wait for the reviewer
-to ask you something — the detail screen always has an **"Add an
+to ask you something - the detail screen always has an **"Add an
 instruction…"** box above the conversation panel, enabled for as long as the
 job is active. Type a note and click `Send note` (or press Enter); the
-reviewer picks it up at its next turn — right after the current step it's on
+reviewer picks it up at its next turn - right after the current step it's on
 finishes, not mid-thought. It's handed over the same way a typed answer is,
 so anything you'd say to steer the review works here too.
 
 **Asking about a PR after the job has finished.** The same box stays usable
-once a job is finished or stopped — it becomes **"Ask about this pull
+once a job is finished or stopped - it becomes **"Ask about this pull
 request…"** and the button reads `Ask`. The reviewer answers from the job's
 own context (it still has the whole review in mind). It is read-only: it can
 explain a finding, look at another part of the diff or tell you what to do
-next, but it cannot merge, edit or change the PR — use **`↻ Retry`** for
+next, but it cannot merge, edit or change the PR - use **`↻ Retry`** for
 that. A request that isn't about this pull request is declined, and the log
 says why. The box greys out only while an answer is on its way.
 
@@ -197,8 +197,8 @@ base branch), or **`Abort sync`**. Once you have chosen for every conflict,
 PRISM replays the merge with your answers.
 
 **High-impact PRs pause for you too.** A PR the reviewer scores 7/10 or
-higher on impact stops here even on an Approve verdict — **`Proceed with
-merge`** or **`Abort — I'll handle this manually`**. A verdict on its own is
+higher on impact stops here even on an Approve verdict - **`Proceed with
+merge`** or **`Abort - I'll handle this manually`**. A verdict on its own is
 never enough to auto-merge something that risky; PRISM always waits for you
 to say go.
 
@@ -220,14 +220,14 @@ a PR. One repository gives a single *Repository* card; several give a *Backend*
 and a *Frontend* card, pre-filled from the folder names.
 
 **3. Enter the owner.** *Owner of this review request* is the person responsible
-for the document and for answering the review — not you, the reviewer. It is
+for the document and for answering the review - not you, the reviewer. It is
 required and shown on the chat card and in the document. It is never filled in for
 you: every request starts with an empty owner (see below), so a review can't end up
 under the last request's owner by mistake.
 
 **4. For each repository you want reviewed, enter the branch and the document
 file name(s).** Click `Browse repository…` under the file names to pick one or
-several documents in the selected clone with your desktop's file chooser — they are
+several documents in the selected clone with your desktop's file chooser - they are
 added as paths relative to the repository, next to anything you have already typed.
 The chooser lists Markdown, text, Word, PDF and Excel files; switch its filter to
 *All files* for anything else. You can also
@@ -244,7 +244,7 @@ reviewed against the selected branch's code even though it isn't committed, and
 the review is written into a **copy next to it** (`spec.prism-review.md`; a PDF gets
 `spec.pdf.prism-review.md` and is never changed). It goes onto the branch only if
 you fill in its *commit to* path (inside the repository, same extension, not an
-existing file) and *Commit* is on — PRISM never picks a path. With no clone or
+existing file) and *Commit* is on - PRISM never picks a path. With no clone or
 working folder at all, upload the document on its own: it is reviewed against
 itself and any requirements you give, and the review says no codebase was
 available.
@@ -252,13 +252,13 @@ available.
 **5. Choose who reviews.** Under *Reviewer*, pick one of three, each reading the
 document through its own lens:
 
-- **Business Analyst** (the default) — the functional side: do the document's
+- **Business Analyst** (the default) - the functional side: do the document's
   requirements align with the requirements you gave (if any) and with
   themselves, and match what the codebase actually does?
-- **Architect** — the technical side: the codebase's existing patterns against
+- **Architect** - the technical side: the codebase's existing patterns against
   what the document proposes. Is the proposal valid, and does it lead to security
   loopholes, bugs or inconsistencies with those patterns?
-- **QA** — the quality side: will implementing this break anything, how does it
+- **QA** - the quality side: will implementing this break anything, how does it
   affect the quality of the product, and can it be tested?
 
 The roles are a multi-select and **all three are selected by default**: click a role to
@@ -267,13 +267,15 @@ picked roles review side by side; their reviews are written to the document one 
 another, each its own section with its own comments and decision. All three is named
 **Comprehensive** on the chat card, which shows each role's outcome. To start with another
 combination, set `persona` (e.g. `ba+architect`) with `prism config set persona ...`.
+While several roles run, the job's page shows a **Progress** line under the role buttons:
+each role is waiting, reviewing, writing its comments, or done with its decision.
 
 Whichever you pick, **security, stability and scalability are always checked**,
 and the review states a conclusion on each. Run the document again with another
 persona to see it from another side; each persona's reviews are kept apart, so
 an Architect re-review follows up the Architect's comments.
 
-**Security standards, on top of every review.** Every review — pull request or document — also validates the change against **OWASP ASVS** and the **OWASP Top 10** (application code), the **CIS AWS Foundations Benchmark / AWS Foundational Security Best Practices** (infrastructure) and **NIST SSDF** (the SDLC). It is an added layer: the review itself is unchanged. The report gives one conclusion per standard — `met`, the findings that break it, or `n/a` with why — on a *Standards* line, which goes into the PR description, or into the document's Coverage. A pull-request report without it is asked for it once; a standard still left out is named in the log so you can check it yourself.
+**Security standards, on top of every review.** Every review - pull request or document - also validates the change against **OWASP ASVS** and the **OWASP Top 10** (application code), the **CIS AWS Foundations Benchmark / AWS Foundational Security Best Practices** (infrastructure) and **NIST SSDF** (the SDLC). It is an added layer: the review itself is unchanged. The report gives one conclusion per standard - `met`, the findings that break it, or `n/a` with why - on a *Standards* line, which goes into the PR description, or into the document's Coverage. A pull-request report without it is asked for it once; a standard still left out is named in the log so you can check it yourself.
 
 **6. (Optional) Add the requirements.** Click `Browse` to pick the folder holding
 the requirements the document was decomposed from, as you did for the working
@@ -285,7 +287,7 @@ the folder is stored relative to it and read from the reviewed branch; elsewhere
 full path is used. A path you give that isn't found is an error, not ignored.
 
 **7. Choose the stages.** *Commit* and *Push* are on by default; *Push* needs
-*Commit*. *Dry run* reviews but writes, commits, pushes and posts nothing — the
+*Commit*. *Dry run* reviews but writes, commits, pushes and posts nothing - the
 comments are only in the OUTPUT log.
 
 **8. Click `▶ Start Prisming`** (or `Ctrl+Enter`). Custom instructions work as
@@ -298,7 +300,7 @@ read and did not reach. It is committed as `PRISM-<job id>: …` and pushed to t
 branch.
 
 **The decision** is one of three, set by PRISM from the open comments, the scale and
-the impact — the reviewer's own wording cannot change it:
+the impact - the reviewer's own wording cannot change it:
 
 | Decision | Meaning |
 |---|---|
@@ -325,21 +327,21 @@ a review finishes.
 
 **Your work is safe.** PRISM works in a temporary copy of the branch. It never
 changes the branch checked out in your clone, your files or your uncommitted
-work. The one thing it leaves in the project folder is `.opencode/agents/` — the
+work. The one thing it leaves in the project folder is `.opencode/agents/` - the
 reviewer's own agent files, installed there for every review, pull request or
-document — which you may want in your `.gitignore`. If the push fails the commit
+document - which you may want in your `.gitignore`. If the push fails the commit
 is kept as `refs/prism/docs/<job id>-<suffix>-<role>` in your clone.
 
 ---
 
-## Asking about a job — the live chat
+## Asking about a job - the live chat
 
 Every job's page has an **OUTPUT** section: the reviewer's own log. Click **Chat ▸**
 in its corner to open the live chat beside it (OUTPUT keeps 70% of the width, CHAT
-gets 30%); click **◂ Hide chat** to close it again — what you asked is kept until
+gets 30%); click **◂ Hide chat** to close it again - what you asked is kept until
 the job is removed or PRISM closes.
 
-Ask anything about *this* job, in any state — queued, running, waiting for you,
+Ask anything about *this* job, in any state - queued, running, waiting for you,
 held, failed or finished, pull request or document: *what is it doing now?*, *which
 finding blocks it?*, *why is DR-2 a Major?* The answer comes from the job's details
 as they are at that moment (status, settings, verdict or decision, impact, scale,
@@ -397,11 +399,11 @@ What the status word means:
 |---|---|
 | **Queued** | Waiting for a free slot |
 | **Running…** | Working (the icon spins) |
-| **Needs input** | Waiting on your answer — open it |
+| **Needs input** | Waiting on your answer - open it |
 | **Finished** | Done; read the verdict |
 | **Merged ✓** | Done, and the PR was merged |
 | **Stopped** | You stopped it |
-| **Error** | Something failed — the conversation says what |
+| **Error** | Something failed - the conversation says what |
 
 Two rules keep things safe:
 
@@ -414,8 +416,8 @@ Two rules keep things safe:
 
 The pull-request form remembers your last job's settings, so reviewing five PRs in
 one repo usually means changing only the PR id. The **Document review** form does
-not: once a review starts, the request is cleared — owner, documents, requirements,
-instructions and stages — and `+ New job` always opens it that way. What stays is
+not: once a review starts, the request is cleared - owner, documents, requirements,
+instructions and stages - and `+ New job` always opens it that way. What stays is
 how and where you work: the **reviewer role**, the **model**, and the working folder
 with its clones.
 
@@ -437,14 +439,14 @@ click opens it under **CLI jobs**, which has the same search box. From a termina
 
 ### Retrying a job
 
-Once a job is finished, its `Stop` button becomes **`↻ Retry`** — in the jobs
-list, and on the job's own detail screen. Click it to rerun that same job —
+Once a job is finished, its `Stop` button becomes **`↻ Retry`** - in the jobs
+list, and on the job's own detail screen. Click it to rerun that same job -
 same row, same repo, PR id and settings; nothing to retype, and nothing new
 added to the list. Its previous log and verdict are cleared and it goes
 straight back to queued (or running, if a slot is free).
 
 On a job's own page you can change what the retry uses first: the **model**, and
-for a document review the **reviewer role** (Business Analyst, Architect or QA) —
+for a document review the **reviewer role** (Business Analyst, Architect or QA) -
 pick one, then press `↻ Retry` to rerun the same documents as that role. Each role's
 reviews are tracked separately, so the rerun follows up that role's own earlier
 comments, if it has any. A retry from the jobs list keeps the job's model and role.
@@ -452,8 +454,8 @@ From a terminal: `prism retry <id> --persona architect`.
 
 This is the normal way to handle "Request changes": fix the PR, come back,
 click `↻ Retry`. PRISM recognizes it has already reviewed this PR and scopes
-the new pass to what changed since — checking whether earlier findings were
-addressed, and only skimming the rest for anything newly critical — instead
+the new pass to what changed since - checking whether earlier findings were
+addressed, and only skimming the rest for anything newly critical - instead
 of reading the whole PR again from scratch. A PR PRISM hasn't reviewed
 before (or a retry of a job that never got that far) just gets an ordinary
 full review.
@@ -466,26 +468,26 @@ Five checkboxes on the new-job screen, top to bottom:
 
 | Setting | On means | Turn it off when |
 |---|---|---|
-| **Agentic PR review** | The reviewer agent runs and produces a verdict | You've already reviewed the PR yourself and just want PRISM to sync/merge it — the merge step then treats that as an explicit approval, same as an Approve verdict |
-| **Update PR description after review** | Findings are written onto the PR for other reviewers to see | You want the review kept to yourself. Greyed out and forced off automatically when Agentic PR review is off — there's nothing to describe without one |
+| **Agentic PR review** | The reviewer agent runs and produces a verdict | You've already reviewed the PR yourself and just want PRISM to sync/merge it - the merge step then treats that as an explicit approval, same as an Approve verdict |
+| **Update PR description after review** | Findings are written onto the PR for other reviewers to see | You want the review kept to yourself. Greyed out and forced off automatically when Agentic PR review is off - there's nothing to describe without one |
 | **Sync with base branch when diverged** | If a fast-forward isn't possible, PRISM merges the base branch in and retries | You'd rather resolve that yourself |
 | **Merge PR** | An approving (or skipped) verdict merges the PR | You want to merge by hand |
-| **Dry run — skip writes and merges** | Nothing is written or merged; you just get the verdict | — |
+| **Dry run - skip writes and merges** | Nothing is written or merged; you just get the verdict | - |
 
-Skipping the review never skips the final independent check before merging —
+Skipping the review never skips the final independent check before merging -
 PRISM always confirms the PR is still open, unchanged, and fast-forwardable
 right before it merges, review or no review.
 
 **Use Dry run for your first go.** It gives you the full review with zero risk.
 
-The **Model** picker is optional — leave it alone to use the default.
+The **Model** picker is optional - leave it alone to use the default.
 
-**Custom instructions**, just below it, is a free-text box — optional, and
+**Custom instructions**, just below it, is a free-text box - optional, and
 empty by default. Anything you write there is handed to the reviewer
 alongside its usual workflow, for that job only.
 
 **Your name.** The first time PRISM starts it asks for your name or username,
-once. It names the PRISM window (*PRISM — Alex*) and signs every review you run:
+once. It names the PRISM window (*PRISM - Alex*) and signs every review you run:
 the PR description, the Google Chat cards and the document review comments all say
 who ran it, so there is a person accountable for what was reviewed. It is a
 machine-wide setting kept in `~/.prism/config.json`, so it survives upgrades; change it
@@ -496,12 +498,12 @@ terminal the first time you run `prism run` / `prism docs` without a saved name
 (background jobs are never held up by it).
 
 **Google Chat notifications**, on the Help screen, are also optional and off
-by default. Paste in a webhook URL and click Save once — it applies to
+by default. Paste in a webhook URL and click Save once - it applies to
 every job from then on, not just the one you're about to run. A card is
-posted **only when the reviewer produced a real, parseable verdict** —
-Approve, Approve with comments, Request changes, or Block — with the PR
+posted **only when the reviewer produced a real, parseable verdict** -
+Approve, Approve with comments, Request changes, or Block - with the PR
 author, verdict, impact, and whether it merged, each marked with a flat icon. A skipped review, a run
-whose verdict PRISM couldn't parse, or an internal error never posts —
+whose verdict PRISM couldn't parse, or an internal error never posts -
 those aren't review outcomes, and the group chat doesn't need to see them
 next to real ones. The card also says who ran the review. Leave the webhook field
 empty to turn notifications off entirely.
@@ -520,7 +522,7 @@ run, posts nothing. Leave the field empty to turn the alerts off.
 Tick **Accept reviews from a code-generation tool** and PRISM listens (on this machine
 only) for pull requests an external code-generation tool (*codegen*) opens. Each one shows up in the
 Jobs list marked **via codegen** and is reviewed exactly like one you started
-yourself — including the pause that asks you before merging a high-impact
+yourself - including the pause that asks you before merging a high-impact
 change. If the verdict is *Request changes* or *Block*, PRISM sends the
 findings back to codegen, which fixes the PR and resubmits; this repeats up to
 five times, then stops for you. When the PR is approved PRISM merges it and
@@ -529,8 +531,8 @@ review only and merge by hand. Pressing **Stop** on a codegen job tells codegen 
 was stopped. Nothing changes for jobs you start yourself.
 
 **Reviewing the same change more than once.** When a PR carries changes PRISM
-has already reviewed — a retry, another PR, or the same change on another
-branch, even after a rebase or squash — PRISM hands the reviewer its earlier
+has already reviewed - a retry, another PR, or the same change on another
+branch, even after a rebase or squash - PRISM hands the reviewer its earlier
 findings, so the reviews agree. It doesn't matter how your branches are laid out. This memory is a small temporary file on this
 machine (PRISM never writes to your repositories); if it has been cleared, or
 the earlier review was on another machine, PRISM just reviews afresh.
@@ -580,7 +582,7 @@ are in, on the branch you have checked out.
 Name documents as you would to a shell (relative to where you are, absolute, or
 from the repository root). With `--be` / `--fe`, PRISM finds the two clones under
 the folder by their names (`…-backend`, `…-frontend`) and asks you to say which
-is which with `--be-clone` / `--fe-clone` when the names do not tell it — it
+is which with `--be-clone` / `--fe-clone` when the names do not tell it - it
 never guesses. `--commit/--no-commit` and `--push/--no-push` are the stages;
 `--persona` picks who reviews and `--requirements DIR` optionally points at the
 requirements folder (without it the documents are reviewed against the codebase
@@ -651,10 +653,10 @@ pill counts desktop and CLI jobs together; hover over it to see the split.
 
 **`Stop`** ends a job at any point and returns it to idle. It's safe: PRISM
 checks between steps, so it won't interrupt a merge halfway. (An AWS call
-already sent may still complete — the conversation panel will show it.)
+already sent may still complete - the conversation panel will show it.)
 
 **Closing the window asks first**, because **no job's verdict or conversation
-is saved to disk** — they exist only while the window is open (see **Good to
+is saved to disk** - they exist only while the window is open (see **Good to
 know**, below, for the couple of small settings that *do* persist). The
 prompt tells you exactly what would be lost, and defaults to staying open.
 
@@ -681,7 +683,7 @@ PRISM is deliberately cautious:
   request's tests, builds or installers, can't create virtualenvs or containers,
   and can't commit, push or merge. (A PR's code is untrusted, and running it was
   what made some reviews very slow.)
-- **PRISM only reviews — it never writes to a repository.** Its memory of earlier
+- **PRISM only reviews - it never writes to a repository.** Its memory of earlier
   reviews is a small temporary file outside any repo, and the code-generation
   integration never adds a file, branch or commit.
 - **The code-generation integration is off by default and local to your
@@ -698,12 +700,12 @@ PRISM is deliberately cautious:
 |---|---|
 | `Review engine is not installed or not on PATH` | Install `opencode`, or make sure it's on your PATH |
 | `AccessDenied` or an expired token | Log in to AWS again, then re-run the job |
-| `⏳ Still working — 3m10s since the reviewer last reported` | Normal. Models sometimes pause for minutes between steps. PRISM keeps waiting and only stops a review that has been silent for 10 minutes or has run for 45 |
+| `⏳ Still working - 3m10s since the reviewer last reported` | Normal. Models sometimes pause for minutes between steps. PRISM keeps waiting and only stops a review that has been silent for 10 minutes or has run for 45 |
 | `(partial review)` next to a verdict | The review had to be stopped (the model stalled or ran out of time) and reported what it had covered. Its findings are written, but PRISM won't merge it automatically. Retry the job to finish it |
-| `The review did not finish` | The model gave no usable answer even when asked to wrap up. Nothing was changed on the pull request. Retry — the model's provider may be slow right now |
+| `The review did not finish` | The model gave no usable answer even when asked to wrap up. Nothing was changed on the pull request. Retry - the model's provider may be slow right now |
 | `The review did not examine this pull request …` | The reviewer couldn't read the changes (usually a failed `git fetch`, expired credentials, or a blocked shell), so there is no verdict. Nothing was written or merged. Check `git fetch origin <branch>` works in the clone, then press **Retry** |
 | `PRISM could not fetch the pull request's branches … nothing to review` | The fetch failed and the clone doesn't have the PR's latest commit. The review never started. Fix the connection or credentials, then **Retry** |
-| `ℹ Nothing to review — this pull request is already merged …` | The PR's branch is already part of the destination, and CodeCommit's record no longer shows its changes, so PRISM stopped without spending a review. Nothing was written or merged. (If CodeCommit still records the PR's own commits, PRISM reviews those instead, and says so) |
+| `ℹ Nothing to review - this pull request is already merged …` | The PR's branch is already part of the destination, and CodeCommit's record no longer shows its changes, so PRISM stopped without spending a review. Nothing was written or merged. (If CodeCommit still records the PR's own commits, PRISM reviews those instead, and says so) |
 | `Bundled agents missing: /tmp/_MEI…` | PRISM's temporary unpacked files were removed while it was open. Quit PRISM and start it again. From v5.2 PRISM restarts itself cleanly in that situation and keeps a saved copy of its agents, so this should not recur |
 | `Could not parse a verdict` | The reviewer didn't produce a clear verdict. Check the conversation, try a different model, run it again |
 | `Backend and Frontend point to the same clone` | Pick two different clones in Repository mapping |
@@ -721,12 +723,12 @@ PRISM is deliberately cautious:
 
 ## Good to know
 
-- **No job history survives a restart** — closing PRISM discards every job's
+- **No job history survives a restart** - closing PRISM discards every job's
   conversation and verdict, same as always. Two small things do persist
   between sessions, both under `~/.prism/`: your settings (your name, the two Google Chat
   webhooks and the code-generation integration), and a local record of which
-  commit PRISM last reviewed on each PR (what makes retrying a job — see
-  **Retrying a job**, above — faster instead of starting over). A third, short-lived
+  commit PRISM last reviewed on each PR (what makes retrying a job - see
+  **Retrying a job**, above - faster instead of starting over). A third, short-lived
   thing lives in your system's temporary folder, not under `~/.prism/`: PRISM's
   memory of what it concluded about earlier reviews, used for **Reviewing the same
   change more than once**. The system may clear it at any time; PRISM then just
@@ -752,15 +754,15 @@ opens this manual too.
 ## Keeping PRISM up to date
 
 **PRISM checks once, quietly, when it starts.** If you're already on the
-latest version, nothing happens — no popup, nothing to dismiss. If a newer
+latest version, nothing happens - no popup, nothing to dismiss. If a newer
 version exists, the same "update available" screen described below opens on
 its own.
 
 You can also check any time yourself: open **`?  Help`** and click **`Check
 for updates`**.
 
-- **You are up to date** — nothing to do.
-- **A newer version exists** — you will see the version number and its release
+- **You are up to date** - nothing to do.
+- **A newer version exists** - you will see the version number and its release
   notes (written by hand for each release, not a raw commit list), and can
   choose **`Download and install`** or ignore it.
 
@@ -772,13 +774,13 @@ launch, so a failed update can never leave you without a working copy.
 Two things to know:
 
 - **Updating needs a restart**, and PRISM keeps nothing on disk. It will
-  refuse to update while any job is running or queued — finish or stop them
+  refuse to update while any job is running or queued - finish or stop them
   first.
 - **If you run PRISM from source** (`./run.sh`), there is nothing to replace.
   Use `git pull` instead; the Help screen says so rather than offering a
   download.
 
-Nothing is sent to GitHub except the request for the release list — whether
+Nothing is sent to GitHub except the request for the release list - whether
 that check happens on its own at startup or because you asked for it.
 
 ---

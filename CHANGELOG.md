@@ -1,14 +1,18 @@
 # Changelog
 
-What changed in each release, for people using PRISM — not a commit log.
+What changed in each release, for people using PRISM - not a commit log.
 This file is what the in-app "check for updates" screen shows for a new
 release, so keep entries short and about what you'd actually notice.
+
+## v7.2.6
+
+- Performance fixes and stability updates.
 
 ## v7.2.5
 
 - **Reviewer roles are now a multi-select.** The separate *Comprehensive* button is gone:
   Business Analyst, Architect and QA are toggles, all three on by default. Turn any off for
-  a combination — BA + Architect, Architect + QA, BA + QA — or keep just one. The picked
+  a combination - BA + Architect, Architect + QA, BA + QA - or keep just one. The picked
   roles review in parallel and each writes its own section, as before. The chat card still
   says *Comprehensive* for all three (or names the combination) and lists each role's
   outcome. Set the starting combination with `prism config set persona ba+architect`;
@@ -16,8 +20,8 @@ release, so keep entries short and about what you'd actually notice.
 
 ## v7.2.4
 
-- **New reviewer role: Comprehensive — now the default.** One job reviews the document as
-  the Business Analyst, the Architect and QA, and writes all three reviews to it — each as its own
+- **New reviewer role: Comprehensive - now the default.** One job reviews the document as
+  the Business Analyst, the Architect and QA, and writes all three reviews to it - each as its own
   section, with its own comments, decision and follow-ups, exactly as three separate jobs
   would. The three reviewers run in parallel; their reviews are then written to the document
   one after another (Business Analyst, Architect, QA), so the sections never clash and the
@@ -31,7 +35,7 @@ release, so keep entries short and about what you'd actually notice.
 
 - **New document decision: 🟠 Manual approval needed.** A document with no Blocker or Major
   comment open is no longer rejected just because the change is large or its impact is 7/10
-  or more. It is marked *Manual approval needed — a person decides whether work may start*:
+  or more. It is marked *Manual approval needed - a person decides whether work may start*:
   in the document's review section, on the chat card, in the job list (in amber) and in
   `prism jobs`. Open Blocker or Major comments, or a review cut short, are still
   Request changes; a run is Manual approval needed if any document is and none is
@@ -41,7 +45,7 @@ release, so keep entries short and about what you'd actually notice.
 
 - **The job chat reads the documents themselves.** For a document review, every question is
   answered from the text of the reviewed documents (as they were reviewed, without PRISM's
-  comment section) and of the requirement files — Word, PDF and Excel included — next to the
+  comment section) and of the requirement files - Word, PDF and Excel included - next to the
   comments made against them. It names the document and section, and says so when the text
   doesn't contain the answer instead of guessing. A very long document is cut in the
   question, and the chat can open its full text.
@@ -60,7 +64,7 @@ release, so keep entries short and about what you'd actually notice.
 ## v7.2
 
 - **Every job has a job ID you can search for.** Ten hex characters (like `3f9c2a71be`),
-  kept for the life of the job — a retry keeps it. It is at the bottom of every chat card
+  kept for the life of the job - a retry keeps it. It is at the bottom of every chat card
   (pull request and document review), on the job's row and page, and in its output. Type or
   paste it into **Search by job ID** above the jobs list (Ctrl+F) to find that job. In a
   terminal: `prism jobs --find <job id>`; it works wherever a command takes a job id.
@@ -80,7 +84,7 @@ release, so keep entries short and about what you'd actually notice.
   page, pick Business Analyst, Architect or QA next to the model, then Retry. In a terminal:
   `prism retry <id> --persona architect`.
 - **The document-review form starts empty every time.** Nothing carries over from the last
-  request — the owner above all — whether you start a review or open a new job. Only the
+  request - the owner above all - whether you start a review or open a new job. Only the
   working folder stays.
 - **Clearer file buttons.** "Browse repository…" picks documents in the selected clone,
   "Select Files" adds files from anywhere. The file chooser now lists Word, PDF and Excel
@@ -90,19 +94,19 @@ release, so keep entries short and about what you'd actually notice.
 ## v7.1
 
 - **GitLab merge requests.** PRISM reads the host from the clone's remote: a CodeCommit remote
-  is reviewed as before, a GitLab one (gitlab.com or your own server) as a merge request — same
+  is reviewed as before, a GitLab one (gitlab.com or your own server) as a merge request - same
   stages, same gates, findings in the description, and a fast-forward merge only (never a squash,
   a merge commit or a force-push; a project that cannot fast-forward stops before merging). Save
   a GitLab token under Help or with `prism config set gitlab_token`; the AWS CLI is not needed for
   GitLab. Merge requests from forks are not reviewed.
 - **A very large or expensive change is never approved.** Every review now says whether the
   change is normal or large. A large change scores at least 8/10, is Request changes, and is never
-  merged — no confirmation can turn it into one. A normal change with an impact of 7 or more still
+  merged - no confirmation can turn it into one. A normal change with an impact of 7 or more still
   waits for you to confirm, as before.
-- **A document review now ends in Approve or Request changes — nothing else.** Any open Blocker
+- **A document review now ends in Approve or Request changes - nothing else.** Any open Blocker
   or Major (or a large change, or a review cut short) is Request changes: work may not start.
   Minor comments and suggestions are still written. Older reviews keep their old wording.
-- **Every document review names its owner** — the person who answers it, separate from you, the
+- **Every document review names its owner** - the person who answers it, separate from you, the
   reviewer. Required on the form (remembered for next time) and with `--owner` on the command line.
 - **A shorter chat card for document reviews:** the decision and owner up top, a compact summary,
   then one short block per repository with up to five documents.
@@ -112,7 +116,7 @@ release, so keep entries short and about what you'd actually notice.
   is committed only to a destination path you give. With no repository at all, the document is
   reviewed on its own. On the command line, pass a file outside the repository (and `--dest`).
 - **Live chat in the job details.** Expand *Chat* beside the OUTPUT log (it splits 70/30) and ask
-  about the job — running, queued, failed or finished. Answers come from that job only, in plain
+  about the job - running, queued, failed or finished. Answers come from that job only, in plain
   words; it never steers or changes the review. On the command line: `prism chat <id> <question>`.
 - **prism-aws-alerts** can send the merges and deployments of your integration branch to a
   Google Chat group of their own, apart from the release groups (see its README).
@@ -121,19 +125,19 @@ release, so keep entries short and about what you'd actually notice.
 ## v7.0
 
 - **GitLab merge requests.** PRISM reads the host from the clone's remote: a CodeCommit remote
-  is reviewed as before, a GitLab one (gitlab.com or your own server) as a merge request — same
+  is reviewed as before, a GitLab one (gitlab.com or your own server) as a merge request - same
   stages, same gates, findings in the description, and a fast-forward merge only (never a squash,
   a merge commit or a force-push; a project that cannot fast-forward stops before merging). Save
   a GitLab token under Help or with `prism config set gitlab_token`; the AWS CLI is not needed for
   GitLab. Merge requests from forks are not reviewed.
 - **A very large or expensive change is never approved.** Every review now says whether the
   change is normal or large. A large change scores at least 8/10, is Request changes, and is never
-  merged — no confirmation can turn it into one. A normal change with an impact of 7 or more still
+  merged - no confirmation can turn it into one. A normal change with an impact of 7 or more still
   waits for you to confirm, as before.
-- **A document review now ends in Approve or Request changes — nothing else.** Any open Blocker
+- **A document review now ends in Approve or Request changes - nothing else.** Any open Blocker
   or Major (or a large change, or a review cut short) is Request changes: work may not start.
   Minor comments and suggestions are still written. Older reviews keep their old wording.
-- **Every document review names its owner** — the person who answers it, separate from you, the
+- **Every document review names its owner** - the person who answers it, separate from you, the
   reviewer. Required on the form (remembered for next time) and with `--owner` on the command line.
 - **A shorter chat card for document reviews:** the decision and owner up top, a compact summary,
   then one short block per repository with up to five documents.
@@ -143,7 +147,7 @@ release, so keep entries short and about what you'd actually notice.
   is committed only to a destination path you give. With no repository at all, the document is
   reviewed on its own. On the command line, pass a file outside the repository (and `--dest`).
 - **Live chat in the job details.** Expand *Chat* beside the OUTPUT log (it splits 70/30) and ask
-  about the job — running, queued, failed or finished. Answers come from that job only, in plain
+  about the job - running, queued, failed or finished. Answers come from that job only, in plain
   words; it never steers or changes the review. On the command line: `prism chat <id> <question>`.
 - **prism-aws-alerts** can send the merges and deployments of your integration branch to a
   Google Chat group of their own, apart from the release groups (see its README).
@@ -162,7 +166,7 @@ release, so keep entries short and about what you'd actually notice.
 ## v6.5
 
 - **PRISM now knows who is reviewing.** The first time it starts it asks for your name or
-  username, once. The window is named after you (*PRISM — Alex*), and every review you run is
+  username, once. The window is named after you (*PRISM - Alex*), and every review you run is
   signed with it: the PR description (*Reviewed by: …*), the Google Chat cards, and the heading
   of each review written into a document (*Review v2 · Architect · by Alex*). Change it under
   Help or with `prism config set username`. It lives in your settings, so upgrading never asks
@@ -241,7 +245,7 @@ release, so keep entries short and about what you'd actually notice.
 
 ## v5.8
 
-- **`prism doctor` checks your setup and says how to fix what is wrong** — git, the
+- **`prism doctor` checks your setup and says how to fix what is wrong** - git, the
   AWS CLI and your sign-in, CodeCommit access, the review engine and its models.
   Add `--repo`, `--pr` and `--model` to test the exact job that failed.
 - **Save a job's log to send for debugging.** "Save log…" on any job's screen (or
@@ -410,7 +414,7 @@ release, so keep entries short and about what you'd actually notice.
   can ssh into the machine that runs PRISM and review from anywhere. Add `-d`
   to run in the background and survive logging out; `prism jobs`, `logs -f`,
   `stop`, `retry` and `ask` manage the rest. Defaults live in
-  `~/.prism/config.json` — set them once with `prism config set`, and the
+  `~/.prism/config.json` - set them once with `prism config set`, and the
   repository and region are read from the clone's CodeCommit remote.
 - **A CLI jobs screen in the desktop app.** Jobs started from the command line
   are listed there with Stop and Retry. The header tally now counts desktop and
@@ -436,7 +440,7 @@ release, so keep entries short and about what you'd actually notice.
 
 - **Works with any branching setup.** The reviewer's guidance and PRISM's
   messages about repeat reviews no longer assume particular branch names or a
-  promotion order — a repeat can be the same PR, another PR or another branch.
+  promotion order - a repeat can be the same PR, another PR or another branch.
 
 ## v3.6
 
@@ -455,7 +459,7 @@ release, so keep entries short and about what you'd actually notice.
   however the reviewer formats it, and a follow-up reply that doesn't repeat
   it no longer wipes out the verdict it already gave. If a verdict still
   can't be read, PRISM asks the reviewer once to restate it before stopping.
-  "Approve — no blocking issues" is no longer mistaken for a Block.
+  "Approve - no blocking issues" is no longer mistaken for a Block.
 - **Custom instructions set before you start are now honoured.** They are
   handed to the reviewer up front as a clearly marked block (and logged),
   instead of a trailing sentence it could skim past.
@@ -478,25 +482,25 @@ release, so keep entries short and about what you'd actually notice.
 - **The PR author is shown** in the job list and inside the job.
 - **PRISM AWS Alerts: one author, both messages.** The merge alert now
   records the PR author and the deployment alert reuses it, instead of
-  showing the git commit author — so the two no longer disagree. Redeploy
+  showing the git commit author - so the two no longer disagree. Redeploy
   `prism-aws-alerts` to pick this up.
 
 ## v3.3
 
 - **The reviewer is now actually handed the source and destination
   branches** it resolves from the PR id, instead of being left to work
-  them out on its own — closing the gap that occasionally had it stop and
+  them out on its own - closing the gap that occasionally had it stop and
   ask you which branch was which.
 - **Custom instructions.** A new field on the new-job screen lets you steer
   a review before it starts ("focus on the auth changes", "skip the
   generated files"), and a matching box on the detail screen lets you add
-  one while a job is running — the reviewer picks it up at its next turn.
-- **Retry now reruns the same job** instead of creating a new one — same
+  one while a job is running - the reviewer picks it up at its next turn.
+- **Retry now reruns the same job** instead of creating a new one - same
   row, same id, log and verdict cleared, nothing extra added to the list.
-- **Google Chat notifications now post only on a real, parsed verdict** —
+- **Google Chat notifications now post only on a real, parsed verdict** -
   Approve, Approve with comments, Request changes, or Block. A skipped
   review, an unparsed verdict, or an internal error no longer post.
-- **Two jobs run at a time now, not three** — the rest queue and start
+- **Two jobs run at a time now, not three** - the rest queue and start
   automatically as before, just with a smaller live window to stay clear
   of provider rate limits.
 
@@ -506,15 +510,15 @@ release, so keep entries short and about what you'd actually notice.
   this repo: Lambdas + EventBridge rules that post a Google Chat card when a
   pull request is merged into a watched branch, then reply in that same
   thread once the resulting commit is deployed. Independent of the desktop
-  app — nothing here changes how PRISM itself runs.
+  app - nothing here changes how PRISM itself runs.
 
 ## v3.1
 
-- **Retry a finished job** with one click — same repo, PR id and settings,
+- **Retry a finished job** with one click - same repo, PR id and settings,
   nothing to retype. A retry automatically picks up where PRISM's last
   review of that PR left off, focusing on what changed since instead of
   starting over.
-- **PRISM now checks for a new version on startup**, quietly — it only
+- **PRISM now checks for a new version on startup**, quietly - it only
   interrupts you if one is actually available. Manual "Check for updates"
   in Help still works the same way.
 - Release notes (this file) are now written by hand for each version.
@@ -522,20 +526,20 @@ release, so keep entries short and about what you'd actually notice.
 ## v3.0
 
 - **Faster re-reviews.** When PRISM reviews a PR it has already reviewed
-  before, it now focuses on what changed since — not the whole PR again —
+  before, it now focuses on what changed since - not the whole PR again -
   and calls out whether earlier findings were addressed.
 - **Confirmation before high-impact merges.** A PR scoring 7/10 or higher
   on impact now pauses for your explicit go-ahead before PRISM merges it,
   even on an Approve verdict.
 - **Faster concurrent reviews.** Different PRs no longer wait on each
-  other's git operations — each job now works in its own isolated
+  other's git operations - each job now works in its own isolated
   workspace instead of sharing one locked clone.
 - **PR descriptions are no longer trimmed.** Every finding PRISM reports
   is written to the PR, not just the first several.
 - Fixed the Google Chat notification card showing a doubled verdict emoji,
   and cleaned up its header (PR number as the title, repo as the subtitle).
 - Execution errors (a crash, an AWS hiccup) no longer post to the group
-  chat — only real review outcomes do.
+  chat - only real review outcomes do.
 - Increased font sizes on macOS, where the previous sizing was hard to
   read comfortably.
 - Fixed a bug where pasting a PR id could silently fail to register,

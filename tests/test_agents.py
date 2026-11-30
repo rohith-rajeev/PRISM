@@ -2,11 +2,11 @@
 
 The design rests on one claim: an agent can *decide*, but only PRISM can act,
 and PRISM's gates are code that no prompt can reach. The SafetyGates tests are
-the ones that prove it — they feed a "go" verdict from the reviewer into
+the ones that prove it - they feed a "go" verdict from the reviewer into
 situations where merging is forbidden and assert nothing merges. Merge
 mechanics themselves (mergeability, the final pre-merge re-check) are no
-longer agent decisions at all — they're direct, deterministic checks in
-`orchestrator.py` — so these tests exercise those checks directly rather than
+longer agent decisions at all - they're direct, deterministic checks in
+`orchestrator.py` - so these tests exercise those checks directly rather than
 an agent's "no-go".
 """
 import importlib
@@ -29,8 +29,8 @@ import orchestrator as o  # noqa: E402
 REPORT = ("## PR #7\n**Verdict:** OK Approve\n"
           "**Impact score:** 2/10 - isolated\n"
           "**Scale:** normal - one isolated file\n"
-          "**Standards:** ASVS: met · Top 10: met · AWS: n/a — no infrastructure · SSDF: met\n"
-          "- **[Low] style — `x.py:1`** nit\n")
+          "**Standards:** ASVS: met · Top 10: met · AWS: n/a - no infrastructure · SSDF: met\n"
+          "- **[Low] style - `x.py:1`** nit\n")
 
 
 def block(decision, **kw):
@@ -142,7 +142,7 @@ def PROCEED(question, choices=None):
 
 
 class SafetyGates(unittest.TestCase):
-    """A reviewer 'go' verdict must never be sufficient on its own — PRISM's
+    """A reviewer 'go' verdict must never be sufficient on its own - PRISM's
     own deterministic checks (status, verdict, fast-forward, PR-unchanged)
     are what actually gate the merge."""
 
@@ -201,7 +201,7 @@ class SafetyGates(unittest.TestCase):
 
     def test_final_check_holds_when_the_source_moved_since_review(self):
         """The final pre-merge check is PRISM's own re-fetch, not an agent's
-        opinion — this proves it still catches a PR whose source branch
+        opinion - this proves it still catches a PR whose source branch
         moved between the review and the merge landing."""
         calls = {"n": 0}
         def get_pr(*a, **k):
@@ -267,7 +267,7 @@ class SafetyGates(unittest.TestCase):
 
     def test_source_moved_check_is_skipped_with_no_review_to_compare_against(self):
         """do_review=False means there was never a reviewed commit to compare
-        against, so the final check has nothing to hold against — the PR
+        against, so the final check has nothing to hold against - the PR
         still merges rather than blocking on a comparison that can't be made."""
         calls = {"n": 0}
         def get_pr(*a, **k):
@@ -285,12 +285,12 @@ HIGH_IMPACT_REPORT = ("## PR #7\n**Verdict:** OK Approve\n"
                       "**Impact score:** 8/10 - touches shared auth\n"
                       # Normal scale: a high score alone is the confirmation gate, not a hold.
                       "**Scale:** normal - one line in the auth module\n"
-                      "- **[High] risk — `auth.py:1`** big change\n")
+                      "- **[High] risk - `auth.py:1`** big change\n")
 
 
 class HighImpactConfirmation(unittest.TestCase):
     """Impact score >= HIGH_IMPACT_THRESHOLD must pause for an explicit
-    human 'proceed' before merging, even on an Approve verdict — a
+    human 'proceed' before merging, even on an Approve verdict - a
     reviewer being right about the code isn't the same as it being safe to
     merge unattended. Low/medium impact must be completely unaffected."""
 
@@ -366,7 +366,7 @@ class HighImpactConfirmation(unittest.TestCase):
 
 class ChatNotification(unittest.TestCase):
     """The webhook post is a courtesy layered on top of the pipeline in
-    full_pipeline() itself — these prove it never changes what the pipeline
+    full_pipeline() itself - these prove it never changes what the pipeline
     does, only reports on completed outcomes (never execution errors), and
     stays silent with nothing configured."""
 
@@ -447,7 +447,7 @@ class ChatNotification(unittest.TestCase):
 
     def test_a_hard_failure_reraises_and_posts_nothing(self):
         """An execution error (engine crash, AWS API error, ...) is not a
-        review outcome — it must not be reported to the group chat next to
+        review outcome - it must not be reported to the group chat next to
         real verdicts. It's still surfaced to the person running PRISM
         through the job's own log/status (jobs.py JobManager._work)."""
         def boom(*a, **k):
@@ -468,7 +468,7 @@ class ChatNotification(unittest.TestCase):
 
 class SteeringNotes(unittest.TestCase):
     """A note left by the user after a job started (Job.queue_note in
-    jobs.py) is handed to the reviewer at the next turn boundary — the same
+    jobs.py) is handed to the reviewer at the next turn boundary - the same
     clarify-round loop in _run_pipeline that already handles the agent's own
     questions, extended to also poll get_note()."""
 
@@ -515,7 +515,7 @@ class SteeringNotes(unittest.TestCase):
 
     def test_works_with_no_get_note_supplied_at_all(self):
         """Existing callers (tests, or a future runner) that don't pass
-        get_note must behave exactly as before — this is purely additive."""
+        get_note must behave exactly as before - this is purely additive."""
         res = self._run(ask=lambda *a, **k: None)
         self.assertTrue(res["merged"])
 
@@ -555,8 +555,8 @@ class VerdictRecovery(unittest.TestCase):
         prompts = []
         def continue_turn(prompt, *a, **k):
             prompts.append(prompt)
-            return 0, ("**Verdict:** ✅ Approve\n**Impact score:** 2/10 — tiny\n"
-                       "**Scale:** normal — tiny\n**Standards:** ASVS: met · Top 10: met · AWS: n/a — no infrastructure · SSDF: met\n"), "ses_x"
+            return 0, ("**Verdict:** ✅ Approve\n**Impact score:** 2/10 - tiny\n"
+                       "**Scale:** normal - tiny\n**Standards:** ASVS: met · Top 10: met · AWS: n/a - no infrastructure · SSDF: met\n"), "ses_x"
         o._continue_turn = continue_turn
         res = self._run(ask=lambda *a, **k: None)
         self.assertEqual(len(prompts), 1)

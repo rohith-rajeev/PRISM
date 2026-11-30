@@ -52,6 +52,17 @@ STAGE_DOC_REVIEW = "doc_review"
 STAGE_DOC_WRITE = "doc_write"
 STAGE_DOC_COMMIT = "doc_commit"
 STAGE_DOC_PUSH = "doc_push"
+# A review by several roles also reports each role's state, as a progress stage of its
+# own ("role:ba", ...), for the checklist on the job page. A finished role's state
+# carries its decision: "done:approve".
+ROLE_STAGE_PREFIX = "role:"
+ROLE_WAITING, ROLE_REVIEWING, ROLE_WRITING, ROLE_FAILED = (
+    "waiting", "reviewing", "writing", "failed")
+ROLE_DONE = "done:"
+
+
+def role_stage(lens):
+    return ROLE_STAGE_PREFIX + lens
 
 # Where a feature's requirement documents often live, relative to a repo. Only a
 # suggestion shown to people: requirements are optional, and nothing is assumed.
@@ -764,7 +775,7 @@ _DECISION_WORDS = {DECISION_APPROVE: "Approve", DECISION_CHANGES: "Request chang
                    DECISION_MANUAL: "Manual approval needed"}
 _DECISION_MEANING = {DECISION_APPROVE: "work may start",
                      DECISION_CHANGES: "work may not start",
-                     DECISION_MANUAL: "a person decides whether work may start"}
+                     DECISION_MANUAL: ""}       # the words say it all
 _DECISION_GLYPH = {DECISION_APPROVE: "✅", DECISION_CHANGES: "🔴", DECISION_MANUAL: "🟠"}
 # How the decisions combine over a run: the most cautious one wins.
 _DECISION_RANK = {DECISION_APPROVE: 0, DECISION_MANUAL: 1, DECISION_CHANGES: 2}
@@ -806,14 +817,15 @@ def decision_meaning(key):
 
 def verdict_label(key):
     """The decision as shown everywhere, in the same words every time (FR-VER-7):
-    "✅ Approve — work may start" / "🔴 Request changes — work may not start" /
-    "🟠 Manual approval needed — a person decides whether work may start".
+    "✅ Approve - work may start" / "🔴 Request changes - work may not start" /
+    "🟠 Manual approval needed".
 
     Anything that is not one of the decisions reads as Request changes: a document
     decision is never rosier than PRISM can show it to be.
     """
     key = key if key in DECISIONS else DECISION_CHANGES
-    return f"{_DECISION_GLYPH[key]} {decision_words(key)} — {decision_meaning(key)}"
+    meaning = decision_meaning(key)
+    return f"{_DECISION_GLYPH[key]} {decision_words(key)}" + (f" - {meaning}" if meaning else "")
 
 
 def doc_delta(old_text, new_text, limit=MAX_DELTA_CHARS):
@@ -1143,7 +1155,7 @@ _WRAPUP_PROMPT = (
 _SCALE_PROMPT = (
     "PRISM could not find your Scale line. Classify what this document asks to build, "
     "changing nothing else about your review, as exactly this one line and nothing else:\n"
-    "**Scale:** <normal | large> — <one sentence saying why>\n"
+    "**Scale:** <normal | large> - <one sentence saying why>\n"
     "Large means very large or expensive to build, roll back or review safely as "
     "specified: it cuts across many modules, migrates data or schema, changes "
     "infrastructure or a pipeline, or moves a security boundary. Document length alone "
@@ -1465,7 +1477,7 @@ def review_document(prompt, project_dir, emit, model, control, meter, ask=None, 
         # Every review states the scale of what the document asks to build; a report
         # without the line is asked for it once (FR-SCALE-2). The review itself stays
         # exactly as delivered.
-        emit("\n⚠ The report has no Scale line — asking the reviewer for it once.")
+        emit("\n⚠ The report has no Scale line - asking the reviewer for it once.")
         if control is not None:
             control.check()
         try:
@@ -1983,6 +1995,16 @@ def _pipeline(project_dir, targets, requirements_path="", model=None,
             emit(f"▸ Custom instructions given to the reviewer: "
                  f"{custom_instructions.strip()[:300]}")
 
+        # Several roles: each one's state goes to the job page's checklist, through the
+        # same progress channel as the stages (see role_stage).
+        many_roles = len(lenses_of(persona)) > 1
+
+        def role_pg(lens, state):
+            if many_roles:
+                pg(role_stage(lens), state)
+
+        for lens in lenses_of(persona):
+            role_pg(lens, ROLE_WAITING)
         for d in docs:
             ck()
             t, wt, rel = d.target, d.wt, d.name
@@ -2032,6 +2054,8 @@ def _pipeline(project_dir, targets, requirements_path="", model=None,
             if len(lenses) > 1:
                 emit(f"▸ {rel}: {', '.join(persona_label(x) for x in lenses)} reviewing in "
                      f"parallel; their comments are written one after another.")
+            for lens in lenses:
+                role_pg(lens, ROLE_REVIEWING)
             reviewed = _review_lenses(briefs, lenses, rel, run_dir, emit, model, control,
                                       meter, ask, get_note, ck)
 
@@ -2039,6 +2063,7 @@ def _pipeline(project_dir, targets, requirements_path="", model=None,
             # the sections never overlap and the comment numbers follow on.
             for lens in lenses:
                 ck()
+                role_pg(lens, ROLE_WRITING)
                 old_text = cur_text
                 tag = f" ({persona_label(lens)})" if len(lenses) > 1 else ""
                 _prompt, previous, open_list = briefs[lens]
@@ -2057,12 +2082,14 @@ def _pipeline(project_dir, targets, requirements_path="", model=None,
                     # Same rule as a pull request: a reviewer that did not read the document
                     # has no verdict. Nothing is written or committed for it.
                     failed.append(rel + tag)
-                    emit(f"⛔ The reviewer did not examine {rel} — {res.incomplete_reason}. "
+                    role_pg(lens, ROLE_FAILED)
+                    emit(f"⛔ The reviewer did not examine {rel} - {res.incomplete_reason}. "
                          f"Nothing is written for it. Both attempts failed; check the "
                          f"requirements folder and the document, then retry the job.")
                     continue
                 if body is None:
                     failed.append(rel + tag)
+                    role_pg(lens, ROLE_FAILED)
                     emit(f"⚠ The reviewer did not deliver a review for {rel}; nothing is written "
                          f"for it. Retry the job to review it again.")
                     continue
@@ -2079,7 +2106,7 @@ def _pipeline(project_dir, targets, requirements_path="", model=None,
                 standards = security.parse(body)
                 gaps = security.missing(standards)
                 if standards:
-                    emit(f"▸ {rel}: security standards — {standards}")
+                    emit(f"▸ {rel}: security standards - {standards}")
                 if gaps:
                     emit(f"⚠ The review of {rel} states no conclusion on {', '.join(gaps)} - "
                          f"every review is meant to. Check "
@@ -2122,12 +2149,11 @@ def _pipeline(project_dir, targets, requirements_path="", model=None,
                     why = ("the change is large or expensive to build, roll back or review "
                            "safely as specified" if large else
                            f"its impact is {O.impact_number(res.impact_score)}/10")
-                    body += ("\n\n> 🟠 **Manual approval needed** — no Blocker or Major comment "
-                             f"is open, but {why}. PRISM does not approve it on its own: a person "
-                             "decides whether work may start from this document."
+                    body += ("\n\n> 🟠 **Manual approval needed**: no Blocker or Major comment "
+                             f"is open, but {why}."
                              + (f" Scale: {res.scale_reason}" if large and res.scale_reason else ""))
                     emit(f"⚠ {rel}: manual approval needed - no Blocker or Major comment is open, "
-                         f"but {why}. A person decides whether work may start.")
+                         f"but {why}.")
                 elif large:
                     body += ("\n\n> 🔴 **The change is also large or expensive** to build, roll "
                              "back or review safely as specified: once the open comments are "
@@ -2181,6 +2207,7 @@ def _pipeline(project_dir, targets, requirements_path="", model=None,
                                            else "")),
                           "copy": "", "dest": d.upload.dest if d.upload is not None else ""})
                 results.append(result)
+                role_pg(lens, ROLE_DONE + key)
                 # The comments as data: the same ones the counts above were taken from, each
                 # with where it is (repository, branch, document, heading) - see findings.py.
                 all_findings.extend(findings_mod.parse_doc_findings(
@@ -2254,6 +2281,9 @@ def _pipeline(project_dir, targets, requirements_path="", model=None,
                 emit(f"▸ {u.name} is not committed: no destination path was given, so it "
                      f"is kept as the local copy only.")
 
+        for lens in lenses_of(persona):        # over every document: the worst of each role
+            mine = [r["verdict_key"] for r in results if r.get("persona") == lens]
+            role_pg(lens, ROLE_DONE + _worst(mine) if mine else ROLE_FAILED)
         if not results:
             raise RuntimeError("No document could be reviewed. Nothing was changed.")
         pg(STAGE_DOC_REVIEW, "done")
@@ -2390,8 +2420,7 @@ def decision_reason(results, not_reviewed=0):
         return "No blocker or major comment open"
     if why == ["large or expensive change"] or (high and not large and len(why) == 1):
         # Manual approval needed: the comments are settled, only the size is in question.
-        return f"No blocker or major comment open, but {why[0]}: a person decides whether " \
-               f"work may start"
+        return f"No blocker or major comment open, but {why[0]}"
     text = "; ".join(why)
     return text[0].upper() + text[1:]
 

@@ -80,7 +80,7 @@ TMP=$(mktemp -d "${TMPDIR:-/tmp}/prism-install.XXXXXX")
 trap 'rm -rf "$TMP"' EXIT INT TERM
 
 say "Downloading $ASSET ($VERSION) ..."
-fetch "$BASE/$ASSET" "$TMP/$ASSET"      || die "download failed — is '$VERSION' a real release? See https://github.com/$REPO/releases"
+fetch "$BASE/$ASSET" "$TMP/$ASSET"      || die "download failed - is '$VERSION' a real release? See https://github.com/$REPO/releases"
 fetch "$BASE/SHA256SUMS" "$TMP/SHA256SUMS" || die "could not download SHA256SUMS"
 
 if command -v sha256sum >/dev/null 2>&1; then
@@ -92,7 +92,7 @@ else
 fi
 WANT=$(grep " $ASSET\$" "$TMP/SHA256SUMS" | cut -d' ' -f1)
 [ -n "$WANT" ] || die "$ASSET is not listed in SHA256SUMS"
-[ "$(sha "$TMP/$ASSET")" = "$WANT" ] || die "checksum mismatch — the download is corrupt or has been tampered with; nothing was installed"
+[ "$(sha "$TMP/$ASSET")" = "$WANT" ] || die "checksum mismatch - the download is corrupt or has been tampered with; nothing was installed"
 say "Checksum OK."
 
 mkdir -p "$BIN_DIR"
@@ -142,7 +142,7 @@ fi
 
 "$RUN" man >/dev/null 2>&1 || true      # man page; best effort
 INSTALLED=$("$RUN" version 2>/dev/null || true)
-[ -n "$INSTALLED" ] || warn "installed, but '$RUN version' did not run — please report this"
+[ -n "$INSTALLED" ] || warn "installed, but '$RUN version' did not run - please report this"
 
 say ""
 say "${INSTALLED:-PRISM} installed.  $LAUNCH"

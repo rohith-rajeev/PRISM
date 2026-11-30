@@ -1,9 +1,9 @@
-"""Review consistency across stages — the review memory, content-based matching,
+"""Review consistency across stages - the review memory, content-based matching,
 the late-find signal and the reviewer's instructions.
 
 The git-backed tests build a real origin + clone and put the same change through
 a rebase, a squash, a cherry-pick, a promotion that bundles other work and a
-follow-up fix — the situations in which commit shas stop being a usable identity.
+follow-up fix - the situations in which commit shas stop being a usable identity.
 PRISM only reviews: one test proves nothing here writes to the repository.
 """
 import importlib
@@ -46,7 +46,7 @@ class Isolated(unittest.TestCase):
         o._REVIEWED_STORE_PATH = self.tmp / "reviewed_commits.json"
 
 
-def review(verdict="request-changes", findings=("- **[High] error-handling — `a.py:3`** x",),
+def review(verdict="request-changes", findings=("- **[High] error-handling - `a.py:3`** x",),
            raw="🔴 Request changes", impact="5"):
     return o.ReviewResult(verdict_key=verdict, verdict_raw=raw, impact_score=impact,
                           findings=list(findings))
@@ -245,8 +245,8 @@ class Block(Isolated):
         r = {"repo": "repo", "pr_id": "10", "commit": SHA(1), "dest": "develop",
              "verdict_raw": "✅ Approve with comments", "impact": "4",
              "hunks": {"a.py": ["h1"], "b.py": ["h2"]},
-             "findings": ["- **[Medium] x — `a.py:3`** one", "- **[Low] y — `b.py:9`** two",
-                          "- **[Low] z — `c.py:1`** three"]}
+             "findings": ["- **[Medium] x - `a.py:3`** one", "- **[Low] y - `b.py:9`** two",
+                          "- **[Low] z - `c.py:1`** three"]}
         r.update(kw)
         return [{"record": r, "score": 1.0, "at": 1, "hunk_overlap": 1, "hunk_total": 2,
                  "sha_overlap": 0, "sha_total": 1, "matched_files": ["a.py"]}]
@@ -328,7 +328,7 @@ class RealGit(Isolated):
         git(self.clone, "fetch", "-q", "origin")
         o._record_review_history(
             "repo", pr, str(self.clone), src, dest, tip,
-            review(findings=findings or ["- **[High] error-handling — `app.py:5`** swallowed"]))
+            review(findings=findings or ["- **[High] error-handling - `app.py:5`** swallowed"]))
 
     def related_for(self, dest, tip, skip=None):
         git(self.clone, "fetch", "-q", "origin")
@@ -443,7 +443,7 @@ class RealGit(Isolated):
         git(self.clone, "commit", "-qam", "B")
         git(self.clone, "push", "-q", "origin", "feature-b")
         b_tip = git(self.clone, "rev-parse", "HEAD")
-        self.record("11", "develop", b_tip, src="feature-b", findings=["- **[Low] n — `other.py:10`** b"])
+        self.record("11", "develop", b_tip, src="feature-b", findings=["- **[Low] n - `other.py:10`** b"])
         # develop now holds both, rebuilt as new commits (e.g. merged then rebased).
         git(self.clone, "checkout", "-q", "-b", "develop-built", self.base)
         git(self.clone, "cherry-pick", f"{self.base}..feature-a")
@@ -500,7 +500,7 @@ class RealGit(Isolated):
 
     def test_the_same_pr_on_an_unchanged_commit_still_gets_its_own_history(self):
         tip = self.feature_a()
-        self.record("10", "qa", tip, findings=["- **[High] x — `app.py:5`** boom"])
+        self.record("10", "qa", tip, findings=["- **[High] x - `app.py:5`** boom"])
         block = o._review_history_context("10", "repo", str(self.clone), "feature-a", "qa",
                                           tip, skip_pr=None, emit=QUIET)
         self.assertIn("boom", block)
@@ -521,7 +521,7 @@ class RealGit(Isolated):
             "20", "repo", str(self.clone), "", "", "", emit=QUIET), "")
 
     def test_the_reviewer_actually_receives_the_earlier_findings(self):
-        """Real run_opencode_review, real git, real memory — only the model is stubbed."""
+        """Real run_opencode_review, real git, real memory - only the model is stubbed."""
         tip = self.feature_a()
         self.record("10", "qa", tip)
         captured = {}
@@ -563,7 +563,7 @@ class RealGit(Isolated):
 
 
 class PromptWiring(Isolated):
-    """The history block reaches the reviewer — and its absence changes nothing."""
+    """The history block reaches the reviewer - and its absence changes nothing."""
 
     def prompt(self, history, incremental=None, instructions=""):
         captured = {}
@@ -613,16 +613,16 @@ class PromptWiring(Isolated):
 
 class LateFinds(Isolated):
     def test_counting(self):
-        findings = ["- **[High] x — `a:1`** boom (late find — missed in PR #10)",
-                    "- **[Low] y — `b:2`** nit", "- **[Medium] z** Late-Find, PR #3"]
+        findings = ["- **[High] x - `a:1`** boom (late find - missed in PR #10)",
+                    "- **[Low] y - `b:2`** nit", "- **[Medium] z** Late-Find, PR #3"]
         self.assertEqual(o.count_late_findings(findings), 2)
         self.assertEqual(o.count_late_findings(None), 0)
 
     def test_a_long_one_line_finding_with_a_same_pattern_note_survives_parsing(self):
-        line = ("- **[High] error-handling — `a.py:3`** swallowed " + "x" * 900 +
+        line = ("- **[High] error-handling - `a.py:3`** swallowed " + "x" * 900 +
                 " Same pattern also at: b.py:1, c.py:2.")
         res = o.parse_review_output("**Verdict:** 🔴 Request changes\n"
-                                    "**Impact score:** 5/10 — r\n" + line + "\n")
+                                    "**Impact score:** 5/10 - r\n" + line + "\n")
         (kept,) = res.findings
         self.assertIn("Same pattern also at: b.py:1, c.py:2.", kept)
         self.assertLessEqual(len(kept), o.FINDING_MAX_CHARS)
@@ -672,7 +672,7 @@ class PipelineIntegration(Isolated):
         return o.full_pipeline(self.clone, "repo", "7", local_repo=self.clone,
                                emit=lambda m, *a, **k: self.logged.append(m))
 
-    APPROVE = "**Verdict:** ✅ Approve\n**Impact score:** 2/10 — small\n"
+    APPROVE = "**Verdict:** ✅ Approve\n**Impact score:** 2/10 - small\n"
 
     def test_a_completed_review_is_recorded(self):
         self.run_with(self.APPROVE)
@@ -681,8 +681,8 @@ class PipelineIntegration(Isolated):
                          ("repo", "7", "qa", SHA(5)))
 
     def test_late_finds_are_surfaced_and_passed_to_the_description(self):
-        report = ("**Verdict:** 🔴 Request changes\n**Impact score:** 6/10 — r\n"
-                  "- **[High] x — `a:1`** boom (late find — missed in PR #3)\n")
+        report = ("**Verdict:** 🔴 Request changes\n**Impact score:** 6/10 - r\n"
+                  "- **[High] x - `a:1`** boom (late find - missed in PR #3)\n")
         self.run_with(report)
         self.assertEqual(self.desc_kwargs.get("late"), 1)
         self.assertTrue(any("late finding" in m for m in self.logged))
@@ -707,8 +707,8 @@ class PipelineIntegration(Isolated):
         self.assertTrue(res["merged"])
 
     def test_the_verdict_and_merge_decision_do_not_depend_on_history(self):
-        res = self.run_with("**Verdict:** 🔴 Request changes\n**Impact score:** 4/10 — r\n"
-                            "- **[Low] n — `a:1`** nit (late find — missed in PR #3)\n")
+        res = self.run_with("**Verdict:** 🔴 Request changes\n**Impact score:** 4/10 - r\n"
+                            "- **[Low] n - `a:1`** nit (late find - missed in PR #3)\n")
         self.assertFalse(res["merged"])
         self.assertEqual(res["stopped"], "verdict-blocks-merge")
         self.assertEqual(self.merged, [])
@@ -815,10 +815,10 @@ class ReviewerInstructions(unittest.TestCase):
 
     def test_a_sample_report_in_the_documented_shape_still_parses(self):
         res = o.parse_review_output(
-            "## PR #7 — repo (a → b)\n**Verdict:** 🔴 Request changes\n"
-            "**Impact score:** 6/10 — shared module\n\n### Findings (most severe first)\n"
-            "- **[High] error-handling — `svc.py:40`** exception swallowed. Same pattern also "
-            "at: svc.py:88. (late find — missed in PR #3)\n\n"
+            "## PR #7 - repo (a → b)\n**Verdict:** 🔴 Request changes\n"
+            "**Impact score:** 6/10 - shared module\n\n### Findings (most severe first)\n"
+            "- **[High] error-handling - `svc.py:40`** exception swallowed. Same pattern also "
+            "at: svc.py:88. (late find - missed in PR #3)\n\n"
             "### Summary\nDoes X.\nCoverage: all dimensions; skimmed docs.\n")
         self.assertEqual(res.verdict_key, "request-changes")
         self.assertEqual(res.impact_score, "6")

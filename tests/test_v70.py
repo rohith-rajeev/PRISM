@@ -55,7 +55,7 @@ def doc_report(verdict="✅ Approve", impact=4, scale="normal", comments=(), ext
     """A doc-reviewer report. `comments` are (severity, n, text)."""
     sections = {"Blocker": [], "Major": [], "Minor": [], "Suggestion": []}
     for sev, n, text in comments:
-        sections[sev].append(f"- **[{sev}] DR-{n}** · Gap · §2 — {text}. Evidence: x.")
+        sections[sev].append(f"- **[{sev}] DR-{n}** · Gap · §2 - {text}. Evidence: x.")
     body = ["### Summary", "- **Document:** a spec"]
     for sev, title in (("Blocker", "Blockers"), ("Major", "Major"), ("Minor", "Minor"),
                        ("Suggestion", "Suggestions")):
@@ -65,8 +65,8 @@ def doc_report(verdict="✅ Approve", impact=4, scale="normal", comments=(), ext
              "- **Stability:** nothing found.", "- **Scalability:** nothing found."]
     if extra:
         body += ["", extra]
-    scale_line = f"**Scale:** {scale} — why\n" if scale else ""
-    return (f"**Verdict:** {verdict}\n**Impact score:** {impact}/10 — reason\n{scale_line}\n"
+    scale_line = f"**Scale:** {scale} - why\n" if scale else ""
+    return (f"**Verdict:** {verdict}\n**Impact score:** {impact}/10 - reason\n{scale_line}\n"
             "<<<PRISM-REVIEW>>>\n" + "\n".join(body) + "\n<<<END-PRISM-REVIEW>>>\n")
 
 
@@ -126,7 +126,7 @@ class FrVerDocumentDecision(DocBase):
         doc = self.remote()
         self.assertIn("**[Major] DR-1**", doc)
         head = next(ln for ln in doc.splitlines() if ln.startswith("**Decision:**"))
-        self.assertIn("Request changes — work may not start", head)
+        self.assertIn("Request changes - work may not start", head)
         self.assertNotIn("Approve", head)
 
     def test_acceptance_2_only_suggestions_is_approve_and_they_are_written(self):
@@ -135,7 +135,7 @@ class FrVerDocumentDecision(DocBase):
         out = self.run_job()
         self.assertEqual(out["decision"], "approve")
         doc = self.remote()
-        self.assertIn("**Decision:** ✅ Approve — work may start", doc)
+        self.assertIn("**Decision:** ✅ Approve - work may start", doc)
         self.assertIn("**[Suggestion] DR-1**", doc)
         self.assertIn("**[Suggestion] DR-2**", doc)
 
@@ -153,14 +153,14 @@ class FrVerDocumentDecision(DocBase):
                      "persona": "ba", "persona_label": "Business Analyst", "commit": base,
                      "verdict": "⚠️ Approve with comments", "impact": "5/10",
                      "counts": "1 major"},
-                    "### Major\n- **[Major] DR-1** · Gap · §2 — payments missing. Evidence: x.")
+                    "### Major\n- **[Major] DR-1** · Gap · §2 - payments missing. Evidence: x.")
         p = self.clone / "docs" / "spec.md"
         p.write_text(D.with_review(p.read_text(encoding="utf-8"), old), encoding="utf-8")
         sh(self.clone, "commit", "-am", "6.5.1 review")
         sh(self.clone, "push", "origin", "feat/x")
         self.reports = [doc_report("✅ Approve", comments=[("Major", 1, "still missing")],
                                    extra="### Previous comments\n"
-                                         "- **DR-1** · ❌ Still open — still missing")]
+                                         "- **DR-1** · ❌ Still open - still missing")]
         out = self.run_job()
         self.assertEqual(out["decision"], "request-changes")
         doc = self.remote()
@@ -169,7 +169,7 @@ class FrVerDocumentDecision(DocBase):
         self.assertEqual(runs[0].meta["decision"], "request-changes")
         self.assertEqual(runs[1].meta["verdict"], "⚠️ Approve with comments")
         self.assertIn("Approve with comments", doc)          # the old heading, as written
-        self.assertIn("**Decision:** 🔴 Request changes — work may not start", doc)
+        self.assertIn("**Decision:** 🔴 Request changes - work may not start", doc)
 
     def test_fr_ver_1_the_retired_labels_never_appear_for_a_v7_run(self):
         C.set_docs_webhook_url("https://chat.googleapis.com/v1/spaces/D/messages?key=k")
@@ -181,7 +181,7 @@ class FrVerDocumentDecision(DocBase):
         text = "\n".join(self.log) + json.dumps(cap.bodies, ensure_ascii=False) \
             + self.remote().split("<!-- prism-review:start -->")[1] \
             + json.dumps(out["findings"], ensure_ascii=False)
-        for retired in ("Approve with comments", "⛔ Block", "Block —"):
+        for retired in ("Approve with comments", "⛔ Block", "Block \u2014"):
             self.assertNotIn(retired, text)
         self.assertEqual(out["decision"], "approve")
 
@@ -189,10 +189,10 @@ class FrVerDocumentDecision(DocBase):
         """The independent review's finding: a Major the reviewer only marks "Still open"
         under Previous comments must keep the document at Request changes."""
         body = ("### Summary\n- x\n\n### Previous comments\n"
-                "- **DR-1** · ❌ Still open — still missing\n- **DR-2** · ✅ Resolved — done\n\n"
-                "### Minor\n- **[Minor] DR-3** · Gap · §1 — typo.\n\n### Coverage\n- ok\n")
-        open_list = [("Major", "DR-1", "- **[Major] DR-1** · Gap · §2 — payments missing."),
-                     ("Minor", "DR-2", "- **[Minor] DR-2** · Gap · §3 — x.")]
+                "- **DR-1** · ❌ Still open - still missing\n- **DR-2** · ✅ Resolved - done\n\n"
+                "### Minor\n- **[Minor] DR-3** · Gap · §1 - typo.\n\n### Coverage\n- ok\n")
+        open_list = [("Major", "DR-1", "- **[Major] DR-1** · Gap · §2 - payments missing."),
+                     ("Minor", "DR-2", "- **[Minor] DR-2** · Gap · §3 - x.")]
         new, unassessed = D.carry_unassessed(body, open_list)
         self.assertEqual(unassessed, [])
         counts = D.severity_counts(new)
@@ -215,8 +215,8 @@ class FrVerDocumentDecision(DocBase):
 
 
 # =========================================================== FR-SCALE ========
-PR_REPORT = ("## PR #7\n**Verdict:** ✅ Approve\n**Impact score:** {impact}/10 — {why}\n"
-             "{scale}- **[Low] style — `x.py:1`** nit\n\n### Summary\nCoverage: x.py.\n")
+PR_REPORT = ("## PR #7\n**Verdict:** ✅ Approve\n**Impact score:** {impact}/10 - {why}\n"
+             "{scale}- **[Low] style - `x.py:1`** nit\n\n### Summary\nCoverage: x.py.\n")
 
 
 class PrBase(unittest.TestCase):
@@ -259,7 +259,7 @@ class FrScale(PrBase):
         # v7.2: a large change keeps its verdict and a person approves its merge (before
         # v7.2 it was turned into Request changes and never merged).
         report = PR_REPORT.format(impact=4, why="small",
-                                  scale="**Scale:** large — migrates the orders table\n")
+                                  scale="**Scale:** large - migrates the orders table\n")
         res = self.run_pr(report, ask=self.ask("abort"))
         review = res["review"]
         self.assertEqual(review.verdict_key, "approve")
@@ -282,7 +282,7 @@ class FrScale(PrBase):
         self.assertTrue(res["review"].person_approved)
 
     def test_acceptance_2_a_codegen_client_cannot_merge_a_large_change(self):
-        report = PR_REPORT.format(impact=9, why="x", scale="**Scale:** large — infra\n")
+        report = PR_REPORT.format(impact=9, why="x", scale="**Scale:** large - infra\n")
         res = self.run_pr(report, ask=None, do_merge=True)      # codegen: nobody to ask
         self.assertEqual(self.merged, [])
         self.assertEqual(res["stopped"], "high-impact-not-confirmed")
@@ -291,7 +291,7 @@ class FrScale(PrBase):
         self.assertIn("person", reason)
 
     def test_acceptance_3_a_normal_high_impact_change_still_asks_and_merges_on_proceed(self):
-        report = PR_REPORT.format(impact=8, why="auth", scale="**Scale:** normal — one line\n")
+        report = PR_REPORT.format(impact=8, why="auth", scale="**Scale:** normal - one line\n")
         res = self.run_pr(report, ask=self.ask("proceed"))
         self.assertEqual(len(self.asked), 1)
         self.assertTrue(res["merged"])
@@ -318,32 +318,32 @@ class FrScale(PrBase):
         self.assertTrue(res["merged"])
 
     def test_fr_scale_2_a_scale_given_on_the_re_ask_is_used(self):
-        o._continue_turn = lambda p, *a, **k: (0, "**Scale:** large — rewrites auth", "ses_x")
+        o._continue_turn = lambda p, *a, **k: (0, "**Scale:** large - rewrites auth", "ses_x")
         res = self.run_pr(PR_REPORT.format(impact=3, why="x", scale=""))
         self.assertEqual(res["review"].scale, "large")
         self.assertFalse(res["review"].scale_missing)
         self.assertEqual(res["stopped"], "high-impact-not-confirmed")   # nobody asked
 
     def test_fr_scale_4_block_is_kept_for_a_large_change(self):
-        report = ("**Verdict:** ⛔ Block\n**Impact score:** 9/10 — x\n**Scale:** large — y\n")
+        report = ("**Verdict:** ⛔ Block\n**Impact score:** 9/10 - x\n**Scale:** large - y\n")
         res = self.run_pr(report)
         self.assertEqual(res["review"].verdict_key, "block")
         self.assertEqual(self.merged, [])
 
     def test_fr_scale_5_a_large_change_is_not_merged_in_a_dry_run(self):
-        res = self.run_pr(PR_REPORT.format(impact=8, why="x", scale="**Scale:** large — y\n"),
+        res = self.run_pr(PR_REPORT.format(impact=8, why="x", scale="**Scale:** large - y\n"),
                           dry_run=True, ask=self.ask("proceed"))
         self.assertEqual(self.merged, [])
         self.assertFalse(res["merged"])
 
     def test_findings_carry_the_scale(self):
-        res = self.run_pr(PR_REPORT.format(impact=2, why="x", scale="**Scale:** normal — y\n"))
+        res = self.run_pr(PR_REPORT.format(impact=2, why="x", scale="**Scale:** normal - y\n"))
         self.assertTrue(res["findings"])
         self.assertTrue(all(f["scale"] == "normal" for f in res["findings"]))
         self.assertEqual(tuple(res["findings"][0]), F.FINDING_KEYS)
 
     def test_scale_parsing(self):
-        for text, want in (("**Scale:** large — many modules", ("large", "many modules")),
+        for text, want in (("**Scale:** large - many modules", ("large", "many modules")),
                            ("Scale: normal", ("normal", "")),
                            ("**Scale**: `Large` - schema migration", ("large",
                                                                       "schema migration")),
@@ -482,7 +482,7 @@ class FrCard(unittest.TestCase):
         self.assertEqual([(i, t) for i, t, _b in rows[1:3]],
                          [("check_circle", "spec.md"), ("cancel", "api.md")])
         text = json.dumps(card, ensure_ascii=False)
-        for word in ("Request changes", "— Approve", "✅", "🔴", "⚠️", "⛔"):
+        for word in ("Request changes", "\u2014 Approve", "✅", "🔴", "⚠️", "⛔"):
             self.assertNotIn(word, text, "icons, not words or emoji")
         self.assertEqual(len(card["sections"]), 3, "summary, documents, note + footer")
 
@@ -779,8 +779,8 @@ class FakeGitLab:
         self.merges.append(sha)
 
 
-GL_REPORT = ("## PR !5\n**Verdict:** ✅ Approve\n**Impact score:** 3/10 — small\n"
-             "**Scale:** normal — one module\n- **[Low] style — `a.py:1`** nit\n")
+GL_REPORT = ("## PR !5\n**Verdict:** ✅ Approve\n**Impact score:** 3/10 - small\n"
+             "**Scale:** normal - one module\n- **[Low] style - `a.py:1`** nit\n")
 
 
 class FrGitLab(PrBase):
@@ -823,7 +823,7 @@ class FrGitLab(PrBase):
         (desc,) = fake.descriptions
         self.assertTrue(desc.startswith("Author text."), "the author's text is kept")
         self.assertIn("<!-- prism:start -->", desc)
-        self.assertIn("- **[Low] style — `a.py:1`** nit", desc)
+        self.assertIn("- **[Low] style - `a.py:1`** nit", desc)
         self.assertEqual(self.merged, [], "never the CodeCommit call")
 
     def test_fr_gl_10_a_stale_block_is_replaced_and_dry_run_writes_nothing(self):
@@ -840,7 +840,7 @@ class FrGitLab(PrBase):
         self.assertEqual(res["stopped"], "dry-run")
 
     def test_acceptance_2_a_large_merge_request_waits_for_a_person(self):
-        report = GL_REPORT.replace("normal — one module", "large — schema")
+        report = GL_REPORT.replace("normal - one module", "large - schema")
         res = self.run_mr(report)                  # nobody to ask: stays open
         self.assertEqual(FakeGitLab.last.merges, [])
         self.assertEqual(res["review"].verdict_key, "approve")
@@ -1180,7 +1180,7 @@ class FrChatJobs(unittest.TestCase):
         docs = J.run_data({"decision": "approve", "scale": "normal", "results": [
             {"path": "docs/a.md", "verdict_key": "approve", "counts": {"Minor": 1}}]})
         self.assertEqual(docs["documents"][0]["decision"], "Approve")
-        self.assertEqual(docs["verdict"], "✅ Approve — work may start")
+        self.assertEqual(docs["verdict"], "✅ Approve - work may start")
 
 
 class FrChatCommandLine(Isolated):

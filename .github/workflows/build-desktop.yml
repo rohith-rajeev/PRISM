@@ -153,7 +153,7 @@ jobs:
           # The agent is the one data file the app cannot work without. macOS
           # builds --onedir (see desktop/build.py), so its data files sit as
           # loose files somewhere under the .app bundle rather than embedded
-          # in a single executable blob — check for the file itself there,
+          # in a single executable blob - check for the file itself there,
           # and fall back to grepping the executable's bytes on Linux/Windows,
           # which still build --onefile.
           if [ "$RUNNER_OS" = "macOS" ]; then
@@ -200,7 +200,7 @@ jobs:
 
   render:
     name: Render check (${{ matrix.label }})
-    # Rendering differences are per-platform — rounded shapes and font metrics
+    # Rendering differences are per-platform - rounded shapes and font metrics
     # that look right on one OS can look wrong on another, and no unit test
     # catches that. This uploads screenshots so a regression is visible.
     # Never blocks a build: a capture failure is not a code failure.
