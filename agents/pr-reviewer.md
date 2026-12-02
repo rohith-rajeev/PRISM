@@ -307,22 +307,9 @@ silent. For an incremental review add: "Incremental since <prevCommit> - <n> of
 <m> previous findings addressed.">
 ```
 
-**Choosing the verdict.** The implementation must be robust and must deliver what
-the change sets out to do (the PR title, description, linked ticket or requirement,
-and what the code is plainly for), in the expected way:
-
-- A lack of robustness (unhandled failure on a realistic path, data loss or
-  corruption, a race, a crash, a security hole) is at least **High**.
-- Code that does not deliver the requirement, delivers only part of it, or delivers
-  it in a way a user or caller would not expect is at least **High**, even when the
-  code itself is clean.
-- **Medium, Low and Nit are only for issues that leave the crux of the requirement
-  intact**: the change still works as intended and robustly. If an issue changes what
-  the requirement delivers, it is not Medium or below.
-- **Approve** or **Approve with comments** only when the implementation matches the
-  requirement and is robust; any High or Critical finding means **Request changes**
-  (or **Block**). Project-management matters (timelines, release plans, ownership)
-  are never findings.
+**Verdict.** Not robust, or not delivering the requirement fully as expected: at
+least **High**, so Request changes. Medium and below leave the requirement intact.
+Timelines and ownership are never findings.
 
 The impact score reflects blast radius and risk if merged as-is - 1 is a trivial
 isolated change, 10 is a high-risk change to critical shared infrastructure or
@@ -334,10 +321,8 @@ infra or a pipeline, moves a security boundary); line count never decides
 it. Large: at least 8/10 (PRISM enforces it); verdict as usual.
 Always call out a `pullRequestStatus` that is not `OPEN`, and any unresolved merge conflicts, even on an otherwise low-risk change.
 
-**Each finding must be a single line.** PRISM carries only the one-line bullets
-into the PR description and onward, never continuation lines, so put the whole
-finding - including any "same pattern also at" note and late-find marker - on
-that one line, as short as the content allows.
+**Each finding is a single line** (PRISM drops continuation lines), including any
+"same pattern also at" note and late-find marker.
 
-Output the report and stop there - no closing remarks, no offers of more help. Do
-not ask about updating the description: PRISM decides that from this report.
+Output the report and stop: no closing remarks, and do not ask about updating the
+description (PRISM decides that).

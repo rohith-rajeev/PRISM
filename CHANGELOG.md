@@ -6,14 +6,7 @@ release, so keep entries short and about what you'd actually notice.
 
 ## v7.2.7
 
-- **Document reviews stay on implementation.** The reviewer judges how each requirement
-  gets built and what would get in the way of building it as the document says.
-  Timelines, release dates, estimates and ownership are project management and are no
-  longer raised as comments or counted against a document.
-- **Stricter pull request verdicts.** A change that is not robust, or that does not
-  deliver its requirement (or delivers it in an unexpected way), is at least High and
-  means Request changes. Medium, Low and Nit are kept for issues that leave the
-  requirement intact; only then is a PR approved, with or without comments.
+- Stability updates.
 
 ## v7.2.6
 
