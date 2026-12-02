@@ -307,6 +307,23 @@ silent. For an incremental review add: "Incremental since <prevCommit> - <n> of
 <m> previous findings addressed.">
 ```
 
+**Choosing the verdict.** The implementation must be robust and must deliver what
+the change sets out to do (the PR title, description, linked ticket or requirement,
+and what the code is plainly for), in the expected way:
+
+- A lack of robustness (unhandled failure on a realistic path, data loss or
+  corruption, a race, a crash, a security hole) is at least **High**.
+- Code that does not deliver the requirement, delivers only part of it, or delivers
+  it in a way a user or caller would not expect is at least **High**, even when the
+  code itself is clean.
+- **Medium, Low and Nit are only for issues that leave the crux of the requirement
+  intact**: the change still works as intended and robustly. If an issue changes what
+  the requirement delivers, it is not Medium or below.
+- **Approve** or **Approve with comments** only when the implementation matches the
+  requirement and is robust; any High or Critical finding means **Request changes**
+  (or **Block**). Project-management matters (timelines, release plans, ownership)
+  are never findings.
+
 The impact score reflects blast radius and risk if merged as-is - 1 is a trivial
 isolated change, 10 is a high-risk change to critical shared infrastructure or
 data - not line count.

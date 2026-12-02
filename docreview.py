@@ -171,7 +171,11 @@ ALWAYS_TEXT = (
     "idempotency, backward compatibility, resource leaks) and scalability (growth in data, "
     "users and load; unbounded queries, loops and payloads; hot paths and contention). "
     "Check each through your persona's lens and state your conclusion on all three in "
-    "Coverage, even when it is 'nothing found' and what you looked at.")
+    "Coverage, even when it is 'nothing found' and what you looked at. "
+    "SCOPE: review how each requirement gets implemented and the obstacles to "
+    "implementing it as the document describes. Project management (timelines, release "
+    "dates, milestones, estimates, ownership, assignees, sign-offs) is out of scope: never "
+    "raise it as a comment and never let it affect the verdict.")
 
 
 def normalise_persona(text):
