@@ -321,7 +321,7 @@ infra or a pipeline, moves a security boundary); line count never decides
 it. Large: at least 8/10 (PRISM enforces it); verdict as usual.
 Always call out a `pullRequestStatus` that is not `OPEN`, and any unresolved merge conflicts, even on an otherwise low-risk change.
 
-**Each finding is a single line** (PRISM drops continuation lines), including any
+**Each finding must be a single line** (PRISM drops continuation lines), including any
 "same pattern also at" note and late-find marker.
 
 Output the report and stop: no closing remarks, and do not ask about updating the
