@@ -99,21 +99,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          # Pinned, not ubuntu-latest: PyInstaller bundles the build host's
-          # glibc-linked libraries (libtcl, libtk, ...), and a binary only runs
-          # on systems whose glibc is at least as new as the host's. 22.04
-          # (glibc 2.35) is the oldest runner, so the build runs on 22.04 and
-          # anything newer. Do not "upgrade" this to a newer image.
-          - os: ubuntu-22.04
-            label: Linux
-            artifact: PRISM-linux-x86_64
-          - os: macos-latest
-            label: macOS (Apple silicon)
-            artifact: PRISM-macos-arm64
-          - os: windows-latest
-            label: Windows
-            artifact: PRISM-windows-x86_64
+        # Linux is pinned, not ubuntu-latest: PyInstaller bundles the build host's
+        # glibc-linked libraries (libtcl, libtk, ...), and a binary only runs on
+        # systems whose glibc is at least as new as the host's. 22.04 (glibc 2.35) is
+        # the oldest runner, so the build runs on 22.04 and anything newer. Do not
+        # "upgrade" it to a newer image.
+        #
+        # macOS only where it ships (main, tags, a manual run): Apple-silicon runners
+        # are scarce, and a develop push or pull request queueing for one delays the
+        # release run that needs it. Linux and Windows run the same unit tests.
+        include: ${{ fromJSON((github.event_name == 'pull_request' || github.ref == 'refs/heads/develop')
+          && '[{"os":"ubuntu-22.04","label":"Linux","artifact":"PRISM-linux-x86_64"},{"os":"windows-latest","label":"Windows","artifact":"PRISM-windows-x86_64"}]'
+          || '[{"os":"ubuntu-22.04","label":"Linux","artifact":"PRISM-linux-x86_64"},{"os":"macos-latest","label":"macOS (Apple silicon)","artifact":"PRISM-macos-arm64"},{"os":"windows-latest","label":"Windows","artifact":"PRISM-windows-x86_64"}]') }}
 
     steps:
       - uses: actions/checkout@v4
@@ -211,11 +208,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: macos-latest
-            label: macOS
-          - os: windows-latest
-            label: Windows
+        # macOS only where it ships, as for the builds above.
+        include: ${{ fromJSON((github.event_name == 'pull_request' || github.ref == 'refs/heads/develop')
+          && '[{"os":"windows-latest","label":"Windows"}]'
+          || '[{"os":"macos-latest","label":"macOS"},{"os":"windows-latest","label":"Windows"}]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
