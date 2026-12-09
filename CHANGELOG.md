@@ -4,6 +4,16 @@ What changed in each release, for people using PRISM - not a commit log.
 This file is what the in-app "check for updates" screen shows for a new
 release, so keep entries short and about what you'd actually notice.
 
+## v8.0
+
+- **Reviews from the queue.** Your team can ask for pull-request and document reviews
+  in Google Chat, and every designated colleague's PRISM takes them from one shared
+  queue as it has room - so many reviews run in parallel across the team. Off by
+  default: set it up in **Help → Reviews from the queue → Set up…** with the queue ARN
+  and the signing key your team lead gives you. Only signed requests ever run; pull
+  requests from the queue are not merged unless you allow it. Nothing changes if you
+  leave it off.
+
 ## v7.2.7
 
 - Stability updates.

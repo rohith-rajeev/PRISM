@@ -1,0 +1,217 @@
+# Reviews from the queue - the request contract
+
+PRISM can take review requests from a shared Amazon SQS queue, so the pull
+requests and documents your team asks for (for example by tagging a Google Chat
+bot) are spread across every designated colleague's PRISM instead of waiting for
+one person. This page is the contract between whatever **produces** requests and
+the **consumers** (PRISM, `reviewqueue.py`).
+
+PRISM ships only the consumer side. The queue, and the bot or service that puts
+requests on it, are yours to provision in your own cloud account; nothing about
+them is in this repository. A typical setup:
+
+```
+ Google Chat         your cloud account
+ @PRISM Bot ──▶ chat bot ──HTTPS POST──▶ ingest endpoint ──▶ SQS FIFO queue
+ (template)    (parses the template,    (verifies the key,        │
+               signs with the key)       refuses replays)         │
+                                  designated PRISMs, 2 requests each ◀┘
+                                  (Alex, Sam, Priya…; verify again)
+```
+
+Each request is taken by exactly one PRISM that has room. It runs there as an
+ordinary job, the same as one started from the New job screen, with every gate
+in place. The finished-review cards go to the PR-review and document-review
+webhooks that machine has set in Help.
+
+## What the queue must provide
+
+- An **SQS FIFO queue**. PRISM keeps a message hidden while it works on it and
+  renews the hold every 5 minutes, so a visibility timeout of at least 15
+  minutes (900 s) is right. A dead-letter queue (for example after 5 receives)
+  catches requests no PRISM can verify.
+- **Reading locked to the designated PRISM users.** Only their IAM identities
+  should be allowed `ReceiveMessage`, `DeleteMessage` and
+  `ChangeMessageVisibility` (an explicit deny for everyone else in the queue
+  policy does this).
+- **Writing locked to the producer.** Only the identity that verifies requests
+  should be allowed `SendMessage`. The recommended pattern is an HTTPS ingest
+  endpoint that checks the signature (below) and refuses a `request_id` it has
+  already accepted, so the chat bot needs only the key and no cloud credentials.
+- Plain-HTTP access refused, and encryption at rest.
+
+Each message body is one signed **envelope** (below), sent with
+`MessageGroupId` and `MessageDeduplicationId` set to the payload's `request_id`.
+
+## Security
+
+1. **Only signed requests run.** Every PRISM verifies the HMAC-SHA256 signature
+   itself and runs nothing that does not verify against the key saved on that
+   machine. Without a saved key it does not even read the queue.
+2. **Expiry and replays.** Each request carries an expiry; an expired one is
+   removed unrun. Each PRISM remembers the requests it has finished and never
+   reviews one twice.
+3. **No paths from outside.** A request names only `BE` / `FE`, a PR number, a
+   branch and paths inside the repository. Which clone that means is the PRISM
+   user's own setting, so a request cannot point PRISM at an arbitrary folder.
+
+### The key
+
+- A shared secret of at least 32 characters, for example
+  `python3 -c "import secrets; print(secrets.token_urlsafe(48))"`.
+- The producer holds it (keep it in a secret store, never in source code or in
+  Chat). Give it to each PRISM user offline. In PRISM: **Help → Reviews from the
+  queue → Set up… → Signing key → Save**. It is stored in
+  `~/.prism/queue-signing.key` (mode 0600), never in `config.json`, and is never
+  shown again; the dialog shows only its fingerprint, the *key id*.
+  `PRISM_QUEUE_KEY` in the environment overrides the file.
+- **Rotating:** generate a new key and update it at the producer and on every
+  PRISM. Requests signed with the old key are then refused.
+
+## The request
+
+### Envelope (version 1)
+
+```json
+{
+  "kind": "prism.review-request",
+  "v": 1,
+  "alg": "HMAC-SHA256",
+  "kid": "3f9a0c1b2d4e",
+  "payload": "{\"issued_at\":1765270000,...}",
+  "sig": "q8Zk…"
+}
+```
+
+- `payload` is the request as **JSON text** - the exact bytes that were signed.
+  PRISM verifies those bytes and parses them afterwards, so there is no
+  canonical-JSON step to get wrong.
+- `sig` = base64url (no padding) of
+  `HMAC-SHA256(key, "prism.review-request.v1\n" + payload)`. The key and the
+  payload are both UTF-8. The prefix ties the signature to this protocol and
+  version.
+- `kid` = the first 12 hex characters of `SHA-256(key)`. It is optional, but
+  when present a mismatch is reported as "different key" rather than "forged".
+  It reveals nothing usable.
+
+### Payload: pull-request review
+
+```json
+{
+  "request_id": "chat-6a1f0e…",
+  "type": "pr-review",
+  "issued_at": 1765270000,
+  "expires_at": 1765356400,
+  "requested_by": "Alex",
+  "pull_requests": [
+    {"target": "BE", "pr_id": "214"},
+    {"target": "FE", "pr_id": "88"}
+  ]
+}
+```
+
+### Payload: document review
+
+```json
+{
+  "request_id": "chat-91b2c7…",
+  "type": "doc-review",
+  "issued_at": 1765270000,
+  "expires_at": 1765356400,
+  "requested_by": "Alex",
+  "owner": "Alex",
+  "persona": "ba+qa",
+  "documents": [
+    {"target": "BE", "branch": "feature/login", "files": ["docs/login.md", "docs/api.md"]},
+    {"target": "FE", "branch": "develop", "files": ["docs/screens.md"]}
+  ]
+}
+```
+
+| Field | Rules |
+|---|---|
+| `request_id` | required; `A-Z a-z 0-9 . _ : -`, at most 128 characters; unique per request |
+| `type` | `pr-review` or `doc-review` |
+| `issued_at` | Unix seconds; at most 5 minutes in the future (clock skew) |
+| `expires_at` | optional (default `issued_at` + 24 h); after `issued_at`, at most 7 days later. An expired request is removed unrun. |
+| `requested_by` | optional; who asked in the chat. Shown in PRISM's queue status. |
+| `pull_requests` | `pr-review`: 1-2 entries, one per `target` (`BE` / `FE`); `pr_id` is the number (a leading `#` or `!` is allowed). One job per entry. |
+| `documents` | `doc-review`: 1-2 entries, one per `target`; `branch` is a valid git branch name; `files` lists 1-40 paths **inside the repository** (no absolute paths, `..` or `.git`). One job covers all of them. |
+| `owner` | `doc-review`: the person responsible for the document; defaults to `requested_by`. One of the two is required. |
+| `persona` | `doc-review`, optional: the reviewer roles, as in `prism docs --persona` (`ba`, `architect`, `qa`, combined with `+`). Default: all three. |
+
+`target` is `BE` or `FE` (`Backend` and `Frontend` are also accepted). It means
+whichever clone that PRISM user mapped as Backend or Frontend. Repository names
+and paths are never sent, so a request cannot point PRISM at an arbitrary folder.
+
+## The chat templates
+
+A suggested format for what members write in the chat (the bot ignores anything
+else, such as the @mention):
+
+**Pull-request review**: either line may be left out, but not both.
+
+```
+@PRISM PR review:
+- BE: <PR_ID>
+- FE: <PR_ID>
+```
+
+**Document review**: either block may be left out, but not both; a block needs
+both lines. File names are comma-separated.
+
+```
+@PRISM Doc review:
+BE:
+- Branch: <branch_name>
+- Docs: <doc names, comma separated>
+FE:
+- Branch: <branch_name>
+- Docs: <doc names, comma separated>
+```
+
+For the bot (any language), the essentials are:
+
+1. Parse the template. On a template problem, reply in the thread with what to
+   fix.
+2. Build the payload, with a fresh `request_id` per chat message (reused for
+   retries of that message), `requested_by` set to the sender's display name and
+   `owner` set to the same for a document review.
+3. Sign it: serialise the payload to JSON text once, compute the HMAC over
+   `"prism.review-request.v1\n" + text`, and send that same text as `payload`.
+4. Hand it to the queue (through your ingest endpoint), and reply in the chat
+   thread with the outcome.
+
+## What PRISM does with a message
+
+| Situation | What happens to the message |
+|---|---|
+| Valid, and this PRISM is set up for every target in it | Taken. One job per pull request (or one document job). The message stays hidden from other clients while the jobs run (renewed every 5 minutes), and is **deleted when every job has finished** (done, failed, or stopped by the person). |
+| The same pull request or documents are already being reviewed here | Treated as covered; deleted once that review finishes. |
+| Finished, but the delete fails (network blip, expired credentials) | The request is recorded as done on this machine and kept hidden (renewed every 5 minutes) while PRISM retries the delete every 15 seconds. It reaches another PRISM only if this one closes or loses the network until the hold lapses. |
+| PRISM closes while the jobs are unfinished | **Handed straight back** to the queue for another client. |
+| PRISM crashes or the machine sleeps | Comes back by itself once the hold lapses (the queue's visibility timeout, 15 minutes by default). |
+| Signature does not verify, wrong key, or not a PRISM request | Not run. Handed back after 2 minutes; after the queue's maximum receives it moves to the dead-letter queue, if the queue has one. |
+| This PRISM has no clone for a requested target, or a clone is missing | Not run here; handed back after 2 minutes so a client that is set up can take it. |
+| Signed but invalid (bad branch or path, unknown persona), or expired | Deleted. Every client would refuse it the same way. (An ingest endpoint can catch most of this before it is queued.) |
+| Already finished on this machine (a replay) | Deleted, not reviewed again. |
+
+**Two requests per PRISM, at most.** A PRISM holds at most 2 queue requests at
+a time, and takes a new one only while one of its 2 job slots is free and no
+job is waiting to start. It runs two single-repository requests side by side,
+or one Backend + Frontend pull-request request (two jobs). It never runs more
+reviews at once than the model rate limits allow, and never sits on work while
+a colleague's PRISM is idle. Jobs a person starts by hand share the same 2
+slots. Pull requests from the queue are reviewed and their descriptions
+updated, but **not merged** unless the user ticked *Merge approved pull requests
+from the queue* in Set up. A request can never ask for more than that.
+
+Limits worth knowing:
+
+- SQS allows a message to stay hidden for at most 12 hours in total. A review
+  still unfinished after that, for example one waiting on a question nobody
+  answers, becomes visible again and could be taken by a second PRISM.
+- PRISM uses the AWS CLI with the machine's default credentials, the same as
+  every other AWS call it makes. The identity `aws sts get-caller-identity`
+  shows must be one the queue allows to read. **Set up… → Check access**
+  verifies this.
