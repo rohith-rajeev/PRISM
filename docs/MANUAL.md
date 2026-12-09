@@ -530,6 +530,33 @@ tells codegen. Untick **Merge approved pull requests from it** to
 review only and merge by hand. Pressing **Stop** on a codegen job tells codegen it
 was stopped. Nothing changes for jobs you start yourself.
 
+**Reviews from the queue**, next to it on the Help screen, is optional and off by
+default. Your team can ask for reviews in Google Chat - *PR review: / - BE: 214 / - FE: 88* for
+pull requests, or the *Doc review: / BE: / - Branch: / - Docs:* template for documents - and
+a chat bot puts each request on a shared queue. Every colleague whose PRISM has this on
+takes requests from it, one at a time and only while their PRISM has room, so the
+work spreads across the team. Each request shows up in your Jobs list marked
+**via queue** and runs exactly like one you started, with the finished card going to
+your webhooks as usual. To set it up:
+
+1. On **New job → Pull request**, choose your working folder and confirm which clone is
+   Backend and which is Frontend (as you would for a review).
+2. **Help → Reviews from the queue → Set up…**: paste the **Queue ARN** and the
+   **Signing key** your team lead gave you (the key comes offline - never in a chat),
+   Save each, then click **Use New job's** to keep that folder and those clones for the
+   queue. **Check access** confirms your AWS sign-in is one of the users allowed on the
+   queue.
+3. Tick **Take reviews from the queue**. The status line says when it is waiting,
+   running a request, or what is still missing.
+
+Only requests signed with your team's key are ever run; anything else on the queue is
+ignored. Pull requests from the queue are reviewed and described but **not merged**
+unless you tick **Merge approved pull requests from the queue** in Set up. A request
+leaves the queue only when its review has finished here (or you stopped it). Closing
+PRISM hands any unfinished one back for a colleague's PRISM to take. A request for a
+repository you haven't mapped (say, only Frontend is set up and it asks for Backend) is
+left for someone who has. Details for whoever builds the bot: `docs/REVIEW_QUEUE.md`.
+
 **Reviewing the same change more than once.** When a PR carries changes PRISM
 has already reviewed - a retry, another PR, or the same change on another
 branch, even after a rebase or squash - PRISM hands the reviewer its earlier

@@ -63,7 +63,8 @@ class JobSpec:
     webhook_url: str = None
     custom_instructions: str = ""
     # Where the job came from: "manual" for the New-job form, "codegen" for a PR
-    # codegen handed over (see codegen_bridge). Display and routing only - these are
+    # codegen handed over (see codegen_bridge), "queue" for one taken from the shared
+    # review queue (see reviewqueue). Display and routing only - these are
     # deliberately absent from pipeline_kwargs(), so the review/merge pipeline
     # behaves identically whoever asked for it.
     origin: str = "manual"
@@ -119,8 +120,8 @@ class JobSpec:
     def summary_bits(self):
         """Short descriptor for a jobs-list row."""
         bits = ["GitLab" if self.is_gitlab else self.region]
-        if self.origin == "codegen":
-            bits.insert(0, "via codegen")
+        if self.origin in ("codegen", "queue"):
+            bits.insert(0, f"via {self.origin}")
         if not self.do_review:
             bits.append("no review")
         if self.dry_run:
@@ -325,8 +326,8 @@ class Job:
                                  self.spec.branches_text, self.spec.summary_bits()])
         bits = [self.spec.label, f"job ID {self.job_id}",
                 "GitLab" if self.spec.is_gitlab else self.spec.region]
-        if self.spec.origin == "codegen":
-            bits.append("via codegen")
+        if self.spec.origin in ("codegen", "queue"):
+            bits.append(f"via {self.spec.origin}")
         if self.branches:
             bits.append(self.branches)
         if self.author:
