@@ -174,7 +174,7 @@ class SafetyGates(unittest.TestCase):
         o.run_opencode_review = lambda *a, **k: (report, "ses_x")
         o.get_pr = get_pr or (lambda *a, **k: {
             "status": status, "repositoryName": "repo",
-            "destinationReference": "main", "sourceReference": "feat",
+            "destinationReference": "develop", "sourceReference": "feat",
             "description": ""})
         return o.full_pipeline(self.clone, "repo", "7", local_repo=self.clone,
                                emit=lambda *a, **k: None, **kw)
@@ -210,7 +210,7 @@ class SafetyGates(unittest.TestCase):
             # snapshot; only the later pre-merge re-fetch sees the move.
             commit = "aaa111" if calls["n"] <= 2 else "bbb222"
             return {"status": "OPEN", "repositoryName": "repo",
-                    "destinationReference": "main", "sourceReference": "feat",
+                    "destinationReference": "develop", "sourceReference": "feat",
                     "description": "", "sourceCommit": commit}
         res = self._run(get_pr=get_pr)
         self.assertEqual(self.merged, [])
@@ -274,7 +274,7 @@ class SafetyGates(unittest.TestCase):
             calls["n"] += 1
             commit = "aaa111" if calls["n"] == 1 else "bbb222"
             return {"status": "OPEN", "repositoryName": "repo",
-                    "destinationReference": "main", "sourceReference": "feat",
+                    "destinationReference": "develop", "sourceReference": "feat",
                     "description": "", "sourceCommit": commit}
         res = self._run(get_pr=get_pr, do_review=False, ask=PROCEED)
         self.assertEqual(len(self.merged), 1)
@@ -309,7 +309,7 @@ class HighImpactConfirmation(unittest.TestCase):
         o.try_fast_forward_merge = lambda *a, **k: self.merged.append(1) or {}
         o.update_description_direct = lambda *a, **k: ""
         o.get_pr = lambda *a, **k: {"status": "OPEN", "repositoryName": "repo",
-                                    "destinationReference": "main",
+                                    "destinationReference": "develop",
                                     "sourceReference": "feat", "description": ""}
 
     def _run(self, report=HIGH_IMPACT_REPORT, ask=None, **kw):
@@ -386,7 +386,7 @@ class ChatNotification(unittest.TestCase):
         o.try_fast_forward_merge = lambda *a, **k: self.merged.append(1) or {}
         o.update_description_direct = lambda *a, **k: ""
         o.get_pr = lambda *a, **k: {"status": "OPEN", "repositoryName": "repo",
-                                    "destinationReference": "main",
+                                    "destinationReference": "develop",
                                     "sourceReference": "feat", "description": ""}
         # notifier is a *different* module: reloading `o` re-imports it (a
         # no-op against an already-loaded module) but never re-executes it,
@@ -486,7 +486,7 @@ class SteeringNotes(unittest.TestCase):
         o.try_fast_forward_merge = lambda *a, **k: {}
         o.update_description_direct = lambda *a, **k: ""
         o.get_pr = lambda *a, **k: {"status": "OPEN", "repositoryName": "repo",
-                                    "destinationReference": "main",
+                                    "destinationReference": "develop",
                                     "sourceReference": "feat", "description": ""}
 
     def _run(self, **kw):
@@ -536,7 +536,7 @@ class VerdictRecovery(unittest.TestCase):
         o.try_fast_forward_merge = lambda *a, **k: {}
         o.update_description_direct = lambda *a, **k: ""
         o.get_pr = lambda *a, **k: {"status": "OPEN", "repositoryName": "repo",
-                                    "destinationReference": "main",
+                                    "destinationReference": "develop",
                                     "sourceReference": "feat", "description": ""}
 
     def _run(self, **kw):

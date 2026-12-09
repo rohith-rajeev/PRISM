@@ -177,7 +177,7 @@ class Harness(unittest.TestCase):
         o.update_description_direct = lambda *a, **k: self.described.append(a) or ""
         o.run_agent = lambda *a, **k: ("", {"decision": "go", "reason": "ok"})
         o.get_pr = lambda *a, **k: {
-            "status": "OPEN", "repositoryName": "repo", "destinationReference": "main",
+            "status": "OPEN", "repositoryName": "repo", "destinationReference": "develop",
             "sourceReference": "feat", "description": "", "sourceCommit": "a" * 40}
         o.get_pr_info = lambda *a, **k: {}
         o.notifier.post_summary = lambda *a, **k: self.posted.append(1)

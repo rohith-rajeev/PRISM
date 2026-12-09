@@ -106,6 +106,43 @@ def effective_username():
 # v7.0 or v7.1 is simply never read.
 
 
+# ---- protected branches ----------------------------------------------------------
+# PRISM never merges into main or master without a person approving it (see
+# orchestrator.protected_branch). These are the team's other branches that get the same
+# rule - staging, release/*, ... - set in Help. Adding only: main and master always stay.
+ALWAYS_PROTECTED = ("main", "master")
+
+
+def get_protected_branches():
+    """Branch names or globs (case-insensitive) protected on top of main and master."""
+    raw = load().get("protected_branches")
+    if isinstance(raw, str):
+        raw = [raw]
+    if not isinstance(raw, list):
+        return []
+    out = []
+    for p in raw:
+        p = p.strip() if isinstance(p, str) else ""
+        if p and p.lower() not in ALWAYS_PROTECTED and p.lower() not in (o.lower() for o in out):
+            out.append(p)
+    return out
+
+
+def parse_branch_list(text):
+    """"staging, release/*  uat" -> ["staging", "release/*", "uat"]."""
+    return [p for p in re.split(r"[,\s]+", text or "") if p]
+
+
+def set_protected_branches(branches):
+    """Save the extra protected branches (a list, or text separated by commas/spaces)."""
+    if isinstance(branches, str):
+        branches = parse_branch_list(branches)
+    cfg = load()
+    cfg["protected_branches"] = [b.strip() for b in branches if isinstance(b, str) and b.strip()]
+    save(cfg)
+    return get_protected_branches()
+
+
 # ---- codegen integration -------------------------------------------------------
 # Optional and OFF by default: PRISM opens no port and touches nothing unless
 # the person turns this on. Stored under one "codegen" key so the file stays

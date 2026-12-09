@@ -196,7 +196,7 @@ class PartialPipeline(Isolated):
         o.try_fast_forward_merge = lambda *a, **k: self.merged.append(1) or {}
         o.update_description_direct = lambda pr, verdict, *a, **k: self.described.update(verdict=verdict)
         o.get_pr = lambda *a, **k: {
-            "status": "OPEN", "repositoryName": "repo", "destinationReference": "main",
+            "status": "OPEN", "repositoryName": "repo", "destinationReference": "develop",
             "sourceReference": "feat", "description": "", "sourceCommit": "a" * 40}
 
     def run_with(self, report, **kw):
@@ -511,9 +511,9 @@ else:                                         # a healthy review
         path.chmod(0o755)
         o.require_engine = lambda: str(path)
 
-    def run_pipeline(self):
+    def run_pipeline(self, ask=None):
         return o.full_pipeline(str(self.clone), "repo", "7", local_repo=str(self.clone),
-                               emit=lambda m, *a, **k: self.said.append(m))
+                               emit=lambda m, *a, **k: self.said.append(m), ask=ask)
 
     def test_a_stalled_review_becomes_a_partial_report_that_is_not_merged(self):
         self.engine(stall=True)
@@ -530,7 +530,11 @@ else:                                         # a healthy review
 
     def test_a_healthy_review_is_untouched_by_all_of_this(self):
         self.engine(stall=False)
-        res = self.run_pipeline()
+        asked = []
+        # The pull request targets main: a person approves the merge (v8.2).
+        res = self.run_pipeline(ask=lambda q, choices=None: asked.append(q) or "proceed")
+        self.assertEqual(len(asked), 1)
+        self.assertIn("PROTECTED BRANCH", asked[0])
         self.assertTrue(res["merged"])
         self.assertEqual(self.merged, [1])
         self.assertNotIn("partial", self.written["v"])

@@ -57,7 +57,7 @@ def _display_author(author_arn):
 def build_card(repo_name, pr_id, do_review, verdict_raw=None, verdict_key=None,
               impact_score=None, merged=None, reason=None, author=None,
               source=None, dest=None, reviewer=None, ref=None, job_id=None, scale=None,
-              approval=None):
+              approval=None, protected=None):
     """A small Google Chat card: one header line, a few widget rows.
 
     Kept to this shape deliberately - a card that scrolls off a phone screen
@@ -98,7 +98,7 @@ def build_card(repo_name, pr_id, do_review, verdict_raw=None, verdict_key=None,
 
     sections = [{"widgets": widgets}]
     tail = []
-    note = approval_note(scale, approval, impact_score)
+    note = approval_note(scale, approval, impact_score, protected)
     if note:
         # A flat Material warning icon, like the card's other icons - not an emoji.
         tail.append({"decoratedText": {"startIcon": _icon("warning"), "text": _esc(note),
@@ -116,16 +116,20 @@ def build_card(repo_name, pr_id, do_review, verdict_raw=None, verdict_key=None,
     }
 
 
-def approval_note(scale=None, approval=None, impact=None):
+def approval_note(scale=None, approval=None, impact=None, protected=None):
     """The card's note on a change that needs a person to approve its merge, or "".
 
     `approval` is "approved", "not-approved", "unasked", "needed" or None (see
-    orchestrator._approval_state). A large change is always flagged.
+    orchestrator._approval_state). A large change is always flagged. `protected` is
+    why the destination branch needs a person's approval ("main is a protected
+    branch"), if it does.
     """
     large = scale == "large"
     score = f"{impact}/10" if impact else ""
     if large:
         head = "Large or expensive change" + (f" (impact {score})" if score else "")
+    elif protected and approval:
+        head = f"Protected branch ({protected})"
     elif approval in ("approved", "not-approved", "unasked"):
         head = "High impact" + (f" ({score})" if score else "")
     else:
