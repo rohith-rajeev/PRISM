@@ -1068,9 +1068,56 @@ class NamePrompt(tk.Toplevel):
         self.destroy()
 
 
+NO_CLONE = "(none)"
+
+
+def queue_clone_plan(folder):
+    """What a working folder offers the queue: ([(name, path)], {"BE": name, "FE": name},
+    hint, tone). The same scan and folder-name conventions as the New job forms: the
+    folder itself when it is a clone, else the clones directly inside it."""
+    raw = (folder or "").strip()
+    if not raw:
+        return [], {}, "Choose the folder that holds your clones.", "muted"
+    base = Path(native_path(raw))
+    if not base.is_dir():
+        return [], {}, "That folder does not exist.", "bad"
+    found = detect_local_repos(str(base))
+    if (base / ".git").exists():
+        detected = found
+    else:
+        resolved = base.resolve()
+        detected = [(n, p) for n, p in found if Path(p).resolve() != resolved]
+    if not detected:
+        return [], {}, "No git clones found in this folder.", "warn"
+    names = [n for n, _ in detected]
+    be = next((n for n in names if _guess_role(n) == "BE"), "")
+    fe = next((n for n in names if _guess_role(n) == "FE"), "")
+    if len(names) == 2 and bool(be) != bool(fe):
+        other = next(n for n in names if n not in (be, fe))
+        be, fe = (be, other) if be else (other, fe)
+    if len(names) == 1 and not (be or fe):
+        be = names[0]                       # one repository: Backend unless named otherwise
+    found_text = (f"Found {len(names)} clone{'' if len(names) == 1 else 's'}. Check which is "
+                  f"Backend and which is Frontend.")
+    return detected, {"BE": be, "FE": fe}, found_text, "muted"
+
+
+def queue_clones(detected, be_name, fe_name):
+    """({"BE": path, "FE": path}, error) from the names chosen in the two pickers.
+    Either side may be left empty; a request for it is then left for another PRISM."""
+    by_name = dict(detected)
+    clones = {role: by_name[name] for role, name in (("BE", be_name), ("FE", fe_name))
+              if name and name != NO_CLONE and name in by_name}
+    if not clones:
+        return {}, "Choose a Backend clone, a Frontend clone, or both."
+    if len(set(clones.values())) < len(clones):
+        return {}, "Backend and Frontend point to the same clone."
+    return clones, ""
+
+
 class QueueSetupDialog(tk.Toplevel):
     """Help → Reviews from the queue → Set up…: the queue, the signing key and the
-    repositories requests run in. Every field saves on its own; closing keeps them."""
+    repositories requests run in. Each part saves on its own; closing keeps them."""
 
     def __init__(self, parent, app):
         super().__init__(parent)
@@ -1081,64 +1128,111 @@ class QueueSetupDialog(tk.Toplevel):
         self.resizable(False, False)
         self.transient(parent)
         self._check = ""
+        self._scan_job = None
+        self._browsing = False
+        self.detected = []
         settings = CFG.get_queue()
 
         card = RoundedCard(self, outline_key="accent")
         card.pack(fill="both", expand=True, padx=10, pady=10)
         inner = card.inner
-        inner.config(padx=16, pady=12)
+        inner.config(padx=18, pady=14)
         tk.Label(inner, text="Reviews from the queue", font=(_FAMILY, _pt(12), "bold"),
-                 bg=PAL["card"], fg=PAL["text"], anchor="w").pack(fill="x", pady=(0, 6))
+                 bg=PAL["card"], fg=PAL["text"], anchor="w").pack(fill="x", pady=(0, 4))
         tk.Label(inner, text="Your team lead gives you the queue ARN and the signing key "
-                             "(offline). Requests run in the working folder and the Backend / "
-                             "Frontend clones you chose on the New job screen. Your AWS sign-in "
-                             "must be one of the users allowed on the queue.",
-                 font=FONT_S, bg=PAL["card"], fg=PAL["text"], justify="left", anchor="w",
-                 wraplength=520).pack(fill="x")
+                             "(offline). Requests from the queue run in the repositories you "
+                             "choose below.",
+                 font=FONT_S, bg=PAL["card"], fg=PAL["muted"], justify="left", anchor="w",
+                 wraplength=560).pack(fill="x")
+
+        # ---- the queue: ARN and key, each with its status on a line of its own ----
+        self._section(inner, "Queue")
         grid = tk.Frame(inner, bg=PAL["card"])
-        grid.pack(fill="x", pady=(10, 0))
+        grid.pack(fill="x")
         grid.columnconfigure(1, weight=1)
         self.arn_var = tk.StringVar(value=settings["queue_arn"])
         # A secret, like the GitLab token: the field starts empty and never shows a saved
-        # key; the status beside it says whether one is set, by its public fingerprint.
+        # key; the status under it says whether one is set, by its public fingerprint.
         self.key_var = tk.StringVar(value="")
         self.status = {}
         for r, (label, var, save, show) in enumerate((
                 ("Queue ARN", self.arn_var, self._save_arn, ""),
                 ("Signing key", self.key_var, self._save_key, "•"))):
-            tk.Label(grid, text=label, font=FONT_S, bg=PAL["card"], fg=PAL["text"]).grid(
-                row=r, column=0, sticky="w", padx=(0, 10), pady=3)
-            entry = tk.Entry(grid, textvariable=var, font=FONT, bg=PAL["field"], fg=PAL["text"],
-                             insertbackground=PAL["text"], relief="flat", show=show, width=46,
-                             highlightthickness=1, highlightbackground=PAL["border"],
-                             highlightcolor=PAL["accent"])
-            entry.grid(row=r, column=1, sticky="ew", ipady=3, pady=3)
+            tk.Label(grid, text=label, font=FONT_S, bg=PAL["card"], fg=PAL["text"],
+                     width=14, anchor="w").grid(row=2 * r, column=0, sticky="w")
+            tk.Entry(grid, textvariable=var, font=FONT, bg=PAL["field"], fg=PAL["text"],
+                     insertbackground=PAL["text"], relief="flat", show=show, width=40,
+                     highlightthickness=1, highlightbackground=PAL["border"],
+                     highlightcolor=PAL["accent"]).grid(row=2 * r, column=1, sticky="ew",
+                                                        ipady=4)
             RoundedButton(grid, text="Save", command=save, style="outline", height=30,
-                          width=70, font=FONT_S).grid(row=r, column=2, padx=(8, 0), pady=3)
+                          width=100, font=FONT_S).grid(row=2 * r, column=2, sticky="e",
+                                                       padx=(10, 0))
             self.status[label] = tk.Label(grid, text="", font=FONT_XS, bg=PAL["card"],
                                           anchor="w")
-            self.status[label].grid(row=r, column=1, columnspan=2, sticky="e", padx=(0, 86))
-        tk.Label(grid, text="Repositories", font=FONT_S, bg=PAL["card"], fg=PAL["text"]).grid(
-            row=2, column=0, sticky="w", padx=(0, 10), pady=3)
-        self.setup_lab = tk.Label(grid, text="", font=FONT_XS, bg=PAL["card"],
-                                  fg=PAL["muted"], anchor="w", justify="left", wraplength=340)
-        self.setup_lab.grid(row=2, column=1, sticky="w", pady=3)
-        RoundedButton(grid, text="Use New job's", command=self._use_form, style="outline",
-                      height=30, width=130, font=FONT_S).grid(row=2, column=2, padx=(8, 0),
-                                                               pady=3)
+            self.status[label].grid(row=2 * r + 1, column=1, sticky="w", pady=(2, 8))
+
+        # ---- the repositories: a working folder, then which clone is which ----
+        self._section(inner, "Repositories")
+        rgrid = tk.Frame(inner, bg=PAL["card"])
+        rgrid.pack(fill="x")
+        rgrid.columnconfigure(1, weight=1)
+        tk.Label(rgrid, text="Working folder", font=FONT_S, bg=PAL["card"], fg=PAL["text"],
+                 width=14, anchor="w").grid(row=0, column=0, sticky="w")
+        start = settings["project_dir"] or getattr(getattr(app, "proj_var", None), "get",
+                                                   lambda: "")()
+        self.folder_var = tk.StringVar(value=start)
+        tk.Entry(rgrid, textvariable=self.folder_var, font=_mono(), bg=PAL["field"],
+                 fg=PAL["text"], insertbackground=PAL["text"], relief="flat", width=40,
+                 highlightthickness=1, highlightbackground=PAL["border"],
+                 highlightcolor=PAL["accent"]).grid(row=0, column=1, sticky="ew", ipady=4)
+        RoundedButton(rgrid, text="Browse", command=self._browse, style="outline", height=30,
+                      width=100, font=FONT_S).grid(row=0, column=2, sticky="e", padx=(10, 0))
+        self.scan_lab = tk.Label(rgrid, text="", font=FONT_XS, bg=PAL["card"], anchor="w",
+                                 justify="left", wraplength=400)
+        self.scan_lab.grid(row=1, column=1, columnspan=2, sticky="w", pady=(2, 8))
+        self.pickers = {}
+        pick_row = tk.Frame(rgrid, bg=PAL["card"])
+        pick_row.grid(row=2, column=1, columnspan=2, sticky="ew")
+        pick_row.columnconfigure(0, weight=1, uniform="clone")
+        pick_row.columnconfigure(1, weight=1, uniform="clone")
+        tk.Label(rgrid, text="Clones", font=FONT_S, bg=PAL["card"], fg=PAL["text"],
+                 width=14, anchor="w").grid(row=2, column=0, sticky="nw", pady=(2, 0))
+        for col, (role, label) in enumerate((("BE", "Backend"), ("FE", "Frontend"))):
+            box = tk.Frame(pick_row, bg=PAL["card"])
+            box.grid(row=0, column=col, sticky="ew", padx=(0, 6) if col == 0 else (6, 0))
+            tk.Label(box, text=label, font=FONT_XS, bg=PAL["card"], fg=PAL["muted"],
+                     anchor="w").pack(anchor="w", pady=(0, 2))
+            picker = Picker(box, title=f"SELECT {label.upper()} CLONE",
+                            empty_label=f"Select {label.lower()} clone…",
+                            group_key=lambda m: "", empty_hint="No clones found",
+                            field_width=200)
+            picker.pack(fill="x")
+            self.pickers[role] = picker
+        rrow = tk.Frame(rgrid, bg=PAL["card"])
+        rrow.grid(row=3, column=1, columnspan=2, sticky="ew", pady=(8, 0))
+        RoundedButton(rrow, text="Save repositories", command=self._save_repos,
+                      style="outline", height=30, width=150, font=FONT_S).pack(side="right")
+        self.repo_status = tk.Label(rrow, text="", font=FONT_XS, bg=PAL["card"], anchor="w",
+                                    justify="left", wraplength=320)
+        self.repo_status.pack(side="left", fill="x")
+
         self.merge_var = tk.BooleanVar(value=settings["auto_merge"])
         CheckRow(inner, "Merge approved pull requests from the queue (off: review only)",
-                 self.merge_var, on_change=self._toggle_merge).pack(anchor="w", pady=(10, 0))
+                 self.merge_var, on_change=self._toggle_merge).pack(anchor="w", pady=(14, 0))
         self.note = tk.Label(inner, text="", font=FONT_XS, bg=PAL["card"], fg=PAL["muted"],
-                             anchor="w", justify="left", wraplength=520)
+                             anchor="w", justify="left", wraplength=560)
         self.note.pack(fill="x", pady=(8, 0))
         row = tk.Frame(inner, bg=PAL["card"])
-        row.pack(fill="x", pady=(10, 0))
+        row.pack(fill="x", pady=(8, 0))
         RoundedButton(row, text="Close", height=32, width=100, font=FONT_B,
                       style="primary", command=self.destroy).pack(side="right")
         RoundedButton(row, text="Check access", height=32, width=130, font=FONT_B,
                       command=self._check_access).pack(side="right", padx=(0, 8))
         self.bind("<Escape>", lambda _e: self.destroy())
+        self.bind("<Destroy>", self._on_destroy, add="+")
+        self._scan(keep_saved=True)
+        self.folder_var.trace_add("write", lambda *_a: self._scan_soon())
         self.refresh()
         self.update_idletasks()
         try:
@@ -1148,6 +1242,19 @@ class QueueSetupDialog(tk.Toplevel):
             x = y = 200
         self.geometry(f"+{max(0, x)}+{max(0, y)}")
         self.deiconify()
+
+    @staticmethod
+    def _section(parent, title):
+        tk.Label(parent, text=title, font=FONT_B, bg=PAL["card"], fg=PAL["text"],
+                 anchor="w").pack(fill="x", pady=(14, 6))
+
+    def _on_destroy(self, event):
+        if event.widget is self and self._scan_job is not None:
+            try:
+                self.after_cancel(self._scan_job)
+            except Exception:  # noqa: BLE001
+                pass
+            self._scan_job = None
 
     def _say(self, text, tone="muted"):
         self.note.config(text=text, fg=PAL[tone])
@@ -1175,9 +1282,78 @@ class QueueSetupDialog(tk.Toplevel):
         self._say("")
         self.app._apply_queue_settings()
 
-    def _use_form(self):
-        problem = self.app.queue_setup_from_form()
-        self._say(f"⚠ {problem}" if problem else "", "bad" if problem else "muted")
+    # ----- repositories -----
+    def _browse(self):
+        """The platform's own folder chooser (Tk's as the fallback), off the UI thread."""
+        if self._browsing:
+            return
+        start = self.folder_var.get().strip()
+
+        def finish(path):
+            self._browsing = False
+            if path is None:
+                path = filedialog.askdirectory(parent=self, title="Select the working folder",
+                                               initialdir=start or None)
+            if path and self.winfo_exists():
+                self.folder_var.set(path)
+        if not folderpicker.native_available():
+            return finish(None)
+        self._browsing = True
+        box = {}
+        worker = threading.Thread(
+            target=lambda: box.update(path=folderpicker.pick_folder(
+                "Select the working folder", start)), daemon=True)
+        worker.start()
+
+        def poll():
+            if not self.winfo_exists():
+                return
+            if worker.is_alive():
+                self.after(100, poll)
+            else:
+                finish(box.get("path"))
+        self.after(100, poll)
+
+    def _scan_soon(self):
+        if self._scan_job is not None:
+            self.after_cancel(self._scan_job)
+        self._scan_job = self.after(400, self._scan)
+
+    def _scan(self, keep_saved=False):
+        """List the clones in the working folder in both pickers and suggest which is
+        which. On opening, the saved choice wins when it is still there."""
+        self._scan_job = None
+        try:
+            detected, suggested, hint, tone = queue_clone_plan(self.folder_var.get())
+        except Exception as e:  # noqa: BLE001
+            detected, suggested, hint, tone = [], {}, f"Could not scan the folder: {e}", "bad"
+        self.detected = detected
+        names = [n for n, _ in detected]
+        chosen = dict(suggested)
+        settings = CFG.get_queue()
+        if keep_saved and settings["clones"]:
+            by_path = {str(Path(p)): n for n, p in detected}
+            saved = {r: by_path.get(str(Path(p)), "") for r, p in settings["clones"].items()}
+            if any(saved.values()):
+                chosen = {"BE": saved.get("BE", ""), "FE": saved.get("FE", "")}
+        for role, picker in self.pickers.items():
+            picker.set_models(([NO_CLONE] if names else []) + names)
+            picker.set_custom(chosen.get(role) or (NO_CLONE if names else ""))
+        self.scan_lab.config(text=hint, fg=PAL[tone])
+
+    def _save_repos(self):
+        folder = self.folder_var.get().strip()
+        if not folder or not Path(native_path(folder)).is_dir():
+            self._say("⚠ Choose the working folder first.", "bad")
+            return
+        clones, error = queue_clones(self.detected, self.pickers["BE"].get(),
+                                     self.pickers["FE"].get())
+        if error:
+            self._say(f"⚠ {error}", "bad")
+            return
+        CFG.set_queue(project_dir=folder, clones=clones)
+        self.app._apply_queue_settings()
+        self._say("✓ Repositories saved. New requests from the queue run in them.", "good")
         self.refresh()
 
     def _toggle_merge(self):
@@ -1203,7 +1379,8 @@ class QueueSetupDialog(tk.Toplevel):
         threading.Thread(target=work, daemon=True).start()
 
     def refresh(self):
-        """Statuses from the saved settings. Also called by the app's pump (UI thread)."""
+        """Statuses from the saved settings. Also called by the app's pump (UI thread),
+        so it never touches what is being typed or picked."""
         settings, key = CFG.get_queue(), RQ.get_key()
         arn_ok = bool(settings["queue_arn"])
         self.status["Queue ARN"].config(text="✓ Saved" if arn_ok else "Not set",
@@ -1211,13 +1388,14 @@ class QueueSetupDialog(tk.Toplevel):
         bad = RQ.key_problem(key)
         self.status["Signing key"].config(
             text=("Not set" if not key else "Too short" if bad
-                  else f"✓ Set · id {RQ.key_id(key)[:8]}"),
+                  else f"✓ Saved · key id {RQ.key_id(key)}"),
             fg=PAL["muted"] if not key else PAL["bad"] if bad else PAL["good"])
         clones = settings["clones"]
-        self.setup_lab.config(text="  ·  ".join(
-            [settings["project_dir"]] + [f"{RQ.TARGET_LABELS[t]}: {Path(clones[t]).name}"
-                                         for t in RQ.TARGETS if t in clones])
-            if clones else "Not set - choose them on New job first.")
+        self.repo_status.config(
+            text=("✓ Saved · " + "  ·  ".join(f"{RQ.TARGET_LABELS[t]}: {Path(clones[t]).name}"
+                                               for t in RQ.TARGETS if t in clones))
+            if clones and settings["project_dir"] else "Not saved yet",
+            fg=PAL["good"] if clones else PAL["muted"])
         if self._check:
             self._say(self._check, "good" if self._check.startswith("✓") else "bad")
             self._check = ""
@@ -3960,27 +4138,6 @@ class App(tk.Tk):
         CFG.set_queue(enabled=bool(self.queue_var.get()))
         self._apply_queue_settings()
 
-    def queue_setup_from_form(self):
-        """Save the New-job screen's working folder and Backend / Frontend clones for the
-        queue - it runs where the person already works. An error text, or None."""
-        proj = self.proj_var.get().strip()
-        if not proj or not Path(proj).is_dir():
-            return "Choose the working folder on New job → Pull request first."
-        if self.mode == "multi":
-            clones = {role: path for role, (_name, path) in self._mapping().items()}
-        elif self.single_path:
-            # One repository: it serves whichever side its name suggests (Backend if unsure).
-            clones = {(_guess_role(Path(self.single_path).name) or "BE"): self.single_path}
-        else:
-            clones = {}
-        if not clones:
-            return "No clone selected on New job - map Backend / Frontend there first."
-        if len(set(clones.values())) < len(clones):
-            return "Backend and Frontend point to the same clone."
-        CFG.set_queue(project_dir=proj, clones=clones, region=self.region_var.get().strip())
-        self._apply_queue_settings()
-        return None
-
     def _refresh_queue_card(self):
         if not hasattr(self, "queue_status"):
             return
@@ -4081,6 +4238,10 @@ class App(tk.Tk):
         _add_placeholder(self.pr_entry, "e.g. 214")
         c3 = tk.Frame(trow, bg=PAL["card"])
         c3.pack(side="left")
+        # Asked for only when the clone's remote does not name it (no clone, a remote
+        # without a region); hidden for GitLab and when the remote says - see
+        # _refresh_host.
+        self.region_box = c3
         self._lab(c3, "Region").pack(anchor="w", pady=(0, 4))
         self.region_var = tk.StringVar(value=REGION_DEFAULT)
         self._entry(c3, self.region_var, width=14).pack(ipady=3)
@@ -4686,6 +4847,10 @@ class App(tk.Tk):
         info = PC.detect_host(clone) if clone else GL.classify_remote("")
         changed = clone != self._host_clone
         self._host_info, self._host_clone = info, clone
+        remote_region = info.get("region") if info["host"] == GL.HOST_CODECOMMIT else ""
+        if remote_region:
+            self.region_var.set(remote_region)
+        self._show_region(info["host"] == GL.HOST_CODECOMMIT and not remote_region)
         if info["host"] == GL.HOST_GITLAB:
             if changed or not self.gl_project_var.get().strip():
                 self.gl_project_var.set(info["project"])
@@ -4703,10 +4868,21 @@ class App(tk.Tk):
             else:
                 self.host_lab.config(
                     text="Host: CodeCommit" + (f"  ·  repository {info['project']}"
-                                               if info.get("project") else ""),
+                                               if info.get("project") else "")
+                    + (f"  ·  region {remote_region}" if remote_region else ""),
                     fg=PAL["muted"])
         if self.mode != "multi":
             self._rebuild_target_row()
+
+    def _show_region(self, wanted):
+        """The Region field, only while nothing else can tell PRISM the region."""
+        box = getattr(self, "region_box", None)
+        if box is None:
+            return
+        if wanted and not box.winfo_manager():
+            box.pack(side="left")
+        elif not wanted and box.winfo_manager():
+            box.pack_forget()
 
     def _mapping(self):
         """Return {BE: (name, path), FE: (name, path)} for mapped clones."""
@@ -5428,7 +5604,7 @@ class App(tk.Tk):
             if not GL.get_token(info["base_url"]):
                 return "GitLab token", ("No GitLab token. Save one under Help (it needs the api "
                                         "scope), or set GITLAB_TOKEN before starting PRISM.")
-        elif not self.region_var.get().strip():
+        elif not (info.get("region") or self.region_var.get().strip()):
             return "Region", "Enter the AWS region."
         if self.mode == "multi":
             mapping = self._mapping()
@@ -5468,7 +5644,9 @@ class App(tk.Tk):
         return J.JobSpec(
             host=host, host_url=host_url,
             project_dir=proj, repo_name=repo, pr_id=pr, local_repo=local_repo,
-            region=self.region_var.get().strip() or REGION_DEFAULT,
+            # The clone's remote names the region when it can; the field otherwise.
+            region=(info.get("region") if host == GL.HOST_CODECOMMIT else "")
+            or self.region_var.get().strip() or REGION_DEFAULT,
             model=self.model_picker.get() or None,
             do_review=self.rev_var.get(),
             # There is nothing to describe without a review having run, no

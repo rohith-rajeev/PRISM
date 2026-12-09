@@ -32,7 +32,8 @@ job. `prism jobs --find <job id>` does the same in a terminal.
    - **Multi repo** (2+ clones): a Repository mapping card appears where you
      confirm which clone is **Backend** vs **Frontend** (pre-guessed from
      generic `-be`/`-fe`/`backend`/`frontend` naming - no project names are
-     hardcoded), then pick the review target, PR id, and region.
+     hardcoded), then pick the review target and PR id (and the region, when the
+     clone's remote does not name it).
 2. An agent is used only for genuinely specialized judgment: `pr-reviewer`
    reads the diff and commit history and reports a **Verdict** (Approve /
    Approve with comments / Request changes / Block) plus an **impact score**;
