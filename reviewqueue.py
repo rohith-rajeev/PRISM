@@ -718,7 +718,9 @@ class QueueConsumer:
                 self._sleep(ERROR_BACKOFF)
                 continue
             for m in messages:
-                if self._stop.is_set():
+                # Switched off (or closing) while the receive was waiting: hand back
+                # what arrived, for a colleague whose PRISM is still taking requests.
+                if self._stop.is_set() or not self.ready:
                     self._release(self._bare(m, url, region), 0)
                     continue
                 self._take(m, url, region, settings, key)

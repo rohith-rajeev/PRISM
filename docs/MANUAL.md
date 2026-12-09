@@ -137,6 +137,13 @@ asks *Proceed with merging this PR?*, flagging it as large, and merges only on
 card flags the large or high-impact change and whether a person approved the merge.
 A large *document* review is always Request changes.
 
+A merge into `main` or `master` - or into a branch you add under **Help → Protected
+branches** - **always waits for you**, even for a small approved change and even with
+auto-merge on (queue and codegen requests included): the question starts *PROTECTED
+BRANCH*, and the PR is merged only on *Proceed*. Add branch names or patterns there,
+comma-separated (`release/*`); `main` and `master` are always protected and can't be
+removed.
+
 The reviewer's reasoning is in the **OUTPUT** panel.
 
 **Findings** are one line each, most severe first, and they are written to the PR
@@ -550,9 +557,14 @@ your webhooks as usual. To set it up:
 3. Tick **Take reviews from the queue**. The status line says when it is waiting,
    running a request, or what is still missing.
 
+Untick **Take reviews from the queue** whenever you don't want PRISM to take requests:
+it stops taking new ones at once (any already running here finish) and keeps your queue,
+key and repositories, so ticking it again is all it takes to start again.
+
 Only requests signed with your team's key are ever run; anything else on the queue is
 ignored. Pull requests from the queue are reviewed and described but **not merged**
-unless you tick **Merge approved pull requests from the queue** in Set up. A request
+unless you tick **Merge approved pull requests from the queue** in Set up, and a merge
+into a protected branch still waits for you to approve it. A request
 leaves the queue only when its review has finished here (or you stopped it). Closing
 PRISM hands any unfinished one back for a colleague's PRISM to take. A request for a
 repository you haven't mapped (say, only Frontend is set up and it asks for Backend) is
