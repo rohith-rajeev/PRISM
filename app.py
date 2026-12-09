@@ -1071,6 +1071,16 @@ class NamePrompt(tk.Toplevel):
 NO_CLONE = "(none)"
 
 
+def _same_path_key(path):
+    """One spelling per folder: resolved (Windows 8.3 short names expanded) and
+    case-folded where the file system ignores case."""
+    try:
+        resolved = Path(native_path(path)).resolve()
+    except OSError:
+        resolved = Path(native_path(path))
+    return os.path.normcase(str(resolved))
+
+
 def queue_clone_plan(folder):
     """What a working folder offers the queue: ([(name, path)], {"BE": name, "FE": name},
     hint, tone). The same scan and folder-name conventions as the New job forms: the
@@ -1332,8 +1342,8 @@ class QueueSetupDialog(tk.Toplevel):
         chosen = dict(suggested)
         settings = CFG.get_queue()
         if keep_saved and settings["clones"]:
-            by_path = {str(Path(p)): n for n, p in detected}
-            saved = {r: by_path.get(str(Path(p)), "") for r, p in settings["clones"].items()}
+            by_path = {_same_path_key(p): n for n, p in detected}
+            saved = {r: by_path.get(_same_path_key(p), "") for r, p in settings["clones"].items()}
             if any(saved.values()):
                 chosen = {"BE": saved.get("BE", ""), "FE": saved.get("FE", "")}
         for role, picker in self.pickers.items():
