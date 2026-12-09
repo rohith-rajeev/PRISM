@@ -4,6 +4,24 @@ What changed in each release, for people using PRISM - not a commit log.
 This file is what the in-app "check for updates" screen shows for a new
 release, so keep entries short and about what you'd actually notice.
 
+## v8.1
+
+- **Reviews from the queue.** Your team can ask for pull-request and document reviews
+  in Google Chat, and every designated colleague's PRISM takes them from one shared
+  queue as it has room - so many reviews run in parallel across the team. Off by
+  default: set it up in **Help → Reviews from the queue → Set up…** with the queue ARN
+  and the signing key your team lead gives you. Only signed requests ever run; pull
+  requests from the queue are not merged unless you allow it. Nothing changes if you
+  leave it off.
+- **Choose the repositories in Set up.** *Reviews from the queue → Set up…* now has its own
+  working folder and Backend / Frontend clone pickers, so the queue knows where to run
+  requests without a trip to the New job screen first.
+- **Region from the clone.** On New job → Pull request, the AWS region is taken from the
+  clone's CodeCommit remote when it names one, and the Region field only appears when
+  it is needed.
+- **Fixed:** the Set up window no longer draws its status text over the fields and
+  buttons; the signing key's full key id is shown.
+
 ## v8.0
 
 - **Reviews from the queue.** Your team can ask for pull-request and document reviews

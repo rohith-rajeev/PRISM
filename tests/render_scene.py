@@ -47,6 +47,29 @@ def grab(root, path):
     return ok
 
 
+def overlaps(window):
+    """Pairs of visible widgets in `window` that are drawn on top of each other, or
+    past its edge - text overlapping a field or a button, as fonts differ by OS."""
+    boxes, found = [], []
+
+    def walk(w):
+        for c in w.winfo_children():
+            if c.winfo_ismapped() and not c.winfo_children() and c.winfo_width() > 2:
+                boxes.append((str(c), c.winfo_rootx(), c.winfo_rooty(),
+                              c.winfo_width(), c.winfo_height()))
+            walk(c)
+    walk(window)
+    right = window.winfo_rootx() + window.winfo_width()
+    bottom = window.winfo_rooty() + window.winfo_height()
+    for i, (n1, x1, y1, w1, h1) in enumerate(boxes):
+        if x1 + w1 > right + 1 or y1 + h1 > bottom + 1:
+            found.append(f"{n1} is past the edge")
+        for n2, x2, y2, w2, h2 in boxes[i + 1:]:
+            if x1 < x2 + w2 and x2 < x1 + w1 and y1 < y2 + h2 and y2 < y1 + h1:
+                found.append(f"{n1} overlaps {n2}")
+    return found
+
+
 def pump(root, seconds=0.6):
     end = time.time() + seconds
     while time.time() < end:
@@ -119,6 +142,21 @@ def main(out_dir):
     root.show_help()
     pump(root, 1.0)
     ok &= grab(root, out / f"help-{sys.platform}.png")
+
+    # Help -> Reviews from the queue -> Set up...: a dialog whose status text once
+    # sat on top of its fields and buttons. Captured and checked for overlaps.
+    queue_dialog = A.QueueSetupDialog(root, root)
+    pump(queue_dialog, 1.0)
+    queue_dialog.lift()
+    queue_dialog.attributes("-topmost", True)
+    pump(queue_dialog, 0.5)
+    problems = overlaps(queue_dialog)
+    for problem in problems:
+        print(f"LAYOUT queue setup: {problem}")
+    ok &= not problems
+    ok &= grab(queue_dialog, out / f"queue-setup-{sys.platform}.png")
+    queue_dialog.destroy()
+    pump(root, 0.3)
 
     # Switch screens and capture with the bare minimum of event processing.
     # Hand-drawn widgets paint from their <Configure> handler, and macOS defers
