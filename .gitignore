@@ -33,3 +33,14 @@ screenshots/
 
 # --- local tutorials (kept out of the repo) ---
 docs/tutorial/
+
+# --- review-queue infrastructure: deployment-specific, kept out of the repo ---
+# PRISM ships only the client side (reviewqueue.py) and the contract
+# (docs/REVIEW_QUEUE.md). The queue, ingest endpoint and Google Chat bot live
+# in your own cloud account and are provisioned outside this repo.
+prism-gchat-integration/
+prism-aws-alerts/review_*.tf
+prism-aws-alerts/src/review_ingest/
+prism-aws-alerts/tools/
+prism-aws-alerts/tests/
+prism-aws-alerts/REVIEW_QUEUE_SETUP.md

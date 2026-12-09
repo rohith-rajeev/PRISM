@@ -37,6 +37,7 @@ from orchestrator import (  # noqa: E402
 )
 import config as CFG  # noqa: E402
 import codegen_bridge as IB  # noqa: E402
+import reviewqueue as RQ  # noqa: E402
 import cli_jobs as CJ  # noqa: E402
 import diagnostics as DG  # noqa: E402
 import folderpicker  # noqa: E402
@@ -1065,6 +1066,161 @@ class NamePrompt(tk.Toplevel):
     def _later(self):
         self.result = ""
         self.destroy()
+
+
+class QueueSetupDialog(tk.Toplevel):
+    """Help → Reviews from the queue → Set up…: the queue, the signing key and the
+    repositories requests run in. Every field saves on its own; closing keeps them."""
+
+    def __init__(self, parent, app):
+        super().__init__(parent)
+        self.withdraw()
+        self.app = app
+        self.title("Reviews from the queue")
+        self.configure(bg=PAL["page"])
+        self.resizable(False, False)
+        self.transient(parent)
+        self._check = ""
+        settings = CFG.get_queue()
+
+        card = RoundedCard(self, outline_key="accent")
+        card.pack(fill="both", expand=True, padx=10, pady=10)
+        inner = card.inner
+        inner.config(padx=16, pady=12)
+        tk.Label(inner, text="Reviews from the queue", font=(_FAMILY, _pt(12), "bold"),
+                 bg=PAL["card"], fg=PAL["text"], anchor="w").pack(fill="x", pady=(0, 6))
+        tk.Label(inner, text="Your team lead gives you the queue ARN and the signing key "
+                             "(offline). Requests run in the working folder and the Backend / "
+                             "Frontend clones you chose on the New job screen. Your AWS sign-in "
+                             "must be one of the users allowed on the queue.",
+                 font=FONT_S, bg=PAL["card"], fg=PAL["text"], justify="left", anchor="w",
+                 wraplength=520).pack(fill="x")
+        grid = tk.Frame(inner, bg=PAL["card"])
+        grid.pack(fill="x", pady=(10, 0))
+        grid.columnconfigure(1, weight=1)
+        self.arn_var = tk.StringVar(value=settings["queue_arn"])
+        # A secret, like the GitLab token: the field starts empty and never shows a saved
+        # key; the status beside it says whether one is set, by its public fingerprint.
+        self.key_var = tk.StringVar(value="")
+        self.status = {}
+        for r, (label, var, save, show) in enumerate((
+                ("Queue ARN", self.arn_var, self._save_arn, ""),
+                ("Signing key", self.key_var, self._save_key, "•"))):
+            tk.Label(grid, text=label, font=FONT_S, bg=PAL["card"], fg=PAL["text"]).grid(
+                row=r, column=0, sticky="w", padx=(0, 10), pady=3)
+            entry = tk.Entry(grid, textvariable=var, font=FONT, bg=PAL["field"], fg=PAL["text"],
+                             insertbackground=PAL["text"], relief="flat", show=show, width=46,
+                             highlightthickness=1, highlightbackground=PAL["border"],
+                             highlightcolor=PAL["accent"])
+            entry.grid(row=r, column=1, sticky="ew", ipady=3, pady=3)
+            RoundedButton(grid, text="Save", command=save, style="outline", height=30,
+                          width=70, font=FONT_S).grid(row=r, column=2, padx=(8, 0), pady=3)
+            self.status[label] = tk.Label(grid, text="", font=FONT_XS, bg=PAL["card"],
+                                          anchor="w")
+            self.status[label].grid(row=r, column=1, columnspan=2, sticky="e", padx=(0, 86))
+        tk.Label(grid, text="Repositories", font=FONT_S, bg=PAL["card"], fg=PAL["text"]).grid(
+            row=2, column=0, sticky="w", padx=(0, 10), pady=3)
+        self.setup_lab = tk.Label(grid, text="", font=FONT_XS, bg=PAL["card"],
+                                  fg=PAL["muted"], anchor="w", justify="left", wraplength=340)
+        self.setup_lab.grid(row=2, column=1, sticky="w", pady=3)
+        RoundedButton(grid, text="Use New job's", command=self._use_form, style="outline",
+                      height=30, width=130, font=FONT_S).grid(row=2, column=2, padx=(8, 0),
+                                                               pady=3)
+        self.merge_var = tk.BooleanVar(value=settings["auto_merge"])
+        CheckRow(inner, "Merge approved pull requests from the queue (off: review only)",
+                 self.merge_var, on_change=self._toggle_merge).pack(anchor="w", pady=(10, 0))
+        self.note = tk.Label(inner, text="", font=FONT_XS, bg=PAL["card"], fg=PAL["muted"],
+                             anchor="w", justify="left", wraplength=520)
+        self.note.pack(fill="x", pady=(8, 0))
+        row = tk.Frame(inner, bg=PAL["card"])
+        row.pack(fill="x", pady=(10, 0))
+        RoundedButton(row, text="Close", height=32, width=100, font=FONT_B,
+                      style="primary", command=self.destroy).pack(side="right")
+        RoundedButton(row, text="Check access", height=32, width=130, font=FONT_B,
+                      command=self._check_access).pack(side="right", padx=(0, 8))
+        self.bind("<Escape>", lambda _e: self.destroy())
+        self.refresh()
+        self.update_idletasks()
+        try:
+            x = parent.winfo_rootx() + (parent.winfo_width() - self.winfo_reqwidth()) // 2
+            y = parent.winfo_rooty() + (parent.winfo_height() - self.winfo_reqheight()) // 3
+        except Exception:  # noqa: BLE001
+            x = y = 200
+        self.geometry(f"+{max(0, x)}+{max(0, y)}")
+        self.deiconify()
+
+    def _say(self, text, tone="muted"):
+        self.note.config(text=text, fg=PAL[tone])
+
+    def _save_arn(self):
+        arn = self.arn_var.get().strip()
+        if arn:
+            try:
+                RQ.queue_url(arn)
+            except ValueError as e:
+                self._say(f"⚠ {e}", "bad")
+                return
+        CFG.set_queue(queue_arn=arn)
+        self._check = ""
+        self._say("")
+        self.app._apply_queue_settings()
+
+    def _save_key(self):
+        try:
+            RQ.set_key(self.key_var.get())
+        except ValueError as e:
+            self._say(f"⚠ {e}", "bad")
+            return
+        self.key_var.set("")
+        self._say("")
+        self.app._apply_queue_settings()
+
+    def _use_form(self):
+        problem = self.app.queue_setup_from_form()
+        self._say(f"⚠ {problem}" if problem else "", "bad" if problem else "muted")
+        self.refresh()
+
+    def _toggle_merge(self):
+        # Read when a request is taken: requests already running keep what they had.
+        CFG.set_queue(auto_merge=bool(self.merge_var.get()))
+        self.app._apply_queue_settings()
+
+    def _check_access(self):
+        """Prove this machine's AWS sign-in may read the queue. Off the UI thread."""
+        try:
+            url, region = RQ.queue_url(CFG.get_queue()["queue_arn"])
+        except ValueError as e:
+            self._say(f"⚠ {e}", "bad")
+            return
+        self._say("Checking access…")
+
+        def work():
+            try:
+                n = RQ.SqsCli().check(url, region)
+                self._check = f"✓ Access OK - {n} request{'' if n == 1 else 's'} waiting."
+            except Exception as e:  # noqa: BLE001
+                self._check = f"⚠ No access: {str(e)[:200]}"
+        threading.Thread(target=work, daemon=True).start()
+
+    def refresh(self):
+        """Statuses from the saved settings. Also called by the app's pump (UI thread)."""
+        settings, key = CFG.get_queue(), RQ.get_key()
+        arn_ok = bool(settings["queue_arn"])
+        self.status["Queue ARN"].config(text="✓ Saved" if arn_ok else "Not set",
+                                        fg=PAL["good"] if arn_ok else PAL["muted"])
+        bad = RQ.key_problem(key)
+        self.status["Signing key"].config(
+            text=("Not set" if not key else "Too short" if bad
+                  else f"✓ Set · id {RQ.key_id(key)[:8]}"),
+            fg=PAL["muted"] if not key else PAL["bad"] if bad else PAL["good"])
+        clones = settings["clones"]
+        self.setup_lab.config(text="  ·  ".join(
+            [settings["project_dir"]] + [f"{RQ.TARGET_LABELS[t]}: {Path(clones[t]).name}"
+                                         for t in RQ.TARGETS if t in clones])
+            if clones else "Not set - choose them on New job first.")
+        if self._check:
+            self._say(self._check, "good" if self._check.startswith("✓") else "bad")
+            self._check = ""
 
 
 def ask_confirm(parent, title, message, confirm="Continue", cancel="Cancel",
@@ -2947,6 +3103,11 @@ class App(tk.Tk):
         self.manager = J.JobManager(self.log_q, on_outcome=self._on_job_outcome)
         self.codegen = None             # codegen bridge; only exists while enabled
         self._codegen_events = collections.deque(maxlen=20)
+        # Reviews from the shared queue. Always built, but idle - no AWS call is made -
+        # until it is turned on in Help with a queue ARN, a signing key and clones.
+        self.review_queue = RQ.QueueConsumer()
+        self._queue_status_at = 0.0
+        self._queue_check = ""          # result of the last "Check access"
         self.selected_job_id = None
         self._new_return = None      # job page "+ New job" was opened from
         self._models_retries = 0     # automatic re-asks for an empty model list
@@ -2970,6 +3131,7 @@ class App(tk.Tk):
         self._build()
         self._apply_window_title()
         self._apply_codegen_settings()
+        self.review_queue.start()
         self._drain_job = self.after(80, self._drain_logs)
         self.protocol("WM_DELETE_WINDOW", self._on_close)
         # If the last run of PRISM updated itself, the copy it replaced is
@@ -3556,14 +3718,19 @@ class App(tk.Tk):
 
         # Optional link to codegen (the code-generation tool): when on, PRISM
         # listens on loopback for PRs codegen opens and reports verdicts back.
-        codegen = RoundedCard(parent)
-        codegen.pack(fill="x", pady=(0, 6))
+        # It shares a row with "Reviews from the queue": stacked, the two cards would
+        # leave the manual below no room at the smallest window size.
+        pair = tk.Frame(parent, bg=PAL["page"])
+        pair.pack(fill="x", pady=(0, 6))
+        codegen = RoundedCard(pair)
+        codegen.pack(side="left", fill="both", expand=True, padx=(0, 3))
         ii = codegen.inner
         ii.config(padx=12, pady=8)
         self._lab(ii, "Code-generation integration", font=FONT_B, fg="text").pack(anchor="w")
-        self._lab(ii, "Let a code-generation tool hand PRISM the pull requests it opens, and get the "
-                      "verdict back. Local to this machine; off by default.").pack(
-                          anchor="w", pady=(0, 6))
+        desc = self._lab(ii, "Let a code-generation tool hand PRISM the pull requests it opens, "
+                             "and get the verdict back. Local to this machine; off by default.")
+        desc.config(wraplength=420, justify="left")
+        desc.pack(anchor="w", pady=(0, 6))
         self.codegen_var = tk.BooleanVar(value=CFG.get_codegen()["enabled"])
         self.codegen_check = CheckRow(ii, "Accept reviews from a code-generation tool", self.codegen_var,
                                    on_change=self._toggle_codegen)
@@ -3574,8 +3741,10 @@ class App(tk.Tk):
                                          on_change=self._toggle_codegen_merge)
         self.codegen_merge_check.pack(anchor="w", pady=(4, 0))
         self.codegen_status = self._lab(ii, "", font=FONT_XS)
+        self.codegen_status.config(wraplength=420, justify="left")
         self.codegen_status.pack(anchor="w", pady=(6, 0))
         self._refresh_codegen_status()
+        self._build_queue_card(pair)
 
         card = RoundedCard(parent, stretch=True)
         card.pack(fill="both", expand=True)
@@ -3748,6 +3917,102 @@ class App(tk.Tk):
         bridge = self.codegen
         if bridge is not None:
             bridge.job_finished(job, **outcome)
+
+    # ---------------- reviews from the shared queue ----------------
+    def _build_queue_card(self, parent):
+        """Help card: take review requests from the team's queue. Off by default.
+
+        Compact on purpose - the on/off switch and a status line; the queue, key and
+        repositories are set in QueueSetupDialog."""
+        card = RoundedCard(parent)
+        card.pack(side="left", fill="both", expand=True, padx=(3, 0))
+        qi = card.inner
+        qi.config(padx=12, pady=8)
+        self._lab(qi, "Reviews from the queue", font=FONT_B, fg="text").pack(anchor="w")
+        desc = self._lab(qi, "Run review requests your team sends from Google Chat. Only "
+                             "signed requests run; off by default.")
+        desc.config(wraplength=420, justify="left")
+        desc.pack(anchor="w", pady=(0, 6))
+        row = tk.Frame(qi, bg=PAL["card"])
+        row.pack(fill="x")
+        self.queue_var = tk.BooleanVar(value=CFG.get_queue()["enabled"])
+        CheckRow(row, "Take reviews from the queue", self.queue_var,
+                 on_change=self._toggle_queue).pack(side="left")
+        RoundedButton(row, text="Set up…", command=self._open_queue_setup, style="outline",
+                      height=26, width=90, font=FONT_XS).pack(side="right")
+        self.queue_status = self._lab(qi, "", font=FONT_XS)
+        self.queue_status.config(wraplength=420, justify="left")
+        self.queue_status.pack(anchor="w", pady=(6, 0))
+        self._queue_dialog = None
+        self._refresh_queue_card()
+
+    def _open_queue_setup(self):
+        if self._queue_dialog is not None and self._queue_dialog.winfo_exists():
+            self._queue_dialog.lift()
+            return
+        self._queue_dialog = QueueSetupDialog(self, self)
+
+    def _apply_queue_settings(self):
+        self.review_queue.reconfigure(CFG.get_queue(), RQ.get_key())
+        self._refresh_queue_card()
+
+    def _toggle_queue(self):
+        CFG.set_queue(enabled=bool(self.queue_var.get()))
+        self._apply_queue_settings()
+
+    def queue_setup_from_form(self):
+        """Save the New-job screen's working folder and Backend / Frontend clones for the
+        queue - it runs where the person already works. An error text, or None."""
+        proj = self.proj_var.get().strip()
+        if not proj or not Path(proj).is_dir():
+            return "Choose the working folder on New job → Pull request first."
+        if self.mode == "multi":
+            clones = {role: path for role, (_name, path) in self._mapping().items()}
+        elif self.single_path:
+            # One repository: it serves whichever side its name suggests (Backend if unsure).
+            clones = {(_guess_role(Path(self.single_path).name) or "BE"): self.single_path}
+        else:
+            clones = {}
+        if not clones:
+            return "No clone selected on New job - map Backend / Frontend there first."
+        if len(set(clones.values())) < len(clones):
+            return "Backend and Frontend point to the same clone."
+        CFG.set_queue(project_dir=proj, clones=clones, region=self.region_var.get().strip())
+        self._apply_queue_settings()
+        return None
+
+    def _refresh_queue_card(self):
+        if not hasattr(self, "queue_status"):
+            return
+        settings, rq = CFG.get_queue(), self.review_queue
+        problems = RQ.readiness(settings, RQ.get_key())
+        if not settings["enabled"]:
+            text, colour = "Off - PRISM does not read the queue.", PAL["muted"]
+        elif problems:
+            text, colour = f"⚠ Not taking requests: {problems[0]}", PAL["warn"]
+        elif rq.state == "error":
+            text, colour = f"⚠ {rq.error}", PAL["bad"]
+        else:
+            held = rq.held_count
+            last = rq.events[-1] if rq.events else ""
+            text = ("✓ On" + (f" · running {held} request{'' if held == 1 else 's'}"
+                              if held else " · waiting for requests")
+                    + (f"  ·  {last}" if last else ""))
+            colour = PAL["good"]
+        self.queue_status.config(text=text[:240], fg=colour)
+        dialog = getattr(self, "_queue_dialog", None)
+        if dialog is not None and dialog.winfo_exists():
+            dialog.refresh()
+
+    def _drain_queue(self):
+        """Admit requests taken from the queue and settle finished ones. UI thread."""
+        if self.review_queue.pump(self.manager):
+            self._refresh_jobs_list()
+            self._refresh_pill()
+        now = time.time()
+        if now - self._queue_status_at >= 1:
+            self._queue_status_at = now
+            self._refresh_queue_card()
 
     def show_help(self):
         self._close_pickers()
@@ -5553,6 +5818,7 @@ class App(tk.Tk):
         try:
             self._drain_once()
             self._drain_codegen()
+            self._drain_queue()
             self._poll_cli()
             self._poll_cli_log()
             self._tick_animation()
@@ -5576,6 +5842,9 @@ class App(tk.Tk):
             except Exception:  # noqa: BLE001
                 pass
             self._drain_job = None
+        # Before the jobs are stopped: requests from the queue that are not finished go
+        # back to it for another PRISM, rather than being read as stopped by a person.
+        self.review_queue.stop()
         self.manager.stop_all()
         if self.codegen is not None:
             self.codegen.stop()

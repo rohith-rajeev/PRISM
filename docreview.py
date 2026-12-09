@@ -432,6 +432,8 @@ class DocJobSpec:
 
     def summary_bits(self):
         bits = [f"{persona_label(self.persona)} review"]
+        if self.origin == "queue":
+            bits.insert(0, "via queue")
         if self.owner:
             bits.append(f"owner {self.owner}")
         if not self.requirements_path.strip():

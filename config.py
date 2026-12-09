@@ -197,3 +197,49 @@ def unset_cli(*keys):
     current = cfg.get("cli") if isinstance(cfg.get("cli"), dict) else {}
     cfg["cli"] = {k: v for k, v in current.items() if k not in keys}
     save(cfg)
+
+
+# ---- reviews from the shared queue -----------------------------------------------
+# Optional and OFF by default (see reviewqueue.py). Under one "queue" key so older
+# PRISM versions, which ignore keys they don't know, read the file unchanged. The
+# signing key is NOT kept here: it has its own 0600 file (reviewqueue.KEY_PATH).
+QUEUE_DEFAULTS = {
+    "enabled": False,
+    "queue_arn": "",
+    # The working folder and the clone each target ("BE", "FE") is reviewed in -
+    # captured from the New-job screen, so the queue runs where the person works.
+    "project_dir": "",
+    "clones": {},
+    # CodeCommit region for pull requests whose clone's remote does not name one.
+    "region": "",
+    # Whether an approved pull request from the queue may be merged. Off: a request
+    # from the chat asks for a review, and a person merges.
+    "auto_merge": False,
+}
+QUEUE_TARGETS = ("BE", "FE")
+
+
+def get_queue():
+    """The queue settings with defaults filled in and values coerced to safe types."""
+    raw = load().get("queue")
+    raw = raw if isinstance(raw, dict) else {}
+    out = dict(QUEUE_DEFAULTS)
+    out["enabled"] = raw.get("enabled") is True
+    out["auto_merge"] = raw.get("auto_merge") is True
+    for key in ("queue_arn", "project_dir", "region"):
+        value = raw.get(key)
+        out[key] = value.strip() if isinstance(value, str) else ""
+    clones = raw.get("clones") if isinstance(raw.get("clones"), dict) else {}
+    out["clones"] = {k: v.strip() for k, v in clones.items()
+                     if k in QUEUE_TARGETS and isinstance(v, str) and v.strip()}
+    return out
+
+
+def set_queue(**changes):
+    """Merge `changes` into the saved queue settings (unknown keys are ignored)."""
+    cfg = load()
+    current = cfg.get("queue") if isinstance(cfg.get("queue"), dict) else {}
+    current = dict(current)
+    current.update({k: v for k, v in changes.items() if k in QUEUE_DEFAULTS})
+    cfg["queue"] = current
+    save(cfg)
