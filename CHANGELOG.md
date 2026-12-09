@@ -4,6 +4,19 @@ What changed in each release, for people using PRISM - not a commit log.
 This file is what the in-app "check for updates" screen shows for a new
 release, so keep entries short and about what you'd actually notice.
 
+## v8.2
+
+- **Merges into main and master always wait for you.** PRISM no longer merges a pull
+  request into `main` or `master` on its own, whatever the verdict, score or settings -
+  including auto-merge for queue and codegen requests. The job asks you to approve the
+  merge, and it is merged only on *Proceed*; with nobody to ask, it is not merged.
+- **Protect your own branches.** Add more branches that get the same rule in **Help →
+  Protected branches** - comma-separated names or patterns such as `release/*`. `main`
+  and `master` are always protected and cannot be removed.
+- **Switch the queue off and on.** Unticking **Take reviews from the queue** stops PRISM
+  taking new requests (ones already running finish) and keeps your queue, key and
+  repositories, so ticking it again needs no setting up.
+
 ## v8.1
 
 - **Reviews from the queue.** Your team can ask for pull-request and document reviews

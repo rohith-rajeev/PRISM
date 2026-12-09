@@ -199,6 +199,14 @@ or a command line. An authentication or permission error stops the job with GitL
 own message. Merge requests from forks are refused. The AWS CLI is not needed for
 GitLab (`prism doctor --repo <clone> --pr <id>` checks the token, project and MR).
 
+## Protected branches need a person's approval
+PRISM never merges into `main` or `master` on its own, and neither into any branch
+added in **Help → Protected branches** (comma-separated names or patterns, such as
+`staging, release/*`). Whatever the verdict, score or settings - auto-merge, queue and
+codegen requests included - the job asks a person to approve the merge and merges only
+on *Proceed*; with nobody to ask it is not merged. `main` and `master` are always
+protected and cannot be removed.
+
 ## Large changes need a person's approval
 Every review - pull request or document - classifies the change as `normal` or
 `large` (very large or expensive to build, roll back or review safely). PRISM enforces
