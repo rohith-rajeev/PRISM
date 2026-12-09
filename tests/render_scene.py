@@ -76,6 +76,10 @@ def build(root):
 def main(out_dir):
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
+    # A fresh machine (every CI runner) has no reviewer name saved, so the app
+    # would open its modal "your name" box 250 ms after start and wait for an
+    # answer nobody types - hanging the run until the 6-hour job limit.
+    A.App._ask_username_first_time = lambda self: None
     root = A.App()
     root.geometry("1020x900+40+40")
     manager = build(root)
