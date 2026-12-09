@@ -205,6 +205,9 @@ jobs:
     # catches that. This uploads screenshots so a regression is visible.
     # Never blocks a build: a capture failure is not a code failure.
     continue-on-error: true
+    # A render takes about a minute. A hang (a modal dialog nobody answers) must
+    # not hold the whole run - and with it any re-run of a release - for 6 hours.
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:

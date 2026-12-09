@@ -59,7 +59,7 @@ set gitlab_hosts <host>`.)
 PRISM needs to find the PR: it looks up the source and destination branches
 itself from the PR id and repository, so you never have to type a branch name.
 
-**4. Check the region** (defaults to `us-east-1`).
+**4. Check the region.** When the clone's CodeCommit remote names its region, PRISM uses that and hides the field (the region shows next to *Host*). The field appears only when nothing else can tell PRISM - no clone, or a remote without a region - and defaults to `us-east-1`.
 
 **5. (Optional) Add custom instructions.** A free-text box under the model
 picker lets you steer the review - "focus on the auth changes", "skip the
@@ -539,13 +539,14 @@ work spreads across the team. Each request shows up in your Jobs list marked
 **via queue** and runs exactly like one you started, with the finished card going to
 your webhooks as usual. To set it up:
 
-1. On **New job → Pull request**, choose your working folder and confirm which clone is
-   Backend and which is Frontend (as you would for a review).
-2. **Help → Reviews from the queue → Set up…**: paste the **Queue ARN** and the
-   **Signing key** your team lead gave you (the key comes offline - never in a chat),
-   Save each, then click **Use New job's** to keep that folder and those clones for the
-   queue. **Check access** confirms your AWS sign-in is one of the users allowed on the
-   queue.
+1. **Help → Reviews from the queue → Set up…**: paste the **Queue ARN** and the
+   **Signing key** your team lead gave you (the key comes offline - never in a chat)
+   and Save each. The key is then shown only by its *key id*.
+2. Under **Repositories** in the same window, choose your **Working folder** (Browse);
+   PRISM lists the git clones in it and suggests which is **Backend** and which is
+   **Frontend** - correct them if needed (either may be left as *(none)*), then
+   **Save repositories**. Requests from the queue run in these clones. **Check access**
+   confirms your AWS sign-in is one of the users allowed on the queue.
 3. Tick **Take reviews from the queue**. The status line says when it is waiting,
    running a request, or what is still missing.
 
