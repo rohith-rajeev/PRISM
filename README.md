@@ -239,6 +239,21 @@ default; turn it on in **Help → Code-generation integration**. The review itse
 ordinary pipeline with every gate intact, local to this machine (loopback +
 token). See [`docs/CODEGEN_INTEGRATION.md`](docs/CODEGEN_INTEGRATION.md).
 
+## Reviews from the queue (optional)
+Spread your team's review requests across everyone's PRISM. Members tag a Google Chat
+bot with a pull-request or document review request, written in the
+team's templates (`PR review:` with `- BE: <PR_ID>` lines, or `Doc review:` with
+`BE:` / `FE:` blocks of `- Branch:` and `- Docs:`). The bot signs
+it with a shared key and posts it to an endpoint that verifies the signature before
+putting it on one guarded SQS FIFO queue. Every designated PRISM with the setting on
+takes up to two requests at a time, as it has room, and runs each as an ordinary job.
+The key is handed out offline, and PRISM runs nothing that does not verify. A request leaves the queue only
+when its review has finished; closing PRISM hands unfinished ones back. Off by
+default; set it up in **Help → Reviews from the queue → Set up…**. PRISM ships only
+this client side: the queue and the chat bot are provisioned in your own cloud
+account, outside this repo. The request contract they must follow, and what the
+queue must provide, is in [`docs/REVIEW_QUEUE.md`](docs/REVIEW_QUEUE.md).
+
 ## Install
 
 You don't need a source checkout, Python or a build step. Pick your OS, paste
@@ -735,6 +750,7 @@ disagrees with `version.py`.
 - `app.py` - PRISM UI (four screens, threaded, live log, dry-run toggle)
 - `jobs.py` - job model and scheduler (no Tkinter, unit-tested)
 - `codegen_bridge.py` - optional local link to codegen (no Tkinter, unit-tested); see `docs/CODEGEN_INTEGRATION.md`
+- `reviewqueue.py` - optional review requests from the shared, signed SQS queue (no Tkinter, unit-tested); see `docs/REVIEW_QUEUE.md`
 - `orchestrator.py` - backend: reviewer runs, verdict parsing, CodeCommit merge/sync
 - `updater.py` - release check, download, checksum and in-place swap (no Tkinter, unit-tested)
 - `version.py` - the version, in one place, plus the rule for what comes next
