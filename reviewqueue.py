@@ -377,8 +377,7 @@ def readiness(settings, key):
         out.append(problem)
     clones = settings.get("clones") or {}
     if not settings.get("project_dir") or not clones:
-        out.append("No repositories set - choose them on New job, then Set up… → "
-                   "Use New job's.")
+        out.append("No repositories set - choose them in Set up… → Repositories.")
     return out
 
 
