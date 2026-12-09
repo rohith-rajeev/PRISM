@@ -11,6 +11,7 @@ All long-running work streams line-events via an optional `emit` callback
 so the UI can show live progress without freezing.
 """
 
+import fnmatch
 import hashlib
 import json
 import os
@@ -509,6 +510,9 @@ class ReviewResult:
     # that confirmation with nobody there to ask (a detached run, a codegen request).
     person_approved: bool = False
     approval_unasked: bool = False
+    # Why the destination branch always needs a person's approval to be merged into
+    # ("main is a protected branch"), "" when it does not (see protected_branch).
+    protected_reason: str = ""
     # The report's conclusion per security standard (see security.py), "" without one.
     standards: str = ""
 
@@ -774,6 +778,27 @@ def _needs_approval(review):
     n = impact_number(getattr(review, "impact_score", None))
     large = getattr(review, "scale", "") == SCALE_LARGE
     return (large or (n is not None and n >= HIGH_IMPACT_THRESHOLD)), n
+
+
+# Branches PRISM never merges into without a person approving it there and then,
+# whatever the verdict, score or settings. main and master always; a team adds its
+# own (staging, release/*, ...) in Help -> Protected branches. Nothing removes these two.
+ALWAYS_PROTECTED = ("main", "master")
+
+
+def protected_branch(ref) -> str:
+    """Why a merge into branch `ref` needs a person's approval, or "" if it does not."""
+    name = str(ref or "").strip()
+    for prefix in ("refs/heads/", "origin/"):
+        if name.startswith(prefix):
+            name = name[len(prefix):]
+    if not name:
+        return ""
+    low = name.lower()
+    if low in ALWAYS_PROTECTED or any(fnmatch.fnmatchcase(low, p.lower())
+                                      for p in config.get_protected_branches()):
+        return f"{name} is a protected branch"
+    return ""
 
 
 _SCALE_PROMPT = (
@@ -4138,20 +4163,32 @@ def _run_pipeline(project_dir, repo_name, pr_id, local_repo=None,
         return {"review": review, "merged": False,
                 "stopped": "pr-changed-since-review", "tokens": meter.total()}
 
+    # main, master and the branches added in Help: a person approves every merge,
+    # whatever the verdict, score or settings (auto-merge, a queue request, codegen).
+    protected = (protected_branch(dest) if (dest or "").strip()
+                 else "the destination branch could not be read")
+    if review is not None:
+        review.protected_reason = protected
+    protected_line = (f"PROTECTED BRANCH: {protected} - PRISM merges into it only "
+                      f"with your approval.\n") if protected else ""
     if do_review:
         needs, impact_num = _needs_approval(review)
         large = getattr(review, "scale", "") == SCALE_LARGE
-        if needs:
+        if needs or protected:
             ck()
             shown = f"{impact_num}/10" if impact_num is not None else "an unknown score"
-            emit(("\n⚠ Large or expensive change, impact " if large else
-                  "\n⚠ Impact score ") + f"{shown} - pausing for a person to approve "
-                 f"the merge.")
+            if needs:
+                emit(("\n⚠ Large or expensive change, impact " if large else
+                      "\n⚠ Impact score ") + f"{shown} - pausing for a person to approve "
+                     f"the merge.")
+            if protected:
+                emit(f"\n⚠ {protected} - pausing for a person to approve the merge.")
             question = (
-                ("LARGE OR EXPENSIVE CHANGE" + (f": {review.scale_reason}"
-                                                if review.scale_reason else "") + "\n"
-                 if large else "")
-                + f"PR #{pr_id} scored {shown} impact"
+                protected_line
+                + ("LARGE OR EXPENSIVE CHANGE" + (f": {review.scale_reason}"
+                                                  if review.scale_reason else "") + "\n"
+                   if large else "")
+                + f"PR #{pr_id} ({src} → {dest}) scored {shown} impact"
                 + (f" - {review.impact_reason}" if review.impact_reason else "")
                 + f".\nVerdict: {review.verdict_raw or review.verdict_key}\n\n"
                 + ("\n".join(review.findings) if review.findings
@@ -4172,7 +4209,9 @@ def _run_pipeline(project_dir, repo_name, pr_id, local_repo=None,
                 emit("■ Merge not confirmed - stopping without merging.")
                 pg(STAGE_MERGE, "skipped")
                 return {"review": review, "merged": False,
-                        "stopped": "high-impact-not-confirmed", "tokens": meter.total()}
+                        "stopped": ("high-impact-not-confirmed" if needs
+                                    else "protected-branch-not-confirmed"),
+                        "tokens": meter.total()}
             emit("▸ Merge confirmed.")
             review.person_approved = True
     else:
@@ -4184,6 +4223,7 @@ def _run_pipeline(project_dir, repo_name, pr_id, local_repo=None,
         ck()
         emit("\n⚠ This PR has not been reviewed - the review step was skipped.")
         question = (
+            protected_line +
             f"PR #{pr_id} has NOT been reviewed: the review (and description "
             f"update) steps were skipped for this run.\n\n"
             f"Merging will go ahead without any AI review of the changes.\n\n"
@@ -4248,6 +4288,7 @@ _STOPPED_LABEL = {
     "not-fast-forwardable": "not fast-forwardable",
     "high-impact-not-confirmed": "high-impact merge not confirmed",
     "unreviewed-not-confirmed": "merge without review not confirmed",
+    "protected-branch-not-confirmed": "merge into a protected branch not approved",
     "partial-review": "review cut short",
     "no-changes": "nothing to review",
     "large-change": "large or expensive change - held, not approved",
@@ -4303,9 +4344,11 @@ def _approval_state(review, stopped):
         return None
     if getattr(review, "person_approved", False):
         return "approved"
-    if stopped == "high-impact-not-confirmed":
+    if stopped in ("high-impact-not-confirmed", "protected-branch-not-confirmed"):
         return "unasked" if getattr(review, "approval_unasked", False) else "not-approved"
     needs, _n = _needs_approval(review)
+    needs = needs or bool(getattr(review, "protected_reason", "")
+                          or protected_branch(getattr(review, "dest_ref", "")))
     return "needed" if needs and review.merge_allowed() else None
 
 
@@ -4372,5 +4415,7 @@ def full_pipeline(project_dir, repo_name, pr_id, local_repo=None,
             reviewer=config.clean_username(reviewer) or None, job_id=job_id,
             scale=getattr(review, "scale", "") or None,
             approval=_approval_state(review, result.get("stopped")),
+            protected=(getattr(review, "protected_reason", "")
+                       or protected_branch(pr_info.get("destinationReference"))) or None,
             **({"ref": f"MR !{pr_id}"} if host == HOST_GITLAB else {}))
     return result

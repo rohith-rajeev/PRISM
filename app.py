@@ -1230,6 +1230,10 @@ class QueueSetupDialog(tk.Toplevel):
         self.merge_var = tk.BooleanVar(value=settings["auto_merge"])
         CheckRow(inner, "Merge approved pull requests from the queue (off: review only)",
                  self.merge_var, on_change=self._toggle_merge).pack(anchor="w", pady=(14, 0))
+        tk.Label(inner, text="A merge into main, master or another protected branch (Help → "
+                             "Protected branches) always waits for you to approve it.",
+                 font=FONT_XS, bg=PAL["card"], fg=PAL["muted"], anchor="w", justify="left",
+                 wraplength=560).pack(fill="x", padx=(26, 0), pady=(2, 0))
         self.note = tk.Label(inner, text="", font=FONT_XS, bg=PAL["card"], fg=PAL["muted"],
                              anchor="w", justify="left", wraplength=560)
         self.note.pack(fill="x", pady=(8, 0))
@@ -3865,10 +3869,10 @@ class App(tk.Tk):
         ni.config(padx=12, pady=8)
         self._lab(ni, "Your name and Google Chat notifications", font=FONT_B,
                   fg="text").pack(anchor="w")
-        self._lab(ni, "Your name signs every review you run (the PR description, the chat "
-                      "cards, the document comments). Each webhook gets a brief card when "
-                      "a job finishes; leave one empty to turn it off - nothing else "
-                      "changes.").pack(anchor="w", pady=(0, 6))
+        self._lab(ni, "Your name signs every review you run. Each webhook gets a brief "
+                      "card when a job finishes (empty: off). A merge into main, master or a "
+                      "protected branch you list (staging, release/*) waits for your "
+                      "approval.").pack(anchor="w", pady=(0, 6))
         grid = tk.Frame(ni, bg=PAL["card"])
         grid.pack(fill="x")
         grid.columnconfigure(1, weight=1)
@@ -3878,31 +3882,38 @@ class App(tk.Tk):
         # The token is a secret: the field starts empty and never shows a saved one;
         # the status beside it says whether one is set (masked). Empty + Save clears it.
         self.gitlab_token_var = tk.StringVar(value="")
+        self.protected_var = tk.StringVar(value=", ".join(CFG.get_protected_branches()))
         rows = (("Your name", self.username_var, self._save_username, "username"),
                 ("PR review webhook", self.webhook_var, self._save_webhook, "webhook"),
                 ("Document review webhook", self.docs_webhook_var, self._save_docs_webhook,
                  "docs_webhook"),
                 ("GitLab token", self.gitlab_token_var, self._save_gitlab_token,
-                 "gitlab_token"))
+                 "gitlab_token"),
+                ("Protected branches", self.protected_var, self._save_protected,
+                 "protected"))
         for r, (label, var, save, key) in enumerate(rows):
+            # Tight rows: five of them, and the manual below still needs room on the
+            # smallest window.
             self._lab(grid, label, font=FONT_S, fg="text").grid(
-                row=r, column=0, sticky="w", padx=(0, 10), pady=3)
+                row=r, column=0, sticky="w", padx=(0, 10), pady=1)
             entry = self._entry(grid, var)
             if key == "gitlab_token":
                 entry.config(show="•")
-            entry.grid(row=r, column=1, sticky="ew", ipady=3, pady=3)
-            RoundedButton(grid, text="Save", command=save, style="outline", height=30,
-                          width=70, font=FONT_S).grid(row=r, column=2, padx=(8, 8), pady=3)
+            entry.grid(row=r, column=1, sticky="ew", ipady=2, pady=1)
+            RoundedButton(grid, text="Save", command=save, style="outline", height=26,
+                          width=70, font=FONT_S).grid(row=r, column=2, padx=(8, 8), pady=1)
             status = self._lab(grid, "", font=FONT_XS)
-            status.grid(row=r, column=3, sticky="w", pady=3)
+            status.grid(row=r, column=3, sticky="w", pady=1)
             setattr(self, f"{key}_entry", entry)
             setattr(self, f"{key}_status", status)
         self.username_entry.bind("<Return>", lambda _e: self._save_username())
+        self.protected_entry.bind("<Return>", lambda _e: self._save_protected())
         grid.columnconfigure(3, minsize=170)
         self._refresh_username_status()
         self._refresh_webhook_status()
         self._refresh_docs_webhook_status()
         self._refresh_gitlab_token_status()
+        self._refresh_protected_status()
 
         # Optional link to codegen (the code-generation tool): when on, PRISM
         # listens on loopback for PRs codegen opens and reports verdicts back.
@@ -3976,6 +3987,18 @@ class App(tk.Tk):
     def _save_docs_webhook(self):
         CFG.set_docs_webhook_url(self.docs_webhook_var.get())
         self._refresh_docs_webhook_status()
+
+    def _save_protected(self):
+        """Branches merged into only with a person's approval, on top of main/master."""
+        extra = CFG.set_protected_branches(self.protected_var.get())
+        self.protected_var.set(", ".join(extra))
+        self._refresh_protected_status()
+
+    def _refresh_protected_status(self):
+        extra = CFG.get_protected_branches()
+        self.protected_status.config(
+            text="✓ main, master" + (f" + {len(extra)} more" if extra else " (always)"),
+            fg=PAL["good"])
 
     def _save_gitlab_token(self):
         GL.set_token(self.gitlab_token_var.get())
@@ -4117,7 +4140,7 @@ class App(tk.Tk):
         qi = card.inner
         qi.config(padx=12, pady=8)
         self._lab(qi, "Reviews from the queue", font=FONT_B, fg="text").pack(anchor="w")
-        desc = self._lab(qi, "Run review requests your team sends from Google Chat. Only "
+        desc = self._lab(qi, "Run review requests your team sends to the shared queue. Only "
                              "signed requests run; off by default.")
         desc.config(wraplength=420, justify="left")
         desc.pack(anchor="w", pady=(0, 6))
@@ -4154,7 +4177,13 @@ class App(tk.Tk):
         settings, rq = CFG.get_queue(), self.review_queue
         problems = RQ.readiness(settings, RQ.get_key())
         if not settings["enabled"]:
-            text, colour = "Off - PRISM does not read the queue.", PAL["muted"]
+            kept = settings["queue_arn"] or settings["clones"] or RQ.get_key()
+            text = ("Off - PRISM does not read the queue." + (
+                " Your setup is kept: tick the box to take requests again." if kept else ""))
+            if rq.held_count:
+                text += (f" {rq.held_count} request{'' if rq.held_count == 1 else 's'} "
+                         f"already here finish{'es' if rq.held_count == 1 else ''} first.")
+            colour = PAL["muted"]
         elif problems:
             text, colour = f"⚠ Not taking requests: {problems[0]}", PAL["warn"]
         elif rq.state == "error":

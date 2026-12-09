@@ -238,7 +238,7 @@ class PrBase(unittest.TestCase):
         o._continue_turn = lambda prompt, *a, **k: (self.turns.append(prompt)
                                                     or (0, "", "ses_x"))
         o.get_pr = lambda *a, **k: {"status": "OPEN", "repositoryName": "repo",
-                                    "destinationReference": "main",
+                                    "destinationReference": "develop",
                                     "sourceReference": "feat", "description": "",
                                     "sourceCommit": "abc"}
 
@@ -748,7 +748,7 @@ class FakeGitLab:
     def __init__(self, base_url, token=None, **_kw):
         self.base_url = base_url
         self.mr = {"repositoryName": "grp/app", "sourceReference": "feat",
-                   "destinationReference": "main", "sourceCommit": "c0ffee",
+                   "destinationReference": "develop", "sourceCommit": "c0ffee",
                    "destinationCommit": "d00d", "mergeBase": "d00d", "isMerged": False,
                    "title": "t", "description": "Author text.", "status": "OPEN",
                    "authorArn": "dev", "detailedMergeStatus": "mergeable",
