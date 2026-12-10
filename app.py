@@ -1195,24 +1195,10 @@ class QueueSetupDialog(tk.Toplevel):
                                           anchor="w")
             if label == "Document queue":
                 continue     # its state is told on the Queue ARN line: no line of its own
-            self.status[label].grid(row=2 * r + 1, column=1, sticky="w", pady=(2, 8))
+            self.status[label].grid(row=2 * r + 1, column=1, sticky="w", pady=(1, 5))
         # Which kinds of request this PRISM takes (at least one), and how colleagues
         # reach whoever picked a request up - shown in the chat thread.
-        row = 6
-        tk.Label(grid, text="Take", font=FONT_S, bg=PAL["card"], fg=PAL["text"],
-                 width=14, anchor="w").grid(row=row, column=0, sticky="w")
-        trow = tk.Frame(grid, bg=PAL["card"])
-        trow.grid(row=row, column=1, columnspan=2, sticky="w", pady=(0, 6))
-        self.accept_pr_var = tk.BooleanVar(value=settings["accept_pr"])
-        self.accept_doc_var = tk.BooleanVar(value=settings["accept_doc"])
-        CheckRow(trow, "Pull-request reviews", self.accept_pr_var,
-                 on_change=lambda: self._toggle_accept("accept_pr")).pack(side="left")
-        CheckRow(trow, "Document reviews", self.accept_doc_var,
-                 on_change=lambda: self._toggle_accept("accept_doc")).pack(side="left",
-                                                                          padx=(18, 0))
-        Tooltip(trow, lambda: "Untick a kind and its requests are left for colleagues who "
-                              "take it. A Document queue keeps the kinds apart, so you never "
-                              "even receive the other one.")
+        row = 5
         tk.Label(grid, text="Your contact", font=FONT_S, bg=PAL["card"], fg=PAL["text"],
                  width=14, anchor="w").grid(row=row + 1, column=0, sticky="w")
         self.contact_var = tk.StringVar(value=settings["contact"])
@@ -1247,7 +1233,7 @@ class QueueSetupDialog(tk.Toplevel):
                       width=100, font=FONT_S).grid(row=0, column=2, sticky="e", padx=(10, 0))
         self.scan_lab = tk.Label(rgrid, text="", font=FONT_XS, bg=PAL["card"], anchor="w",
                                  justify="left", wraplength=400)
-        self.scan_lab.grid(row=1, column=1, columnspan=2, sticky="w", pady=(2, 8))
+        self.scan_lab.grid(row=1, column=1, columnspan=2, sticky="w", pady=(1, 5))
         self.pickers = {}
         pick_row = tk.Frame(rgrid, bg=PAL["card"])
         pick_row.grid(row=2, column=1, columnspan=2, sticky="ew")
@@ -1274,18 +1260,36 @@ class QueueSetupDialog(tk.Toplevel):
                                     justify="left", wraplength=320)
         self.repo_status.pack(side="left", fill="x")
 
+        # One line: which kinds of request to take (at least one), and whether to merge.
+        opts = tk.Frame(inner, bg=PAL["card"])
+        opts.pack(fill="x", pady=(10, 0))
+        tk.Label(opts, text="Take", font=FONT_S, bg=PAL["card"], fg=PAL["text"],
+                 anchor="w").pack(side="left", padx=(0, 10))
+        self.accept_pr_var = tk.BooleanVar(value=settings["accept_pr"])
+        self.accept_doc_var = tk.BooleanVar(value=settings["accept_doc"])
+        take = (CheckRow(opts, "Pull requests", self.accept_pr_var,
+                         on_change=lambda: self._toggle_accept("accept_pr")),
+                CheckRow(opts, "Documents", self.accept_doc_var,
+                         on_change=lambda: self._toggle_accept("accept_doc")))
+        take[0].pack(side="left")
+        take[1].pack(side="left", padx=(14, 0))
+        for w in take:
+            Tooltip(w, lambda: "Untick a kind and its requests are left for colleagues who "
+                               "take it. A Document queue keeps the kinds apart, so you "
+                               "never even receive the other one.")
         self.merge_var = tk.BooleanVar(value=settings["auto_merge"])
-        merge_row = CheckRow(inner, "Merge approved pull requests from the queue (off: review "
-                                    "only)", self.merge_var, on_change=self._toggle_merge)
-        merge_row.pack(anchor="w", pady=(14, 0))
-        Tooltip(merge_row, lambda: "A merge into main, master or another protected branch "
-                                   "(Help → Protected branches) always waits for you to "
-                                   "approve it.")
+        merge_row = CheckRow(opts, "Merge approved PRs", self.merge_var,
+                             on_change=self._toggle_merge)
+        merge_row.pack(side="right")
+        Tooltip(merge_row, lambda: "Merge approved pull requests from the queue (off: review "
+                                   "only). A merge into main, master or another protected "
+                                   "branch (Help → Protected branches) always waits for you "
+                                   "to approve it.")
         self.note = tk.Label(inner, text="", font=FONT_XS, bg=PAL["card"], fg=PAL["muted"],
                              anchor="w", justify="left", wraplength=560)
-        self.note.pack(fill="x", pady=(8, 0))
+        self.note.pack(fill="x", pady=(6, 0))
         row = tk.Frame(inner, bg=PAL["card"])
-        row.pack(fill="x", pady=(8, 0))
+        row.pack(fill="x", pady=(6, 0))
         RoundedButton(row, text="Close", height=32, width=100, font=FONT_B,
                       style="primary", command=self.destroy).pack(side="right")
         RoundedButton(row, text="Check access", height=32, width=130, font=FONT_B,
@@ -1307,7 +1311,7 @@ class QueueSetupDialog(tk.Toplevel):
     @staticmethod
     def _section(parent, title):
         tk.Label(parent, text=title, font=FONT_B, bg=PAL["card"], fg=PAL["text"],
-                 anchor="w").pack(fill="x", pady=(14, 6))
+                 anchor="w").pack(fill="x", pady=(10, 4))
 
     def _on_destroy(self, event):
         if event.widget is self and self._scan_job is not None:

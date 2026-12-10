@@ -210,7 +210,7 @@ class Job:
         # (unload) - read back from disk the next time anything reads `log`.
         self._log = collections.deque(maxlen=LOG_LINES_PER_JOB)
         self.store = None
-        self._logfh = None
+        self._unwritten = []            # transcript lines not yet on disk (flush_log)
         self._saved = None              # what the store last saved (see JobManager.flush)
         self.created = time.time()
         self.finished = None
@@ -286,28 +286,32 @@ class Job:
         """
         self.log.append((text, tag))
         if self.store is not None:
-            if self._logfh is None:
-                self._logfh = self.store.open_log(self.job_id)
-            if self._logfh is not None:
-                try:
-                    self._logfh.write(json.dumps([text, tag], ensure_ascii=False) + "\n")
-                except (OSError, ValueError, TypeError):
-                    pass
-
-    def close_log(self):
-        fh, self._logfh = self._logfh, None
-        if fh is not None:
             try:
-                fh.close()
-            except OSError:
-                pass
+                self._unwritten.append(json.dumps([text, tag], ensure_ascii=False) + "\n")
+            except (ValueError, TypeError):
+                return
+            if len(self._unwritten) > LOG_LINES_PER_JOB:
+                # Disk unwritable for a long while: keep only what the log keeps.
+                del self._unwritten[:-LOG_LINES_PER_JOB]
+
+    def flush_log(self, fresh=False):
+        """Put the lines written since the last flush on disk, in one append (the file
+        is not held open). `fresh` starts the transcript over (a new run)."""
+        if self.store is None or not (self._unwritten or fresh):
+            return
+        lines, self._unwritten = self._unwritten, []
+        if not self.store.append_log(self.job_id, lines, fresh=fresh):
+            self._unwritten = lines + self._unwritten
+
+    close_log = flush_log
 
     def unload(self):
         """Drop a finished job's transcript from memory; it is on disk. Off screen only."""
         if self.store is not None and self.is_terminal and not self.chat_busy \
                 and not self.followup_busy:
-            self.close_log()
-            self._log = None
+            self.flush_log()
+            if not self._unwritten:          # only once it is all on disk
+                self._log = None
 
     # ----- state -----
     @property
@@ -515,7 +519,7 @@ class JobManager:
         self._next_id += 1
         if self.store is not None:
             job.store = self.store
-            job._logfh = self.store.open_log(job.job_id, fresh=True)
+            job.flush_log(fresh=True)
             self._save(job)
         return job
 
@@ -572,10 +576,9 @@ class JobManager:
         job.pending_question = None
         job.result = None
         job.error = None
-        job.close_log()
+        job._unwritten = []
         job._log = collections.deque(maxlen=LOG_LINES_PER_JOB)
-        if self.store is not None:
-            job._logfh = self.store.open_log(job.job_id, fresh=True)
+        job.flush_log(fresh=True)
         job.finished = None
         job.control = RunControl()
         job.ask = AskBridge(job)
@@ -833,13 +836,7 @@ class JobManager:
         for job in list(self.jobs.values()):
             if job._saved != self._state(job):
                 self._save(job)
-            if job._logfh is not None:
-                try:
-                    job._logfh.flush()
-                except (OSError, ValueError):
-                    pass
-                if job.is_terminal and not job.followup_busy:
-                    job.close_log()
+            job.flush_log()
 
     def clear_finished(self, kind):
         """Remove every finished job of one kind ("pr" or "docs") - from the list and from

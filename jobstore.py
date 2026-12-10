@@ -145,15 +145,21 @@ class JobStore:
             pass
 
     # ----- the transcript -----
-    def open_log(self, job_id, fresh=False):
-        """An append handle for a job's transcript (truncated with `fresh`), or None."""
+    # Never held open: each write opens, appends and closes. An open handle would
+    # stop Windows deleting the job's folder (the × and Clear all), and a handle per
+    # job is a resource the app does not need to hold.
+    def append_log(self, job_id, lines, fresh=False):
+        """Append encoded transcript lines (truncating first with `fresh`). True when
+        written; False leaves them for the caller to try again."""
         try:
             folder = self.folder(job_id)
             folder.mkdir(parents=True, exist_ok=True)
-            return open(folder / OUTPUT, "w" if fresh else "a", encoding="utf-8",
-                        newline="\n")
+            with open(folder / OUTPUT, "w" if fresh else "a", encoding="utf-8",
+                      newline="\n") as fh:
+                fh.writelines(lines)
+            return True
         except (OSError, ValueError):
-            return None
+            return False
 
     def read_log(self, job_id, limit=None):
         """[(text, tag)] of a job's transcript; the last `limit` lines when given."""

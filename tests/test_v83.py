@@ -352,7 +352,7 @@ class OnDisk(unittest.TestCase):
         self.finish(m, job)
         m.unload_idle()
         self.assertIsNone(job._log)
-        self.assertIsNone(job._logfh, "no file handle kept open")
+        self.assertEqual(job._unwritten, [], "all of it on disk first")
         self.assertEqual(list(job.log), [("hello", None)])
         running = m.create(self.spec(pr="6"))
         running.status = J.RUNNING

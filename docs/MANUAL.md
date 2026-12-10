@@ -596,7 +596,7 @@ your webhooks as usual. To set it up:
 
 Also in Set up:
 
-- **Take**: tick *Pull-request reviews*, *Document reviews* or both (the default).
+- **Take**: tick *Pull requests*, *Documents* or both (the default).
   Requests of a kind you don't take are left for colleagues who do. If your team has
   a separate **Document queue**, paste its ARN too: then a client that takes only one
   kind never even receives the other.
@@ -614,7 +614,7 @@ key and repositories, so ticking it again is all it takes to start again.
 
 Only requests signed with your team's key are ever run; anything else on the queue is
 ignored. Pull requests from the queue are reviewed and described but **not merged**
-unless you tick **Merge approved pull requests from the queue** in Set up, and a merge
+unless you tick **Merge approved PRs** in Set up, and a merge
 into a protected branch still waits for you to approve it. A request
 leaves the queue only when its review has finished here (or you stopped it). Closing
 PRISM hands any unfinished one back for a colleague's PRISM to take. A request for a
