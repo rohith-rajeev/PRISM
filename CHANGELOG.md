@@ -4,6 +4,15 @@ What changed in each release, for people using PRISM - not a commit log.
 This file is what the in-app "check for updates" screen shows for a new
 release, so keep entries short and about what you'd actually notice.
 
+## v9.0
+
+- **Requirements from Google Docs.** Paste Google Docs links next to the Jira ID on a
+  document review, and PRISM reads each document just before the review and checks
+  your documents against it, with Jira tickets and a requirements folder if you give
+  them. Read-only: PRISM asks Google only for permission to read, and signs in as the
+  Google email you enter. Set it up in **Help → Google Docs…**. Also
+  `prism docs --gdoc <link>`, and a `Google Docs:` line in a queued request.
+
 ## v8.4
 
 - **One message when a review is picked up, none before.** The chat bot no longer posts

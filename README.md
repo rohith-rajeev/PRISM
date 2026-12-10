@@ -252,7 +252,8 @@ token). See [`docs/CODEGEN_INTEGRATION.md`](docs/CODEGEN_INTEGRATION.md).
 Spread your team's review requests across everyone's PRISM. Members tag a Google Chat
 bot with a pull-request or document review request, written in the
 team's templates (`PR review:` with `- BE: <PR_ID>` lines, or `Doc review:` with
-`BE:` / `FE:` blocks of `- Branch:` and `- Docs:`). The bot signs
+`BE:` / `FE:` blocks of `- Branch:` and `- Docs:`, plus optional `Jira:` and
+`Google Docs:` lines naming the requirements). The bot signs
 it with a shared key and posts it to an endpoint that verifies the signature before
 putting it on one guarded SQS FIFO queue. Every designated PRISM with the setting on
 takes up to two requests at a time, as it has room, and runs each as an ordinary job.

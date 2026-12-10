@@ -189,6 +189,21 @@ review engine and its models. Says how to fix what is wrong. Exits 1 when a chec
 Save a job's log, settings and a setup check as one .zip file to send for debugging.
 Passwords, tokens and webhook URLs are removed first.
 .TP
+.BI "gdocs " "[status | client file | sign\-in email | check | sign\-out]"
+Read\-only Google Docs access, for document reviews checked against them
+.RB ( \-\-gdoc ).
+.B client
+loads the sign\-in app's client file (a Desktop app OAuth client of your team's Google
+Cloud project, with the Google Docs API on);
+.B sign\-in
+opens the browser to sign in as that Google account, which must be the email given and
+verified by Google;
+.B check
+renews the sign\-in now;
+.B sign\-out
+withdraws PRISM's access at Google. PRISM asks only for read\-only access and refuses a
+sign\-in with more. The sign\-in is kept in ~/.prism/google\-token.json (0600).
+.TP
 .B repos
 Show the git clones PRISM finds in a folder.
 .TP
@@ -373,6 +388,17 @@ and
 (and
 .B jira_email
 for Jira Cloud).
+.TP
+.BI \-\-gdoc " LINK"
+Optional. A Google Docs document holding requirements the documents must satisfy (its
+docs.google.com/document/d/... link); repeat it, or separate several with commas. PRISM
+reads it (headings, lists, tables, every tab) before the review and gives it to the
+reviewer as a requirement, with its link and revision. Enough on its own, or with
+.B \-\-requirements
+and
+.BR \-\-jira .
+PRISM only ever reads from Google Docs. Needs a Google sign\-in:
+.BR "prism gdocs sign\-in" .
 .TP
 .BI \-\-requirements " DIR"
 Optional. The folder holding the requirements the documents were decomposed from.

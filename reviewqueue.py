@@ -51,6 +51,7 @@ import socket
 import config
 import docreview as DR
 import gitlab as GL
+import gdocs as GDOCS
 import jiraread as JIRA
 import jobs as J
 import notifier
@@ -257,10 +258,12 @@ class Request:
     persona: str = ""
     # Optional, all signed with the rest: the Google Chat thread the request was made in
     # (the "picked up" notice and the finished card answer there), the requester's Chat
-    # user (to @mention them), and Jira tickets a document review is checked against.
+    # user (to @mention them), and the Jira tickets and Google Docs a document review is
+    # checked against (Google Docs by document id).
     chat_thread: str = ""
     requested_by_id: str = ""
     jira_ids: tuple = ()
+    gdoc_ids: tuple = ()
 
     @property
     def summary(self):
@@ -381,9 +384,18 @@ def parse_payload(data, now=None):
         jira = JIRA.parse_ids(list(jira))
     except ValueError as e:
         raise _bad(str(e)) from None
+    gdocs = data.get("google_docs") or ()
+    if isinstance(gdocs, str):
+        gdocs = [gdocs]
+    if not isinstance(gdocs, (list, tuple)):
+        raise _bad("google_docs must be a list of Google Docs links.")
+    try:
+        gdocs = GDOCS.parse_ids(list(gdocs))
+    except ValueError as e:
+        raise _bad(str(e)) from None
     return Request(request_id, kind, issued, expires, requested_by,
                    documents=tuple(docs), owner=owner, persona=persona, jira_ids=jira,
-                   **extra)
+                   gdoc_ids=gdocs, **extra)
 
 
 # ---- this machine's setup -----------------------------------------------------------
@@ -516,9 +528,12 @@ def build_specs(req, settings, remote=_remote):
     if req.jira_ids and JIRA.problem():
         raise Rejected("not-set-up", f"The request names Jira {', '.join(req.jira_ids)}, but "
                        f"this PRISM cannot read Jira: {JIRA.problem()}")
+    if req.gdoc_ids and GDOCS.problem():
+        raise Rejected("not-set-up", f"The request names {len(req.gdoc_ids)} Google Doc(s), "
+                       f"but this PRISM cannot read Google Docs: {GDOCS.problem()}")
     spec = DR.DocJobSpec(
         owner=req.owner, project_dir=project, targets=tuple(targets),
-        jira_ids=req.jira_ids, chat_thread=req.chat_thread,
+        jira_ids=req.jira_ids, gdoc_ids=req.gdoc_ids, chat_thread=req.chat_thread,
         persona=req.persona or DR.DEFAULT_PERSONA, do_commit=True, do_push=True,
         dry_run=False, model=model, webhook_url=config.get_docs_webhook_url() or None,
         reviewer=reviewer, origin="queue", origin_ref=req.request_id)
@@ -594,6 +609,9 @@ def picked_up_message(req, jobs, identity, already=False):
                     ", ".join(d.files)) for d in req.documents]
     if req.jira_ids:
         rows.append(row("assignment", "Requirements (Jira)", ", ".join(req.jira_ids)))
+    if req.gdoc_ids:
+        rows.append(row("description", "Requirements (Google Docs)",
+                        "\n".join(GDOCS.link(d) for d in req.gdoc_ids)))
     rows.append(row("person", "Requested by", req.requested_by or "-"))
     rows.append(row("how_to_reg", "Reviewer",
                     name + (f" ({contact})" if contact else "")
