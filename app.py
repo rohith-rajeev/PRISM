@@ -36,6 +36,8 @@ from orchestrator import (  # noqa: E402
     STAGE_REVIEW, STAGE_DESCRIBE, STAGE_MERGE_CHECK, STAGE_SYNC, STAGE_MERGE,
 )
 import config as CFG  # noqa: E402
+import jiraread as JIRA  # noqa: E402
+import jobstore as JS  # noqa: E402
 import codegen_bridge as IB  # noqa: E402
 import reviewqueue as RQ  # noqa: E402
 import cli_jobs as CJ  # noqa: E402
@@ -359,6 +361,15 @@ class RoundedCard(tk.Frame):
             return
         _rr(self.canvas, 1, 1, w - 1, h - 1, self._r,
             PAL[self._fill_key], PAL[self._outline_key])
+
+
+def gui_default_model():
+    """The model the New-job forms start on: `gui.model` in ~/.prism/config.json, else
+    PRISM's built-in default. (Queue jobs use `queue.model`, the CLI `cli.model`.)"""
+    try:
+        return CFG.get_gui()["model"] or DEFAULT_MODEL
+    except Exception:  # noqa: BLE001 - an unreadable file must not stop the window opening
+        return DEFAULT_MODEL
 
 
 def saved_persona():
@@ -1161,12 +1172,14 @@ class QueueSetupDialog(tk.Toplevel):
         grid.pack(fill="x")
         grid.columnconfigure(1, weight=1)
         self.arn_var = tk.StringVar(value=settings["queue_arn"])
+        self.doc_arn_var = tk.StringVar(value=settings["doc_queue_arn"])
         # A secret, like the GitLab token: the field starts empty and never shows a saved
         # key; the status under it says whether one is set, by its public fingerprint.
         self.key_var = tk.StringVar(value="")
         self.status = {}
         for r, (label, var, save, show) in enumerate((
                 ("Queue ARN", self.arn_var, self._save_arn, ""),
+                ("Document queue", self.doc_arn_var, self._save_doc_arn, ""),
                 ("Signing key", self.key_var, self._save_key, "•"))):
             tk.Label(grid, text=label, font=FONT_S, bg=PAL["card"], fg=PAL["text"],
                      width=14, anchor="w").grid(row=2 * r, column=0, sticky="w")
@@ -1180,7 +1193,27 @@ class QueueSetupDialog(tk.Toplevel):
                                                        padx=(10, 0))
             self.status[label] = tk.Label(grid, text="", font=FONT_XS, bg=PAL["card"],
                                           anchor="w")
-            self.status[label].grid(row=2 * r + 1, column=1, sticky="w", pady=(2, 8))
+            if label == "Document queue":
+                continue     # its state is told on the Queue ARN line: no line of its own
+            self.status[label].grid(row=2 * r + 1, column=1, sticky="w", pady=(1, 5))
+        # Which kinds of request this PRISM takes (at least one), and how colleagues
+        # reach whoever picked a request up - shown in the chat thread.
+        row = 5
+        tk.Label(grid, text="Your contact", font=FONT_S, bg=PAL["card"], fg=PAL["text"],
+                 width=14, anchor="w").grid(row=row + 1, column=0, sticky="w")
+        self.contact_var = tk.StringVar(value=settings["contact"])
+        self.contact_entry = tk.Entry(
+            grid, textvariable=self.contact_var, font=FONT, bg=PAL["field"], fg=PAL["text"],
+            insertbackground=PAL["text"], relief="flat", width=40, highlightthickness=1,
+            highlightbackground=PAL["border"], highlightcolor=PAL["accent"])
+        self.contact_entry.grid(row=row + 1, column=1, sticky="ew", ipady=4)
+        RoundedButton(grid, text="Save", command=self._save_contact, style="outline",
+                      height=30, width=100, font=FONT_S).grid(row=row + 1, column=2,
+                                                              sticky="e", padx=(10, 0))
+        # What the chat will say is in a tooltip, not a line of its own: the dialog must
+        # still fit a small screen.
+        self.contact_status = tk.Label(grid, text="", font=FONT_XS, bg=PAL["card"])
+        Tooltip(self.contact_entry, lambda: self.contact_status.cget("text"))
 
         # ---- the repositories: a working folder, then which clone is which ----
         self._section(inner, "Repositories")
@@ -1200,7 +1233,7 @@ class QueueSetupDialog(tk.Toplevel):
                       width=100, font=FONT_S).grid(row=0, column=2, sticky="e", padx=(10, 0))
         self.scan_lab = tk.Label(rgrid, text="", font=FONT_XS, bg=PAL["card"], anchor="w",
                                  justify="left", wraplength=400)
-        self.scan_lab.grid(row=1, column=1, columnspan=2, sticky="w", pady=(2, 8))
+        self.scan_lab.grid(row=1, column=1, columnspan=2, sticky="w", pady=(1, 5))
         self.pickers = {}
         pick_row = tk.Frame(rgrid, bg=PAL["card"])
         pick_row.grid(row=2, column=1, columnspan=2, sticky="ew")
@@ -1227,18 +1260,36 @@ class QueueSetupDialog(tk.Toplevel):
                                     justify="left", wraplength=320)
         self.repo_status.pack(side="left", fill="x")
 
+        # One line: which kinds of request to take (at least one), and whether to merge.
+        opts = tk.Frame(inner, bg=PAL["card"])
+        opts.pack(fill="x", pady=(10, 0))
+        tk.Label(opts, text="Take", font=FONT_S, bg=PAL["card"], fg=PAL["text"],
+                 anchor="w").pack(side="left", padx=(0, 10))
+        self.accept_pr_var = tk.BooleanVar(value=settings["accept_pr"])
+        self.accept_doc_var = tk.BooleanVar(value=settings["accept_doc"])
+        take = (CheckRow(opts, "Pull requests", self.accept_pr_var,
+                         on_change=lambda: self._toggle_accept("accept_pr")),
+                CheckRow(opts, "Documents", self.accept_doc_var,
+                         on_change=lambda: self._toggle_accept("accept_doc")))
+        take[0].pack(side="left")
+        take[1].pack(side="left", padx=(14, 0))
+        for w in take:
+            Tooltip(w, lambda: "Untick a kind and its requests are left for colleagues who "
+                               "take it. A Document queue keeps the kinds apart, so you "
+                               "never even receive the other one.")
         self.merge_var = tk.BooleanVar(value=settings["auto_merge"])
-        CheckRow(inner, "Merge approved pull requests from the queue (off: review only)",
-                 self.merge_var, on_change=self._toggle_merge).pack(anchor="w", pady=(14, 0))
-        tk.Label(inner, text="A merge into main, master or another protected branch (Help → "
-                             "Protected branches) always waits for you to approve it.",
-                 font=FONT_XS, bg=PAL["card"], fg=PAL["muted"], anchor="w", justify="left",
-                 wraplength=560).pack(fill="x", padx=(26, 0), pady=(2, 0))
+        merge_row = CheckRow(opts, "Merge approved PRs", self.merge_var,
+                             on_change=self._toggle_merge)
+        merge_row.pack(side="right")
+        Tooltip(merge_row, lambda: "Merge approved pull requests from the queue (off: review "
+                                   "only). A merge into main, master or another protected "
+                                   "branch (Help → Protected branches) always waits for you "
+                                   "to approve it.")
         self.note = tk.Label(inner, text="", font=FONT_XS, bg=PAL["card"], fg=PAL["muted"],
                              anchor="w", justify="left", wraplength=560)
-        self.note.pack(fill="x", pady=(8, 0))
+        self.note.pack(fill="x", pady=(6, 0))
         row = tk.Frame(inner, bg=PAL["card"])
-        row.pack(fill="x", pady=(8, 0))
+        row.pack(fill="x", pady=(6, 0))
         RoundedButton(row, text="Close", height=32, width=100, font=FONT_B,
                       style="primary", command=self.destroy).pack(side="right")
         RoundedButton(row, text="Check access", height=32, width=130, font=FONT_B,
@@ -1260,7 +1311,7 @@ class QueueSetupDialog(tk.Toplevel):
     @staticmethod
     def _section(parent, title):
         tk.Label(parent, text=title, font=FONT_B, bg=PAL["card"], fg=PAL["text"],
-                 anchor="w").pack(fill="x", pady=(14, 6))
+                 anchor="w").pack(fill="x", pady=(10, 4))
 
     def _on_destroy(self, event):
         if event.widget is self and self._scan_job is not None:
@@ -1285,6 +1336,41 @@ class QueueSetupDialog(tk.Toplevel):
         self._check = ""
         self._say("")
         self.app._apply_queue_settings()
+
+    def _save_doc_arn(self):
+        arn = self.doc_arn_var.get().strip()
+        if arn:
+            try:
+                RQ.queue_url(arn)
+            except ValueError as e:
+                self._say(f"⚠ Document queue: {e}", "bad")
+                return
+        CFG.set_queue(doc_queue_arn=arn)
+        self._say("")
+        self.app._apply_queue_settings()
+
+    def _toggle_accept(self, key):
+        """Read when a request is received: one already taken runs to the end."""
+        var = self.accept_pr_var if key == "accept_pr" else self.accept_doc_var
+        other = self.accept_doc_var if key == "accept_pr" else self.accept_pr_var
+        if not var.get() and not other.get():
+            var.set(True)          # at least one kind; to take none, untick the queue itself
+            self._say("⚠ Keep at least one kind ticked. To take nothing, untick Take reviews "
+                      "from the queue in Help.", "bad")
+            return
+        CFG.set_queue(**{key: bool(var.get())})
+        self._say("")
+        self.app._apply_queue_settings()
+
+    def _save_contact(self):
+        CFG.set_queue(contact=CFG.clean_username(self.contact_var.get()))
+        self.contact_var.set(CFG.get_queue()["contact"])
+        self.app._apply_queue_settings()
+        self.refresh()
+        self._say("✓ Saved. " + self.contact_status.cget("text"), "good")
+        return
+        self.app._apply_queue_settings()
+        self.refresh()
 
     def _save_key(self):
         try:
@@ -1397,8 +1483,16 @@ class QueueSetupDialog(tk.Toplevel):
         so it never touches what is being typed or picked."""
         settings, key = CFG.get_queue(), RQ.get_key()
         arn_ok = bool(settings["queue_arn"])
-        self.status["Queue ARN"].config(text="✓ Saved" if arn_ok else "Not set",
-                                        fg=PAL["good"] if arn_ok else PAL["muted"])
+        self.status["Queue ARN"].config(
+            text=("✓ Saved · " + ("pull requests; documents use the Document queue"
+                                  if settings["doc_queue_arn"] else
+                                  "pull requests and documents (Document queue: optional)"))
+            if arn_ok else "Not set",
+            fg=PAL["good"] if arn_ok else PAL["muted"])
+        name, contact, machine = RQ.reviewer_identity(settings)
+        self.contact_status.config(
+            text=(f"Chat shows: picked up by {name}" + (f" ({contact})" if contact else "")
+                  + (f" on {machine}" if machine else ""))[:90])
         bad = RQ.key_problem(key)
         self.status["Signing key"].config(
             text=("Not set" if not key else "Too short" if bad
@@ -1413,6 +1507,128 @@ class QueueSetupDialog(tk.Toplevel):
         if self._check:
             self._say(self._check, "good" if self._check.startswith("✓") else "bad")
             self._check = ""
+
+
+class JiraDialog(tk.Toplevel):
+    """Help → Jira → Set up…: where Jira is and the token PRISM reads it with.
+
+    PRISM only ever reads from Jira (jiraread.py issues GET requests and nothing else);
+    a token of an account that can only browse the project is all it needs.
+    """
+
+    def __init__(self, parent, on_saved=None):
+        super().__init__(parent)
+        self.withdraw()
+        self.title("Jira")
+        self.configure(bg=PAL["page"])
+        self.resizable(False, False)
+        self.transient(parent)
+        self._on_saved = on_saved or (lambda: None)
+        self._result = None
+        s = JIRA.get_settings()
+        card = RoundedCard(self, outline_key="accent")
+        card.pack(fill="both", expand=True, padx=10, pady=10)
+        inner = card.inner
+        inner.config(padx=18, pady=14)
+        tk.Label(inner, text="Jira (read-only)", font=(_FAMILY, _pt(12), "bold"),
+                 bg=PAL["card"], fg=PAL["text"], anchor="w").pack(fill="x", pady=(0, 4))
+        tk.Label(inner, text="A document review can be checked against Jira tickets: give "
+                             "their IDs next to Requirements. PRISM reads each ticket before "
+                             "the review and never writes to Jira. Jira Cloud: your email and "
+                             "an API token. Server / Data Center: leave the email empty and "
+                             "use a personal access token.",
+                 font=FONT_S, bg=PAL["card"], fg=PAL["muted"], justify="left", anchor="w",
+                 wraplength=520).pack(fill="x")
+        grid = tk.Frame(inner, bg=PAL["card"])
+        grid.pack(fill="x", pady=(12, 0))
+        grid.columnconfigure(1, weight=1)
+        self.url_var = tk.StringVar(value=s["url"])
+        self.email_var = tk.StringVar(value=s["email"])
+        self.token_var = tk.StringVar(value="")     # a secret: never shown once saved
+        for r, (label, var, show) in enumerate((("Address", self.url_var, ""),
+                                                ("Email (Cloud)", self.email_var, ""),
+                                                ("Token", self.token_var, "•"))):
+            tk.Label(grid, text=label, font=FONT_S, bg=PAL["card"], fg=PAL["text"],
+                     width=14, anchor="w").grid(row=r, column=0, sticky="w", pady=3)
+            tk.Entry(grid, textvariable=var, font=FONT, bg=PAL["field"], fg=PAL["text"],
+                     insertbackground=PAL["text"], relief="flat", show=show, width=42,
+                     highlightthickness=1, highlightbackground=PAL["border"],
+                     highlightcolor=PAL["accent"]).grid(row=r, column=1, sticky="ew",
+                                                        ipady=4, pady=3)
+        self.token_status = tk.Label(grid, text="", font=FONT_XS, bg=PAL["card"], anchor="w")
+        self.token_status.grid(row=3, column=1, sticky="w")
+        self.note = tk.Label(inner, text="", font=FONT_XS, bg=PAL["card"], fg=PAL["muted"],
+                             anchor="w", justify="left", wraplength=520)
+        self.note.pack(fill="x", pady=(8, 0))
+        row = tk.Frame(inner, bg=PAL["card"])
+        row.pack(fill="x", pady=(8, 0))
+        RoundedButton(row, text="Close", height=32, width=100, font=FONT_B,
+                      style="primary", command=self.destroy).pack(side="right")
+        RoundedButton(row, text="Check access", height=32, width=130, font=FONT_B,
+                      command=self._check).pack(side="right", padx=(0, 8))
+        RoundedButton(row, text="Save", height=32, width=100, font=FONT_B,
+                      command=self._save).pack(side="right", padx=(0, 8))
+        self.bind("<Escape>", lambda _e: self.destroy())
+        self._refresh()
+        self.update_idletasks()
+        try:
+            x = parent.winfo_rootx() + (parent.winfo_width() - self.winfo_reqwidth()) // 2
+            y = parent.winfo_rooty() + (parent.winfo_height() - self.winfo_reqheight()) // 3
+        except Exception:  # noqa: BLE001
+            x = y = 200
+        self.geometry(f"+{max(0, x)}+{max(0, y)}")
+        self.deiconify()
+
+    def _say(self, text, tone="muted"):
+        self.note.config(text=text, fg=PAL[tone])
+
+    def _refresh(self):
+        token = JIRA.get_token()
+        self.token_status.config(text=f"✓ Saved ({GL.mask(token)})" if token else "Not set",
+                                 fg=PAL["good"] if token else PAL["muted"])
+
+    def _save(self):
+        try:
+            JIRA.set_settings(url=self.url_var.get(), email=self.email_var.get())
+        except ValueError as e:
+            self._say(f"⚠ {e}", "bad")
+            return
+        if self.token_var.get().strip():
+            JIRA.set_token(self.token_var.get())
+            self.token_var.set("")
+        self.url_var.set(JIRA.get_settings()["url"])
+        self._refresh()
+        self._on_saved()
+        self._say("✓ Saved.", "good")
+
+    def _check(self):
+        """Sign in and read who the token is - off the UI thread."""
+        try:
+            client = JIRA.JiraClient.from_settings()
+        except JIRA.JiraError as e:
+            self._say(f"⚠ {e}", "bad")
+            return
+        self._say("Checking…")
+        box = {}
+
+        def work():
+            try:
+                box["ok"] = f"✓ Signed in as {client.myself()}. PRISM can read tickets."
+            except Exception as e:  # noqa: BLE001
+                box["bad"] = f"⚠ {e}"
+        worker = threading.Thread(target=work, daemon=True)
+        worker.start()
+
+        def poll():
+            if not self.winfo_exists():
+                return
+            if worker.is_alive():
+                self.after(150, poll)
+            elif "ok" in box:
+                self._say(box["ok"], "good")
+            else:
+                self._say(box.get("bad", "⚠ No answer."), "bad")
+        self.after(150, poll)
 
 
 def ask_confirm(parent, title, message, confirm="Continue", cancel="Cancel",
@@ -2728,9 +2944,17 @@ class DocReviewForm(tk.Frame):
                                                   ipady=3, padx=(0, 8))
         RoundedButton(rrow, text="Browse", command=self._browse_requirements,
                       style="outline", height=30, width=90, font=FONT_S).pack(side="left")
-        self._hint_label(ri, "With requirements, the review checks the decomposition "
-                             "satisfies all of them. Without, it checks the documents "
-                             "against the codebase alone.", pady=(2, 0))
+        # Or (and) Jira tickets: either is enough. PRISM reads them read-only when the
+        # job starts (jiraread.py); the address and token are set in Help → Jira.
+        jrow = tk.Frame(ri, bg=PAL["card"])
+        jrow.pack(fill="x", pady=(6, 0))
+        lab(jrow, "Jira ID").pack(side="left", padx=(0, 8))
+        self.jira_var = tk.StringVar(value="")
+        entry(jrow, self.jira_var, mono=True).pack(side="left", fill="x", expand=True, ipady=3)
+        self._hint_label(ri, "A folder, Jira IDs (e.g. ABC-123, ABC-124), or both. With "
+                             "requirements, the review checks the decomposition satisfies "
+                             "all of them. Without, it checks the documents against the "
+                             "codebase alone.", pady=(2, 0))
         lab(ri, "Custom instructions (optional)").pack(anchor="w", pady=(8, 2))
         self.instr_text = self._text_box(ri, 3)
         self._hint_label(ri, "e.g. \"pay extra attention to the payment retries\" or "
@@ -2760,7 +2984,7 @@ class DocReviewForm(tk.Frame):
         self.model_picker = Picker(mi, title="SELECT MODEL", empty_label="Default model",
                                    group_key=None, empty_hint="Loading models…")
         self.model_picker.pack(fill="x", pady=(0, 4))
-        self.model_picker.set_custom(DEFAULT_MODEL)
+        self.model_picker.set_custom(gui_default_model())
         self.commit_var = tk.BooleanVar(value=True)
         self.push_var = tk.BooleanVar(value=True)
         self.dry_var = tk.BooleanVar(value=False)
@@ -3183,6 +3407,12 @@ class DocReviewForm(tk.Frame):
         if not CFG.clean_username(self.owner_var.get()):
             return "Owner", ("Enter the owner of this review request - the person responsible "
                              "for the document and for answering the review.")
+        try:
+            jira_ids = JIRA.parse_ids(self.jira_var.get())
+        except ValueError as e:
+            return "Jira ID", str(e)
+        if jira_ids and JIRA.problem():
+            return "Jira", JIRA.problem()
         if self._no_repo():
             for u in self._uploads_of("BE"):
                 if u.dest:
@@ -3239,6 +3469,7 @@ class DocReviewForm(tk.Frame):
             owner=self.owner_var.get(),
             project_dir=proj if Path(proj).is_dir() else "", targets=tuple(targets),
             requirements_path=self.req_var.get().strip(), persona=self.persona_var.get(),
+            jira_ids=JIRA.valid_ids(self.jira_var.get()),
             model=self.model_picker.get() or None,
             do_commit=self.commit_var.get(), do_push=self.push_var.get(),
             dry_run=self.dry_var.get(),
@@ -3259,6 +3490,7 @@ class DocReviewForm(tk.Frame):
         """
         self.owner_var.set("")
         self.req_var.set("")
+        self.jira_var.set("")
         self.instr_text.delete("1.0", "end")
         self.commit_var.set(True)
         self.push_var.set(True)
@@ -3292,7 +3524,14 @@ class App(tk.Tk):
         self.minsize(900, 620)
         self.configure(bg=PAL["page"])
         self.log_q = queue.Queue()
-        self.manager = J.JobManager(self.log_q, on_outcome=self._on_job_outcome)
+        # Jobs are kept on disk (~/.prism/jobs): the recent ones come back on start, any
+        # older one when its job ID is searched for (jobstore.py).
+        self.job_store = JS.JobStore()
+        self.manager = J.JobManager(self.log_q, on_outcome=self._on_job_outcome,
+                                    store=self.job_store)
+        self._restore_jobs()
+        self._flushed_at = 0.0
+        self._disk_searched = ""
         self.codegen = None             # codegen bridge; only exists while enabled
         self._codegen_events = collections.deque(maxlen=20)
         # Reviews from the shared queue. Always built, but idle - no AWS call is made -
@@ -3445,6 +3684,10 @@ class App(tk.Tk):
         RoundedButton(head, text="+  New job", command=self.show_new,
                       style="primary", height=32, width=130,
                       font=FONT_B).pack(side="right")
+        # Clears the finished jobs of the tab showing (pull requests or documents), from
+        # the list and from disk. Running jobs stay.
+        RoundedButton(head, text="Clear all", command=self._clear_jobs, style="outline",
+                      height=32, width=100, font=FONT_S).pack(side="right", padx=(0, 10))
         self.jobs_search = self._search_entry(head, self._refresh_jobs_list)
         self.jobs_search.pack(side="right", ipady=4, padx=(0, 10))
         # Pull-request reviews and document reviews are listed apart, one tab each.
@@ -3906,6 +4149,17 @@ class App(tk.Tk):
             status.grid(row=r, column=3, sticky="w", pady=1)
             setattr(self, f"{key}_entry", entry)
             setattr(self, f"{key}_status", status)
+        # Jira (read-only, for document reviews checked against a ticket): three values,
+        # so a row with its own small dialog rather than three more rows here.
+        jr = len(rows)
+        self._lab(grid, "Jira", font=FONT_S, fg="text").grid(
+            row=jr, column=0, sticky="w", padx=(0, 10), pady=1)
+        self.jira_summary = self._lab(grid, "", font=FONT_XS)
+        self.jira_summary.grid(row=jr, column=1, sticky="w", pady=1)
+        RoundedButton(grid, text="Set up…", command=self._open_jira_setup, style="outline",
+                      height=26, width=70, font=FONT_S).grid(row=jr, column=2, padx=(8, 8),
+                                                             pady=1)
+        self._refresh_jira_status()
         self.username_entry.bind("<Return>", lambda _e: self._save_username())
         self.protected_entry.bind("<Return>", lambda _e: self._save_protected())
         grid.columnconfigure(3, minsize=170)
@@ -3999,6 +4253,17 @@ class App(tk.Tk):
         self.protected_status.config(
             text="✓ main, master" + (f" + {len(extra)} more" if extra else " (always)"),
             fg=PAL["good"])
+
+    def _open_jira_setup(self):
+        JiraDialog(self, on_saved=self._refresh_jira_status)
+
+    def _refresh_jira_status(self):
+        s = JIRA.get_settings()
+        why = JIRA.problem(s)
+        self.jira_summary.config(
+            text=(f"✓ {s['url']}" + (f" · {s['email']}" if s["email"] else " · token")
+                  if not why else "Not set - needed only to review against Jira IDs"),
+            fg=PAL["good"] if not why else PAL["muted"])
 
     def _save_gitlab_token(self):
         GL.set_token(self.gitlab_token_var.get())
@@ -4191,8 +4456,11 @@ class App(tk.Tk):
         else:
             held = rq.held_count
             last = rq.events[-1] if rq.events else ""
-            text = ("✓ On" + (f" · running {held} request{'' if held == 1 else 's'}"
-                              if held else " · waiting for requests")
+            kinds = RQ.accepted_types(rq.settings)
+            takes = ("" if len(kinds) != 1 else " · pull requests only"
+                     if kinds == (RQ.TYPE_PR,) else " · documents only")
+            text = ("✓ On" + takes + (f" · running {held} request{'' if held == 1 else 's'}"
+                                      if held else " · waiting for requests")
                     + (f"  ·  {last}" if last else ""))
             colour = PAL["good"]
         self.queue_status.config(text=text[:240], fg=colour)
@@ -4355,7 +4623,7 @@ class App(tk.Tk):
         self.model_picker = Picker(mi, title="SELECT MODEL", empty_label="Default model",
                                    group_key=None, empty_hint="Loading models…")
         self.model_picker.pack(fill="x", pady=(6, 4))
-        self.model_picker.set_custom(DEFAULT_MODEL)
+        self.model_picker.set_custom(gui_default_model())
         self.rev_var = tk.BooleanVar(value=True)
         self.upd_var = tk.BooleanVar(value=True)
         self.syn_var = tk.BooleanVar(value=True)
@@ -5235,6 +5503,15 @@ class App(tk.Tk):
                 del self.rows[job_id]
         running, finished = [], []
         query = self._search_query(self.jobs_search)
+        if query and query != self._disk_searched:
+            # An older job, no longer in the list, is still on disk: a search for its
+            # job ID brings it back (once per query, not on every repaint).
+            self._disk_searched = query
+            if not any(j.matches(query) for j in self.manager.jobs.values()):
+                try:
+                    self.manager.load_matching(query)
+                except Exception:  # noqa: BLE001
+                    pass
         counts = {"pr": 0, "docs": 0}
         for job in self.manager.jobs.values():
             row = self.rows.get(job.id)
@@ -5847,13 +6124,33 @@ class App(tk.Tk):
         if self.selected_job_id is not None:
             self._retry_job(self.selected_job_id)
 
+    def _clear_jobs(self):
+        """Clear all: every finished job of the tab showing, from the list and from disk."""
+        kind = self.jobs_kind
+        _tab, _one, many = self._KIND_NAMES[kind]
+        running = sum(1 for j in self.manager.jobs.values()
+                      if j.is_active and self._kind_of_job(j) == kind)
+        if not ask_confirm(
+                self, "Clear all",
+                f"Remove every finished {many[:-1]} from the list and delete it from this "
+                f"machine - its output, verdict and chat - including older ones not shown? "
+                f"Their job IDs can no longer be looked up here."
+                + (f"\n\n{running} running or queued {_one if running == 1 else many} "
+                   f"{'is' if running == 1 else 'are'} kept." if running else ""),
+                confirm="Clear all", cancel="Keep them", tone="bad"):
+            return
+        self.manager.clear_finished(kind)
+        self._disk_searched = ""
+        self._refresh_jobs_list()
+        self._refresh_pill()
+
     def _remove_job(self, job_id):
         job = self.manager.jobs.get(job_id)
         if job is not None and job.is_active and not ask_confirm(
                 self, "Stop and remove",
                 f"{job.label} is still running.\n\nStopping it terminates the "
                 f"reviewer and git processes it started. Its log and verdict are "
-                f"discarded - PRISM keeps nothing on disk.",
+                f"deleted from this machine too.",
                 confirm="Stop and remove", cancel="Keep it", tone="bad"):
             return
         self.manager.remove(job_id)
@@ -6031,9 +6328,41 @@ class App(tk.Tk):
         self._render_log(job)
 
     # ---------------- the pump ----------------
+    def _restore_jobs(self):
+        """Tidy old job folders, then list the recent jobs again. Never fatal."""
+        self._job_keep = JS.settings()
+        try:
+            keep = self._job_keep
+            self.job_store.prune(keep["keep_days"], keep["keep_max"])
+            self.manager.restore(keep["restore"])
+        except Exception:  # noqa: BLE001 - an unreadable folder must not stop PRISM
+            pass
+
+    def _flush_jobs(self, force=False):
+        """Save what changed (at most about once a second) and drop finished jobs'
+        transcripts from memory while they are off screen."""
+        now = time.time()
+        if not force and now - self._flushed_at < 1.0:
+            return
+        self._flushed_at = now
+        try:
+            self.manager.flush()
+            on_screen = self.selected_job_id if self.screen is self.detail_screen else None
+            self.manager.unload_idle(keep=on_screen)
+            # A long session does not pile finished jobs up in memory: the list keeps the
+            # newest, the rest stay on disk (a job-ID search brings one back). Not while
+            # a search is showing older ones.
+            if not self._search_query(self.jobs_search) and \
+                    self.manager.trim(self._job_keep["restore"], keep=on_screen):
+                if self.screen is self.jobs_screen:
+                    self._refresh_jobs_list()
+        except Exception:  # noqa: BLE001
+            pass
+
     def _drain_logs(self):
         try:
             self._drain_once()
+            self._flush_jobs()
             self._drain_codegen()
             self._drain_queue()
             self._poll_cli()
@@ -6063,28 +6392,30 @@ class App(tk.Tk):
         # back to it for another PRISM, rather than being read as stopped by a person.
         self.review_queue.stop()
         self.manager.stop_all()
+        try:
+            self.manager.close()      # saved as they are; running ones read "interrupted"
+        except Exception:  # noqa: BLE001
+            pass
         if self.codegen is not None:
             self.codegen.stop()
         self.destroy()
 
     def _confirm_quit(self):
-        """Ask before discarding work, since closing discards all of it.
+        """Ask before closing only when it would stop work.
 
-        PRISM keeps nothing on disk, so the window is the only place a verdict
-        or a transcript exists. Closing it is therefore destructive in a way a
-        window close usually is not, and the prompt says exactly what goes.
+        Jobs are kept on disk (~/.prism/jobs), so a finished job's verdict, output and
+        conversation come back next time: closing loses nothing of them. A running job
+        is stopped, though, and its git and reviewer processes ended - that is what the
+        prompt is for.
         """
         active = self.manager.active_jobs()
-        finished = [j for j in self.manager.jobs.values() if j.is_terminal]
-        if not active and not finished:
+        if not active:
             return True            # nothing to lose; don't nag
-        lines = ["PRISM is stateless - nothing is saved to disk, so closing "
-                 "this window discards everything below."]
-        if active:
-            started = "it started" if len(active) == 1 else "they started"
-            lines.append(f"• {_plural(len(active), 'unfinished job')} will be "
-                         f"stopped, and the reviewer and git processes "
-                         f"{started} terminated.")
+        started = "it started" if len(active) == 1 else "they started"
+        lines = [f"• {_plural(len(active), 'unfinished job')} will be stopped, and the "
+                 f"reviewer and git processes {started} ended. "
+                 f"{'It comes' if len(active) == 1 else 'They come'} back next time as "
+                 f"stopped, ready to retry."]
         # A job past the review stage may be mid-write; worth calling out
         # separately because that is the only case with an effect outside PRISM.
         writing = [j for j in active
@@ -6095,15 +6426,10 @@ class App(tk.Tk):
             lines.append(f"• {len(writing)} of them {verb} updating a PR description "
                          f"or merging. Stopping is checked between steps, so a call "
                          f"already in flight with AWS may still complete.")
-        if finished:
-            whose = "its verdict and conversation" if len(finished) == 1 \
-                else "their verdicts and conversations"
-            lines.append(f"• {_plural(len(finished), 'finished job')} will be "
-                         f"discarded, including {whose}.")
+        lines.append("Finished jobs are saved and come back when you open PRISM again.")
         lines.append("Do you still want to quit?")
         return ask_confirm(self, "Quit PRISM?", "\n\n".join(lines),
-                           confirm="Quit and discard", cancel="Stay open",
-                           tone="bad")
+                           confirm="Stop and quit", cancel="Stay open", tone="bad")
 
     def _drain_once(self):
         touched = False
@@ -6254,6 +6580,8 @@ class App(tk.Tk):
                 if not self.agent_panel.winfo_manager():
                     self.agent_panel.pack(fill="x", pady=(0, 6), before=self._log_card)
                     self._repaint(self.agent_panel)
+            # Waiting for a person holds no slot: the next queued job starts now.
+            self.manager.pump()
             return True
         if kind in ("done", "stopped", "error"):
             if kind == "done":

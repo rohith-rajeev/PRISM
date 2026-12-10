@@ -142,16 +142,42 @@ def approval_note(scale=None, approval=None, impact=None, protected=None):
     return head + (f": {tail}." if tail else ".")
 
 
-def _post(webhook_url, card, card_id, emit, what):
-    """POST one card. Best-effort, never raises; True when Google Chat accepted it."""
-    body = json.dumps({"cardsV2": [{"cardId": card_id, "card": card}]})
+# A Google Chat thread, as the chat bot hands it over in a queued request.
+_THREAD_RE = re.compile(r"^spaces/[A-Za-z0-9_-]{1,128}/threads/[A-Za-z0-9_-]{1,128}$")
+# A Chat user, for an @mention: "users/123456789".
+_USER_RE = re.compile(r"^users/[0-9]{1,40}$")
+
+
+def valid_thread(thread):
+    return isinstance(thread, str) and bool(_THREAD_RE.match(thread))
+
+
+def valid_user(user):
+    return isinstance(user, str) and bool(_USER_RE.match(user))
+
+
+def _send(webhook_url, message, emit, what, thread=""):
+    """POST one message. Best-effort, never raises; True when Google Chat accepted it.
+
+    With `thread` (a queued request's chat thread) the message answers in that thread,
+    so whoever asked sees it under their own request. A webhook can only answer in its
+    own space: should Chat refuse the thread, the message is posted again without it.
+    """
+    url = webhook_url
+    body = dict(message)
+    if valid_thread(thread):
+        url += ("&" if "?" in url else "?") + \
+            "messageReplyOption=REPLY_MESSAGE_FALLBACK_TO_NEW_THREAD"
+        body["thread"] = {"name": thread}
     req = urllib.request.Request(
-        webhook_url, data=body.encode("utf-8"), method="POST",
+        url, data=json.dumps(body).encode("utf-8"), method="POST",
         headers={"Content-Type": "application/json; charset=UTF-8"})
     try:
         with urllib.request.urlopen(req, timeout=POST_TIMEOUT, context=_ssl_context()):
             pass
     except urllib.error.HTTPError as exc:
+        if "thread" in body and exc.code in (400, 403, 404):
+            return _send(webhook_url, message, emit, what)
         if emit:
             emit(f"⚠ Google Chat rejected the notification "
                  f"({exc.code}: {exc.reason}).")
@@ -165,6 +191,18 @@ def _post(webhook_url, card, card_id, emit, what):
     return True
 
 
+def _post(webhook_url, card, card_id, emit, what, thread=""):
+    return _send(webhook_url, {"cardsV2": [{"cardId": card_id, "card": card}]}, emit, what,
+                 thread)
+
+
+def post_text(webhook_url, text, emit=None, thread="", what="a message"):
+    """Best-effort POST of a plain text message (Chat formatting, @mentions). Never raises."""
+    if not webhook_url or not (text or "").strip():
+        return False
+    return _send(webhook_url, {"text": text}, emit, what, thread)
+
+
 def post_summary(webhook_url, emit=None, **card_kwargs):
     """Best-effort POST of the summary card. Never raises.
 
@@ -175,10 +213,11 @@ def post_summary(webhook_url, emit=None, **card_kwargs):
     """
     if not webhook_url:
         return False
+    thread = card_kwargs.pop("thread", "")
     card = build_card(repo_name=card_kwargs.pop("repo_name"),
                       pr_id=card_kwargs.pop("pr_id"),
                       do_review=card_kwargs.pop("do_review"), **card_kwargs)
-    return _post(webhook_url, card, "prism-summary", emit, "summary")
+    return _post(webhook_url, card, "prism-summary", emit, "summary", thread)
 
 
 # ---- document reviews ----------------------------------------------------------
@@ -371,10 +410,131 @@ def post_doc_summary(webhook_url, emit=None, **card_kwargs):
     """Best-effort POST of the document-review card. Never raises, like post_summary."""
     if not webhook_url:
         return False
+    thread = card_kwargs.pop("thread", "")
     try:
         card = build_doc_card(**card_kwargs)
     except Exception as exc:  # noqa: BLE001 - a malformed notice must not fail a finished review
         if emit:
             emit(f"⚠ Could not build the Google Chat notification: {exc}")
         return False
-    return _post(webhook_url, card, "prism-doc-summary", emit, "document review summary")
+    return _post(webhook_url, card, "prism-doc-summary", emit, "document review summary",
+                 thread)
+
+
+# ---- a run that could not be done ----------------------------------------------
+# A run that fails because of the request or the repository - the pull request or a
+# branch is not there, access is refused, the branches conflict, a Jira ticket cannot
+# be read - is news for whoever asked: they are the one who can fix it. A failure of
+# PRISM itself (the engine, the model, this machine's set-up, a bug) is not: it is
+# shown to the person running PRISM in the job, and is no business of the chat.
+
+# Checked first: wording that means the failure is PRISM's own, whatever else it says.
+_OWN_FAILURE = re.compile(
+    r"review run failed|engine|opencode|bundled agent|\bagent\b|prism doctor|"
+    r"aws cli \(`aws`\) was not found|local clone path not found|"
+    r"no choice recorded|unsupported host|could not write a review copy|"
+    r"too many review copies|refusing to write|did not examine", re.I)
+
+# (what the chat is told, wording that shows it). First match wins.
+_REQUEST_FAILURES = (
+    ("The pull request was not found",
+     re.compile(r"pullrequestdoesnotexist|pull ?request\S* (?:\S+ )?(?:does not exist|"
+                r"was not found|not found)|merge request\S* (?:\S+ )?not found", re.I)),
+    ("The repository was not found",
+     re.compile(r"repositorydoesnotexist|repository\S* (?:\S+ )?(?:does not exist|"
+                r"was not found)|404 project not found", re.I)),
+    ("A branch was not found",
+     re.compile(r"couldn'?t find remote ref|could not find remote ref|no longer exists|"
+                r"branch\S* (?:'[^']*' )?(?:was )?not found|unknown revision|"
+                r"invalid reference|not a valid ref|not our ref", re.I)),
+    ("Access was refused",
+     re.compile(r"accessdenied|access denied|not authori[sz]ed|unauthori[sz]ed|"
+                r"permission denied|forbidden|\b40[13]\b|credentials|expiredtoken|"
+                r"token has expired|security token", re.I)),
+    ("The branches conflict",
+     re.compile(r"merge conflict|\bconflict", re.I)),
+    ("A Jira ticket could not be read",
+     re.compile(r"\bjira\b", re.I)),
+    ("The documents or requirements could not be read",
+     re.compile(r"pre-flight check failed|no document could be|requirement folder", re.I)),
+    ("The pull request's code could not be fetched",
+     re.compile(r"could not fetch|fetch timed out|could not resolve host", re.I)),
+)
+
+_SECRETS = (
+    (re.compile(r"(https?://)[^/\s:@]+:[^/\s@]+@"), r"\1"),          # user:pass@ in a URL
+    (re.compile(r"\bglpat-[\w-]{10,}"), "<redacted>"),                # GitLab tokens
+    (re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b"), "<redacted>"),     # AWS key ids
+    (re.compile(r"(?i)\b(token|password|secret|authorization)\b(\s*[=:]\s*)\S+"),
+     r"\1\2<redacted>"),
+    (re.compile(r"(?:/home|/Users)/[^/\s]+|[A-Za-z]:\\Users\\[^\\\s]+"), "~"),
+)
+PROBLEM_MAX = 500
+
+
+def request_problem(exc):
+    """(headline, detail) for a failure the requester should hear about, else None.
+
+    Only an ordinary RuntimeError - how PRISM reports a failure it understood - counts;
+    any other exception is a bug in PRISM, and a stop is not a failure.
+    """
+    if not isinstance(exc, RuntimeError) or type(exc).__name__ in ("Cancelled",
+                                                                    "NothingToReview"):
+        return None
+    text = str(exc or "")
+    if not text.strip() or _OWN_FAILURE.search(text):
+        return None
+    for headline, pattern in _REQUEST_FAILURES:
+        if pattern.search(text):
+            return headline, clean_problem(text)
+    return None
+
+
+def clean_problem(text, limit=PROBLEM_MAX):
+    """The error as the chat may see it: no credentials, no home folders, short."""
+    text = str(text or "")
+    for pattern, repl in _SECRETS:
+        text = pattern.sub(repl, text)
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    text = " ".join(lines)
+    return text if len(text) <= limit else text[:limit - 1].rsplit(" ", 1)[0] + " …"
+
+
+def build_failure_card(title, subtitle, headline, detail, reviewer=None, job_id=None,
+                       source=None, dest=None):
+    """A card that cannot be mistaken for a verdict: what was asked, that it could
+    not be done, why, and the job to look at."""
+    widgets = [_row("Not reviewed", headline, "error")]
+    if source and dest:
+        widgets.append({"decoratedText": {"topLabel": "Branches",
+                                          "text": _esc(f"{source} → {dest}")}})
+    if reviewer:
+        widgets.append({"decoratedText": {"topLabel": "Run by", "text": _esc(reviewer)}})
+    widgets.append({"textParagraph": {"text": _esc(detail)}})
+    tail = [{"textParagraph": {"text": "Nothing was reviewed, written or merged. Fix the "
+                                       "cause and ask again (or retry the job)."}}]
+    if job_id:
+        tail.append({"textParagraph": {
+            "text": f'<font color="#5f6368">Job ID {_esc(job_id)}</font>'}})
+    return {"header": {"title": title, "subtitle": subtitle},
+            "sections": [{"widgets": widgets}, {"widgets": tail}]}
+
+
+def post_failure(webhook_url, exc, emit=None, thread="", **card_kwargs):
+    """Tell the chat a run could not be done, when the cause is the request's.
+
+    Best-effort and never raises, like every post here; True only when a card was
+    accepted. A failure of PRISM's own posts nothing (see request_problem).
+    """
+    if not webhook_url:
+        return False
+    try:
+        found = request_problem(exc)
+        if found is None:
+            return False
+        card = build_failure_card(headline=found[0], detail=found[1], **card_kwargs)
+    except Exception as e:  # noqa: BLE001
+        if emit:
+            emit(f"⚠ Could not build the Google Chat notification: {e}")
+        return False
+    return _post(webhook_url, card, "prism-failure", emit, "the failure", thread)

@@ -239,7 +239,7 @@ class HumanApprovalFlagged(PrBase):
 
     def card_note(self):
         card = N.build_card(**{k: v for k, v in self.posted[-1].items()
-                               if k not in ("emit",)})
+                               if k not in ("emit", "thread")})
         return [w["decoratedText"] for sec in card["sections"] for w in sec["widgets"]
                 if "decoratedText" in w and w["decoratedText"].get("startIcon", {})
                 .get("materialIcon", {}).get("name") == "warning"]
