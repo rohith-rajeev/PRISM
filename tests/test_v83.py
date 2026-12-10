@@ -565,5 +565,25 @@ class FailureCards(unittest.TestCase):
             self.assertIn(needle, card)
 
 
+
+# ---- two jobs can always be working ---------------------------------------------------------
+class TwoWorking(unittest.TestCase):
+    def test_a_job_waiting_for_a_person_does_not_hold_a_slot(self):
+        m = J.JobManager(queue.Queue())
+        m._launch = lambda job: setattr(job, "status", J.RUNNING)
+        a, b, c = (m.create(J.JobSpec(project_dir="/p", repo_name="r", pr_id=str(n)))
+                   for n in (1, 2, 3))
+        m.pump()
+        self.assertEqual([j.status for j in (a, b, c)], [J.RUNNING, J.RUNNING, J.QUEUED])
+        a.status = J.NEEDS_INPUT          # e.g. a merge into main waits for approval
+        m.pump()
+        self.assertEqual(c.status, J.RUNNING, "two jobs are working again")
+        self.assertEqual(m.running_count, 2)
+        b.status = J.STOPPING             # still winding down: still holds its slot
+        d = m.create(J.JobSpec(project_dir="/p", repo_name="r", pr_id="4"))
+        m.pump()
+        self.assertEqual(d.status, J.QUEUED)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

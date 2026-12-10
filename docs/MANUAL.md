@@ -391,7 +391,11 @@ desktop chat shares the same conversation); `prism chat <job id> --new` starts o
 ## Running several PRs at once
 
 Create as many jobs as you like. **Two run at a time**; the rest wait their
-turn and start automatically.
+turn and start automatically. A job that is waiting for you (**Needs input** - a
+question, or a merge into a protected branch to approve) does not count: the next
+job starts meanwhile, so two are always working, and the waiting one carries on as
+soon as you answer. Jobs from the queue and from the window share the two; a
+command-line job runs on its own.
 
 The jobs list shows every job at a glance. Pull-request reviews and document
 reviews are listed apart: pick **Pull requests** or **Document reviews** above the
