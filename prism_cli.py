@@ -29,6 +29,7 @@ import signal
 import subprocess
 import sys
 import threading
+import webbrowser
 import time
 from pathlib import Path
 
@@ -39,6 +40,7 @@ import chatsources as CHS  # noqa: E402
 import cli_jobs as CJ  # noqa: E402
 import diagnostics as DG  # noqa: E402
 import docreview as DR  # noqa: E402
+import gdocs as GDOCS  # noqa: E402
 import gitlab as GL  # noqa: E402
 import jobs as J  # noqa: E402
 import jobid  # noqa: E402
@@ -57,7 +59,7 @@ PROG = "prism"
 # Words the first argument can be. The desktop binary uses this to decide
 # whether it was started as a command or as the application.
 COMMANDS = ("run", "docs", "jobs", "logs", "stop", "retry", "ask", "chat", "rm", "models",
-            "repos",
+            "repos", "gdocs",
             "doctor", "export", "config", "man", "version", "update", "help")
 
 EXIT_OK, EXIT_ERROR, EXIT_USAGE, EXIT_STOPPED = 0, 1, 2, 130
@@ -471,6 +473,12 @@ def build_docs_spec(args, cfg=None, cwd=None):
         raise UsageError(str(e))
     if jira_ids and JIRA.problem():
         raise UsageError(JIRA.problem())
+    try:
+        gdoc_ids = GDOCS.parse_ids(list(getattr(args, "gdoc", None) or []))
+    except ValueError as e:
+        raise UsageError(str(e))
+    if gdoc_ids and GDOCS.problem():
+        raise UsageError(GDOCS.problem())
 
     def flag(cli_value, key):
         return cfg[key] if cli_value is None else cli_value
@@ -492,6 +500,7 @@ def build_docs_spec(args, cfg=None, cwd=None):
         project_dir=str(base) if any(t.has_repo for t in targets) or is_repo or subs
         else (str(start) if args.path else ""),
         targets=tuple(targets), requirements_path=requirements, jira_ids=jira_ids,
+        gdoc_ids=gdoc_ids,
         persona=persona, model=args.model or cfg["model"] or None, do_commit=do_commit,
         do_push=flag(args.push, "push") and do_commit, dry_run=flag(args.dry_run, "dry_run"),
         custom_instructions=(instructions or "").strip(), origin="cli",
@@ -823,6 +832,11 @@ def _add_docs_options(p):
                         "repeat or separate with commas for several. PRISM reads it "
                         "read-only before the review. Enough on its own, or together with "
                         "--requirements. Needs jira_url and jira_token (prism config set)")
+    p.add_argument("--gdoc", metavar="LINK", action="append",
+                   help="optional: a Google Docs document holding requirements the documents "
+                        "must satisfy (its docs.google.com/document/d/… link); repeat or "
+                        "separate with commas for several. PRISM reads it read-only before "
+                        "the review. Needs a Google sign-in: prism gdocs sign-in <email>")
     p.add_argument("--model", help="reviewer model, e.g. anthropic/claude-sonnet-5-5")
     for flag, dest, what in (("commit", "commit", "commit the review comments to the branch"),
                              ("push", "push", "push the commit to the remote")):
@@ -946,6 +960,16 @@ def build_parser():
                     help="where to save it (default: the current folder)")
     ex.add_argument("--no-checks", action="store_true",
                     help="skip the network setup checks (faster, less useful)")
+
+    g = sub.add_parser(
+        "gdocs", help="read-only Google Docs access, for reviews checked against them",
+        description="status: what is set up. client <file>: load the sign-in app's client "
+                    "file (a Desktop app OAuth client from your Google Cloud project). "
+                    "sign-in <email>: sign in in the browser as that Google account. "
+                    "check: renew the sign-in now. sign-out: withdraw PRISM's access.")
+    g.add_argument("action", nargs="?", default="status",
+                   choices=("status", "client", "sign-in", "check", "sign-out"))
+    g.add_argument("value", nargs="?", help="the client file, or the email to sign in with")
 
     rp = sub.add_parser("repos", help="show the git clones PRISM finds in a folder")
     rp.add_argument("path", nargs="?", default=".")
@@ -1418,6 +1442,60 @@ def cmd_repos(args):
     return EXIT_OK
 
 
+def cmd_gdocs(args):
+    """Google Docs access: always read-only (gdocs.py asks for documents.readonly only)."""
+    action = args.action
+    try:
+        if action == "client":
+            if not args.value:
+                raise UsageError(f"Give the downloaded client file: {PROG} gdocs client <file>")
+            path = Path(native_path(args.value))
+            try:
+                text = path.read_text(encoding="utf-8")
+            except OSError as e:
+                raise UsageError(f"Cannot read {path}: {e.strerror or e}")
+            try:
+                client = GDOCS.set_client(text)
+            except ValueError as e:
+                raise UsageError(str(e))
+            print(f"Sign-in app saved ({client['client_id'][:12]}…). "
+                  f"Next: {PROG} gdocs sign-in <your Google email>")
+            return EXIT_OK
+        if action == "sign-in":
+            email = args.value or GDOCS.get_settings()["email"]
+
+            def show(url):
+                print("Opening the browser to sign in. If it does not open, visit:\n  "
+                      + url, flush=True)
+                webbrowser.open(url)
+            flow = GDOCS.SignIn(email, open_browser=show)
+            try:
+                who = flow.run()
+            except KeyboardInterrupt:
+                flow.cancel()
+                print("Sign-in cancelled.", file=sys.stderr)
+                return EXIT_STOPPED
+            print(f"Signed in as {who}. PRISM can read Google Docs (read-only).")
+            return EXIT_OK
+        if action == "check":
+            print(f"Signed in as {GDOCS.check()}. PRISM can read Google Docs (read-only).")
+            return EXIT_OK
+        if action == "sign-out":
+            GDOCS.sign_out()
+            print("Signed out: PRISM's Google access is withdrawn on this machine.")
+            return EXIT_OK
+    except GDOCS.GDocsError as e:
+        print(f"{PROG}: {e}", file=sys.stderr)
+        return EXIT_ERROR
+    s = GDOCS.get_settings()
+    print(f"{'client':<13} {s['client_id'][:12] + '…' if s['client_id'] else '-'}")
+    print(f"{'email':<13} {s['email'] or '-'}")
+    print(f"{'signed in':<13} {s['signed_in_as'] or '-'}")
+    why = GDOCS.problem(s)
+    print(f"{'status':<13} {'ready (read-only)' if not why else why}")
+    return EXIT_OK
+
+
 def _parse_bool(text):
     value = (text or "").strip().lower()
     if value in ("1", "true", "yes", "on"):
@@ -1459,6 +1537,8 @@ def cmd_config(args):
         print(f"{'jira_url':<13} {jira['url'] or '-'}")
         print(f"{'jira_email':<13} {jira['email'] or '-'}")
         print(f"{'jira_token':<13} {GL.mask(jira['token']) if jira['token'] else '-'}")
+        gd = GDOCS.get_settings()
+        print(f"{'gdocs':<13} {gd['signed_in_as'] or '-'} ({PROG} gdocs for more)")
         return EXIT_OK
     key = (args.key or "").replace("-", "_")
     if key not in CONFIG_KEYS_HELP:
@@ -1598,7 +1678,7 @@ HANDLERS = {"run": cmd_run, "jobs": cmd_jobs, "logs": cmd_logs, "stop": cmd_stop
             "docs": cmd_docs, "retry": cmd_retry, "ask": cmd_ask, "chat": cmd_chat, "rm": cmd_rm,
             "models": cmd_models,
             "doctor": cmd_doctor, "export": cmd_export,
-            "repos": cmd_repos, "config": cmd_config, "man": cmd_man,
+            "repos": cmd_repos, "config": cmd_config, "gdocs": cmd_gdocs, "man": cmd_man,
             "update": cmd_update}
 
 

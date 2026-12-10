@@ -1,3 +1,6 @@
+# Creds
+creds/
+
 # --- desktop build output (PyInstaller) ---
 build/
 dist/
