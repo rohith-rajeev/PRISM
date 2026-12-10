@@ -4,6 +4,16 @@ What changed in each release, for people using PRISM - not a commit log.
 This file is what the in-app "check for updates" screen shows for a new
 release, so keep entries short and about what you'd actually notice.
 
+## v8.4
+
+- **One message when a review is picked up, none before.** The chat bot no longer posts
+  a "Review request queued" card. The PRISM that takes the request posts a single
+  *Review request picked up* card in its thread instead, with everything the old card
+  had (what is reviewed, who asked, the reference) plus who is reviewing it, on which
+  machine, and the job IDs. Then the verdict, as before.
+- **A reminder that PRISM is an AI.** A faint line at the bottom of the window says
+  PRISM can make mistakes, so check what it finds.
+
 ## v8.3
 
 - **Stronger pull-request reviews.** Every changed file is reviewed - none is skipped

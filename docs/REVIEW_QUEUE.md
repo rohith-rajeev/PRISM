@@ -182,8 +182,10 @@ For the bot (any language), the essentials are:
    `owner` set to the same for a document review.
 3. Sign it: serialise the payload to JSON text once, compute the HMAC over
    `"prism.review-request.v1\n" + text`, and send that same text as `payload`.
-4. Hand it to the queue (through your ingest endpoint), and reply in the chat
-   thread with the outcome.
+4. Hand it to the queue (through your ingest endpoint). Once it is queued, say
+   **nothing**: the request message is already in the chat, and the PRISM that
+   takes it replies in its thread (see *Who picked it up*). Reply only when the
+   request could not be queued (refused, or the queue unreachable).
 
 ## What PRISM does with a message
 
@@ -211,10 +213,14 @@ updated, but **not merged** unless the user ticked *Merge approved pull requests
 from the queue* in Set up. A request can never ask for more than that.
 
 **Who picked it up.** When a client takes a request that carries `chat_thread`, it
-posts a reply in that thread through its own Google Chat webhook (the pull-request
-webhook for `pr-review`, the document one for `doc-review`): the requester mentioned,
-*picked up by* the reviewer's name, contact (Set up → Your contact, else git
-`user.email`) and machine, what is being reviewed and the job IDs. The job ID is
+posts one *Review request picked up* card in that thread through its own Google Chat
+webhook (the pull-request webhook for `pr-review`, the document one for
+`doc-review`), with the requester mentioned above it. The card has everything
+about the request - what is being reviewed (pull requests, or each repository's
+branch and documents), any Jira tickets, who asked and the `request_id` reference -
+and who is reviewing it: the reviewer's name, contact (Set up → Your contact, else
+git `user.email`) and machine, and the job IDs. It is the first message the chat
+gets after the request itself; the bot does not confirm the queueing. The job ID is
 the key to the job on that machine, where jobs are kept on disk. The cards posted
 when the review finishes go to the same thread, and so does a *Not reviewed* card
 when the run fails for a reason the requester can fix (the pull request or a branch

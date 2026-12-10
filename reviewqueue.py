@@ -35,6 +35,7 @@ import collections
 import functools
 import hashlib
 import hmac
+import html
 import json
 import os
 import queue
@@ -557,25 +558,58 @@ def reviewer_identity(settings, git_email=_git_email, hostname=socket.gethostnam
 
 
 def picked_up_text(req, jobs, identity, already=False):
-    """The chat message that says who took a request, and the job IDs to ask about.
+    """One line for the requester, above the card: the @mention and who took it."""
+    name, contact, _machine = identity
+    mention = f"<{req.requested_by_id}> " if req.requested_by_id else ""
+    return (f"{mention}Your {'pull-request' if req.type == TYPE_PR else 'document'} review "
+            f"was picked up by *{name}*" + (f" ({contact})" if contact else "")
+            + (" - it was already being reviewed there." if already else "."))
 
+
+def _target_name(target):
+    return {"BE": "Backend", "FE": "Frontend"}.get(target, target)
+
+
+def picked_up_message(req, jobs, identity, already=False):
+    """The one chat message a request gets when a PRISM takes it.
+
+    It replaces the bot's old "Review request queued" card, so it carries everything
+    that said - what is to be reviewed, who asked, the reference - and what only the
+    taking PRISM knows: who is reviewing it, where, and the job IDs to ask about.
     `jobs` is [(what, job ID)] - one per pull request, or one for the documents.
     """
     name, contact, machine = identity
-    who = f"*{name}*" + (f" ({contact})" if contact else "")
-    where = f" on `{machine}`" if machine else ""
-    mention = f"<{req.requested_by_id}> " if req.requested_by_id else ""
-    head = (f"{mention}🔎 Your {'pull-request' if req.type == TYPE_PR else 'document'} "
-            f"review was picked up by {who}{where}"
-            + (" - it was already being reviewed there." if already else "."))
-    lines = [head]
-    for what, job_id in jobs:
-        lines.append(f"• {what} → job ID `{job_id}`")
+
+    def row(icon, label, text):
+        return {"decoratedText": {"startIcon": {"materialIcon": {"name": icon}},
+                                  "topLabel": label, "text": html.escape(str(text)),
+                                  "wrapText": True}}
+    if req.type == TYPE_PR:
+        items = [f"{_target_name(i.target)} #{i.pr_id}" for i in req.pull_requests]
+        subtitle = "Pull request review · " + ", ".join(items)
+        rows = [row("merge", "Pull request", item) for item in items]
+    else:
+        subtitle = "Document review"
+        rows = [row("description", f"{_target_name(d.target)} · {d.branch}",
+                    ", ".join(d.files)) for d in req.documents]
     if req.jira_ids:
-        lines.append(f"• Checked against Jira {', '.join(req.jira_ids)}")
-    lines.append(f"Questions about it: ask {name}, quoting the job ID. The result is "
-                 f"posted when the review finishes.")
-    return "\n".join(lines)
+        rows.append(row("assignment", "Requirements (Jira)", ", ".join(req.jira_ids)))
+    rows.append(row("person", "Requested by", req.requested_by or "-"))
+    rows.append(row("how_to_reg", "Reviewer",
+                    name + (f" ({contact})" if contact else "")
+                    + (f" · {machine}" if machine else "")))
+    for what, job_id in jobs:
+        rows.append(row("work", "Job ID" + ("" if len(jobs) == 1 else f" · {what}"),
+                        job_id))
+    rows.append(row("schedule", "Next step",
+                    ("Already being reviewed on this machine; " if already else "")
+                    + f"the result is posted in this thread when the review finishes. "
+                      f"Questions: ask {name}, quoting the job ID."))
+    rows.append(row("tag", "Reference", req.request_id[:18]))
+    card = {"header": {"title": "Review request picked up", "subtitle": subtitle},
+            "sections": [{"widgets": rows}]}
+    return {"text": picked_up_text(req, jobs, identity, already),
+            "cardsV2": [{"cardId": "prism-picked-up", "card": card}]}
 
 
 def _job_what(spec):
@@ -701,8 +735,8 @@ class QueueConsumer:
         self.key = key if key is not None else get_key()
         self.sqs = sqs or SqsCli()
         # Injectable so tests never post to Google Chat.
-        self._post = post or (lambda hook, text, thread="", what="": notifier.post_text(
-            hook, text, thread=thread, what=what))
+        self._post = post or (lambda hook, message, thread="", what="":
+                              notifier.post_message(hook, message, thread=thread, what=what))
         self.done = done if done is not None else DoneStore(clock=clock)
         self._log = log or (lambda msg: None)
         self.clock = clock
@@ -970,8 +1004,8 @@ class QueueConsumer:
             return
         with self._lock:
             settings = dict(self.settings)
-        text = picked_up_text(req, listed, reviewer_identity(settings), already)
-        ok = self._post(hook, text, thread=req.chat_thread, what="the picked-up notice")
+        message = picked_up_message(req, listed, reviewer_identity(settings), already)
+        ok = self._post(hook, message, thread=req.chat_thread, what="the picked-up notice")
         if not ok:
             self.note("Could not tell the chat who took the request (see the webhook in Help).")
 
