@@ -93,9 +93,15 @@ class PickedUp(Consumer):
     def setUp(self):
         super().setUp()
         self.posted = []
-        self.rq._post = lambda hook, text, thread="", what="": self.posted.append(
-            (hook, text, thread)) or True
+        self.rq._post = lambda hook, message, thread="", what="": self.posted.append(
+            (hook, message, thread)) or True
         C.set_username("Sam")
+        # Never this machine's own git email or host name in a test.
+        real = RQ.reviewer_identity
+        patch = mock.patch.object(RQ, "reviewer_identity", lambda settings, **k: real(
+            settings, **(k or {"git_email": lambda: "", "hostname": lambda: "box-1"})))
+        patch.start()
+        self.addCleanup(patch.stop)
         C.set_webhook_url("https://chat.example/pr?key=k")
         C.set_docs_webhook_url("https://chat.example/docs?key=k")
 
@@ -115,13 +121,17 @@ class PickedUp(Consumer):
                                                requested_by_id="users/42")))
         self.rq.pump(self.manager)
         self.rq._drain_ops()
-        (hook, text, thread) = self.posted[0]
+        (hook, message, thread) = self.posted[0]
         self.assertEqual((hook, thread), ("https://chat.example/pr?key=k",
                                           "spaces/S/threads/T"))
-        self.assertIn("<users/42>", text)
-        self.assertIn("picked up by *Sam* (sam@example.com)", text)
+        self.assertIn("<users/42>", message["text"])
+        self.assertIn("picked up by *Sam* (sam@example.com)", message["text"])
+        card = json.dumps(message["cardsV2"])
+        for needle in ("Review request picked up", "Backend #214", "Frontend #88",
+                       "Requested by", "Alex", "Reviewer", "Reference", "req-1"):
+            self.assertIn(needle, card)
         for job in self.manager.jobs.values():
-            self.assertIn(job.job_id, text)
+            self.assertIn(job.job_id, card)
             self.assertEqual(job.spec.chat_thread, "spaces/S/threads/T",
                              "the finished card answers in the same thread")
 
@@ -130,6 +140,11 @@ class PickedUp(Consumer):
         self.rq.pump(self.manager)
         self.rq._drain_ops()
         self.assertEqual(self.posted[0][0], "https://chat.example/docs?key=k")
+        card = json.dumps(self.posted[0][1]["cardsV2"], ensure_ascii=False)
+        self.assertIn("Sam · box-1", card)
+        for needle in ("Document review", "Backend · feature/login",
+                       "docs/a.md, docs/b.md", "Frontend · develop", "README.md"):
+            self.assertIn(needle, card)
         C.set_webhook_url("")
         self.take(self.message(self.pr_payload(request_id="req-7"), receipt="r7"))
         self.rq.pump(self.manager)

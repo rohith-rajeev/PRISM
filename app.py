@@ -3648,6 +3648,12 @@ class App(tk.Tk):
         self.version_lb.bind("<Button-1>", lambda _e: self.show_help())
         self.version_lb.bind("<Enter>", lambda e: e.widget.config(fg=PAL["accent"]))
         self.version_lb.bind("<Leave>", lambda e: e.widget.config(fg=PAL["muted"]))
+        # Faint and always there: the verdicts and findings above are an AI's.
+        self.disclaimer_lb = tk.Label(
+            foot, text="PRISM is an AI and can make mistakes. Check its findings before "
+                       "you act on them.", font=FONT_XS, bg=PAL["page"], fg=PAL["muted"],
+            anchor="w")
+        self.disclaimer_lb.pack(side="left", fill="x", expand=True)
 
         # ---- one container, three sibling screens, one mapped at a time ----
         self.container = tk.Frame(root, bg=PAL["page"])
