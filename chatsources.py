@@ -178,8 +178,21 @@ def _jira(spec):
     return out
 
 
+def _gdocs(spec):
+    """The Google Docs the review was given, as PRISM last read them."""
+    import gdocs  # noqa: PLC0415
+    out = []
+    for doc_id in getattr(spec, "gdoc_ids", ()) or ():
+        text = gdocs.cached(doc_id)
+        name = f"Google Doc {gdocs.title_of(doc_id)}"
+        out.append(Source("requirement", name, "Google Docs", text) if text is not None
+                   else Source("requirement", name, "Google Docs",
+                               problem="the document has not been read on this machine"))
+    return out
+
+
 def _requirements(spec, commits):
-    jira = _jira(spec)
+    jira = _jira(spec) + _gdocs(spec)
     raw = (getattr(spec, "requirements_path", "") or "").strip()
     if not raw:
         return jira

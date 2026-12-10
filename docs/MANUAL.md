@@ -304,6 +304,30 @@ it. The token is kept in `~/.prism/jira-token`, readable only by you. A ticket t
 can't be read stops the review before any model time is spent, and says which.
 From a terminal: `prism docs … --jira ABC-123`.
 
+Requirements in Google Docs? Paste the document's link into **Google Docs** under the
+Jira ID - several separated by commas. PRISM reads each document (headings, lists,
+tables and every tab) just before the review, with its link and revision, and reviews
+against it together with any folder and Jira tickets; any one of them is enough. Where
+a Google Doc and a Jira ticket disagree, the ticket's latest comments win and the review
+reports the conflict. Only Google Docs documents are read - not Sheets, Slides or Drive
+files - and PRISM only ever *reads*: it asks Google for read-only access and refuses a
+sign-in that comes back with more. Set it up once in **Help → Google Docs…**:
+
+1. **Load client file…**: the sign-in app, a *Desktop app* OAuth client in your team's
+   Google Cloud project with the **Google Docs API** turned on (it is free; no billing
+   account is needed). Whoever looks after the project downloads its client file
+   (`client_secret_….json`) and shares it with the team.
+2. Enter **your Google email** and click **Sign in**. The browser opens Google's sign-in;
+   the account you sign in with must be that email and verified by Google, or PRISM
+   discards the sign-in. **Check access** confirms it later; **Sign out** withdraws
+   PRISM's access at Google.
+
+PRISM can read only the documents your account can open; one that isn't shared with
+you, or can't be read, stops the review before any model time is spent, and says which.
+The sign-in is kept in `~/.prism/google-token.json`, readable only by you. From a
+terminal: `prism gdocs client <file>`, `prism gdocs sign-in <email>`, then
+`prism docs … --gdoc <link>`.
+
 **7. Choose the stages.** *Commit* and *Push* are on by default; *Push* needs
 *Commit*. *Dry run* reviews but writes, commits, pushes and posts nothing - the
 comments are only in the OUTPUT log.
@@ -544,7 +568,7 @@ Approve, Approve with comments, Request changes, or Block - with the PR
 author, verdict, impact, and whether it merged, each marked with a flat icon.
 A run that **could not be done because of the request** - the pull request or a
 branch isn't there, access to it was refused, the branches conflict, a Jira ticket
-can't be read, a document isn't on its branch - posts a **Not reviewed** card instead:
+or Google Doc can't be read, a document isn't on its branch - posts a **Not reviewed** card instead:
 what was asked, why it failed (credentials and home folders taken out) and the job
 ID, so whoever asked can fix it. A run whose verdict PRISM couldn't parse, or a
 failure of PRISM's own (the engine, the model, this machine's set-up) never posts -
@@ -576,7 +600,8 @@ was stopped. Nothing changes for jobs you start yourself.
 
 **Reviews from the queue**, next to it on the Help screen, is optional and off by
 default. Your team can ask for reviews in Google Chat - *PR review: / - BE: 214 / - FE: 88* for
-pull requests, or the *Doc review: / BE: / - Branch: / - Docs:* template for documents - and
+pull requests, or the *Doc review: / BE: / - Branch: / - Docs:* template for documents, with
+optional *Jira:* and *Google Docs:* lines for the requirements - and
 a chat bot puts each request on a shared queue. Every colleague whose PRISM has this on
 takes requests from it, one at a time and only while their PRISM has room, so the
 work spreads across the team. Each request shows up in your Jobs list marked
@@ -605,8 +630,10 @@ Also in Set up:
   contact and the machine, with the job IDs - so the person who asked knows whom to
   talk to. Left empty, your git `user.email` is used. The finished review cards go to
   the same thread.
-- A document request may name **Jira** tickets; they are read as the requirements,
-  so Jira must be set up (Help → Jira) on a PRISM that takes document requests.
+- A document request may name **Jira** tickets and **Google Docs** (a `Google Docs:`
+  line with their links); they are read as the requirements, so Jira (Help → Jira)
+  and Google Docs (Help → Google Docs) must be set up on a PRISM that takes document
+  requests. A PRISM that isn't hands such a request back for a colleague's that is.
 
 Untick **Take reviews from the queue** whenever you don't want PRISM to take requests:
 it stops taking new ones at once (any already running here finish) and keeps your queue,

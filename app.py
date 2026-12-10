@@ -36,6 +36,7 @@ from orchestrator import (  # noqa: E402
     STAGE_REVIEW, STAGE_DESCRIBE, STAGE_MERGE_CHECK, STAGE_SYNC, STAGE_MERGE,
 )
 import config as CFG  # noqa: E402
+import gdocs as GDOCS  # noqa: E402
 import jiraread as JIRA  # noqa: E402
 import jobstore as JS  # noqa: E402
 import codegen_bridge as IB  # noqa: E402
@@ -1631,6 +1632,202 @@ class JiraDialog(tk.Toplevel):
         self.after(150, poll)
 
 
+class GDocsDialog(tk.Toplevel):
+    """Help → Google Docs…: the sign-in app and the Google account PRISM reads with.
+
+    Read-only: PRISM asks Google for documents.readonly and nothing that can write, and
+    refuses a sign-in that comes back with more (gdocs.py). The sign-in itself happens
+    in the browser; this window waits for it off the UI thread.
+    """
+
+    def __init__(self, parent, on_saved=None):
+        super().__init__(parent)
+        self.withdraw()
+        self.title("Google Docs")
+        self.configure(bg=PAL["page"])
+        self.resizable(False, False)
+        self.transient(parent)
+        self._on_saved = on_saved or (lambda: None)
+        self._flow = None
+        s = GDOCS.get_settings()
+        card = RoundedCard(self, outline_key="accent")
+        card.pack(fill="both", expand=True, padx=10, pady=10)
+        inner = card.inner
+        inner.config(padx=18, pady=14)
+        tk.Label(inner, text="Google Docs (read-only)", font=(_FAMILY, _pt(12), "bold"),
+                 bg=PAL["card"], fg=PAL["text"], anchor="w").pack(fill="x", pady=(0, 4))
+        tk.Label(inner, text="A document review can be checked against requirements in "
+                             "Google Docs: give their links next to Requirements, or a "
+                             "\"Google Docs:\" line in a queued request. PRISM signs in as "
+                             "you, can only read the documents you can open, and never "
+                             "writes to Google Docs or Drive.\n\n"
+                             "1. Load the sign-in app's client file (a Desktop app OAuth "
+                             "client from your team's Google Cloud project, with the Google "
+                             "Docs API turned on - no billing needed).\n"
+                             "2. Enter your Google email and sign in in the browser. The "
+                             "account you sign in with must be that email.",
+                 font=FONT_S, bg=PAL["card"], fg=PAL["muted"], justify="left", anchor="w",
+                 wraplength=520).pack(fill="x")
+        grid = tk.Frame(inner, bg=PAL["card"])
+        grid.pack(fill="x", pady=(12, 0))
+        grid.columnconfigure(1, weight=1)
+        tk.Label(grid, text="Sign-in app", font=FONT_S, bg=PAL["card"], fg=PAL["text"],
+                 width=14, anchor="w").grid(row=0, column=0, sticky="w", pady=3)
+        self.client_status = tk.Label(grid, text="", font=FONT_XS, bg=PAL["card"], anchor="w")
+        self.client_status.grid(row=0, column=1, sticky="w", pady=3)
+        RoundedButton(grid, text="Load client file…", height=28, width=140, font=FONT_S,
+                      command=self._load_client).grid(row=0, column=2, padx=(8, 0), pady=3)
+        tk.Label(grid, text="Google email", font=FONT_S, bg=PAL["card"], fg=PAL["text"],
+                 width=14, anchor="w").grid(row=1, column=0, sticky="w", pady=3)
+        self.email_var = tk.StringVar(value=s["email"] or s["signed_in_as"])
+        email = tk.Entry(grid, textvariable=self.email_var, font=FONT, bg=PAL["field"],
+                         fg=PAL["text"], insertbackground=PAL["text"], relief="flat",
+                         width=42, highlightthickness=1, highlightbackground=PAL["border"],
+                         highlightcolor=PAL["accent"])
+        email.grid(row=1, column=1, columnspan=2, sticky="ew", ipady=4, pady=3)
+        email.bind("<Return>", lambda _e: self._sign_in())
+        self.sign_status = tk.Label(grid, text="", font=FONT_XS, bg=PAL["card"], anchor="w")
+        self.sign_status.grid(row=2, column=1, columnspan=2, sticky="w")
+        self.note = tk.Label(inner, text="", font=FONT_XS, bg=PAL["card"], fg=PAL["muted"],
+                             anchor="w", justify="left", wraplength=520)
+        self.note.pack(fill="x", pady=(8, 0))
+        row = tk.Frame(inner, bg=PAL["card"])
+        row.pack(fill="x", pady=(8, 0))
+        RoundedButton(row, text="Close", height=32, width=100, font=FONT_B,
+                      style="primary", command=self._close).pack(side="right")
+        RoundedButton(row, text="Check access", height=32, width=130, font=FONT_B,
+                      command=self._check).pack(side="right", padx=(0, 8))
+        self.sign_btn = RoundedButton(row, text="Sign in", height=32, width=110, font=FONT_B,
+                                      command=self._sign_in)
+        self.sign_btn.pack(side="right", padx=(0, 8))
+        RoundedButton(row, text="Sign out", height=32, width=100, font=FONT_B,
+                      command=self._sign_out).pack(side="left")
+        self.protocol("WM_DELETE_WINDOW", self._close)
+        self.bind("<Escape>", lambda _e: self._close())
+        self._refresh()
+        self.update_idletasks()
+        try:
+            x = parent.winfo_rootx() + (parent.winfo_width() - self.winfo_reqwidth()) // 2
+            y = parent.winfo_rooty() + (parent.winfo_height() - self.winfo_reqheight()) // 3
+        except Exception:  # noqa: BLE001
+            x = y = 200
+        self.geometry(f"+{max(0, x)}+{max(0, y)}")
+        self.deiconify()
+
+    def _say(self, text, tone="muted"):
+        self.note.config(text=text, fg=PAL[tone])
+
+    def _refresh(self):
+        s = GDOCS.get_settings()
+        self.client_status.config(
+            text=f"✓ Loaded ({s['client_id'][:12]}…)" if s["client_id"] else "Not loaded",
+            fg=PAL["good"] if s["client_id"] else PAL["muted"])
+        why = GDOCS.problem(s)
+        self.sign_status.config(
+            text=(f"✓ Signed in as {s['signed_in_as']} (read-only)" if not why
+                  else ("Not signed in" if s["client_id"] and not s["signed_in_as"]
+                        else (why if s["signed_in_as"] else ""))),
+            fg=PAL["good"] if not why else PAL["muted"])
+        self._on_saved()
+
+    def _load_client(self):
+        path = filedialog.askopenfilename(
+            parent=self, title="The sign-in app's client file (client_secret_….json)",
+            filetypes=(("Google OAuth client", "*.json"), ("All files", "*")))
+        if not path:
+            return
+        try:
+            GDOCS.set_client(Path(path).read_text(encoding="utf-8"))
+        except (OSError, ValueError) as e:
+            self._say(f"⚠ {e}", "bad")
+            return
+        self._refresh()
+        self._say("✓ Sign-in app loaded. Now enter your Google email and sign in.", "good")
+
+    def _sign_in(self):
+        if self._flow:
+            self._flow.cancel()
+            return
+        try:
+            GDOCS.set_email(self.email_var.get())
+            flow = GDOCS.SignIn(self.email_var.get())
+        except (ValueError, GDOCS.GDocsError) as e:
+            self._say(f"⚠ {e}", "bad")
+            return
+        self._flow = flow
+        self.sign_btn.set_text("Cancel")
+        self._say("Waiting for you to sign in in the browser…")
+        box = {}
+
+        def work():
+            try:
+                box["ok"] = flow.run()
+            except Exception as e:  # noqa: BLE001
+                box["bad"] = str(e)
+        worker = threading.Thread(target=work, daemon=True)
+        worker.start()
+
+        def poll():
+            if not self.winfo_exists():
+                return
+            if worker.is_alive():
+                if flow.url and not box.get("shown"):
+                    box["shown"] = True
+                    self._say("Waiting for you to sign in in the browser… If it did not "
+                              "open, copy this address into it:\n" + flow.url)
+                self.after(200, poll)
+                return
+            self._flow = None
+            self.sign_btn.set_text("Sign in")
+            self._refresh()
+            if "ok" in box:
+                self.email_var.set(box["ok"])
+                self._say(f"✓ Signed in as {box['ok']}. PRISM can read your Google Docs "
+                          f"(read-only).", "good")
+            else:
+                self._say(f"⚠ {box.get('bad', 'Not signed in.')}", "bad")
+        self.after(200, poll)
+
+    def _check(self):
+        why = GDOCS.problem()
+        if why:
+            self._say(f"⚠ {why}", "bad")
+            return
+        self._say("Checking…")
+        box = {}
+
+        def work():
+            try:
+                box["ok"] = f"✓ Signed in as {GDOCS.check()}. PRISM can read Google Docs."
+            except Exception as e:  # noqa: BLE001
+                box["bad"] = f"⚠ {e}"
+        worker = threading.Thread(target=work, daemon=True)
+        worker.start()
+
+        def poll():
+            if not self.winfo_exists():
+                return
+            if worker.is_alive():
+                self.after(150, poll)
+            elif "ok" in box:
+                self._say(box["ok"], "good")
+            else:
+                self._say(box.get("bad", "⚠ No answer."), "bad")
+        self.after(150, poll)
+
+    def _sign_out(self):
+        if self._flow:
+            self._flow.cancel()
+        GDOCS.sign_out(background=True)     # forgotten now; withdrawn at Google meanwhile
+        self._refresh()
+        self._say("Signed out: PRISM's Google access is withdrawn.", "good")
+
+    def _close(self):
+        if self._flow:
+            self._flow.cancel()
+        self.destroy()
+
+
 def ask_confirm(parent, title, message, confirm="Continue", cancel="Cancel",
                 tone="warn"):
     """Themed yes/no. Returns True only on the explicit confirm button."""
@@ -2951,10 +3148,16 @@ class DocReviewForm(tk.Frame):
         lab(jrow, "Jira ID").pack(side="left", padx=(0, 8))
         self.jira_var = tk.StringVar(value="")
         entry(jrow, self.jira_var, mono=True).pack(side="left", fill="x", expand=True, ipady=3)
-        self._hint_label(ri, "A folder, Jira IDs (e.g. ABC-123, ABC-124), or both. With "
-                             "requirements, the review checks the decomposition satisfies "
-                             "all of them. Without, it checks the documents against the "
-                             "codebase alone.", pady=(2, 0))
+        # And Google Docs links, read read-only the same way (gdocs.py; Help → Google Docs).
+        grow = tk.Frame(ri, bg=PAL["card"])
+        grow.pack(fill="x", pady=(6, 0))
+        lab(grow, "Google Docs").pack(side="left", padx=(0, 8))
+        self.gdocs_var = tk.StringVar(value="")
+        entry(grow, self.gdocs_var, mono=True).pack(side="left", fill="x", expand=True,
+                                                    ipady=3)
+        self._hint_label(ri, "A folder, Jira IDs (ABC-123), Google Docs links, or any mix: "
+                             "the review checks the documents satisfy all of them. Without, "
+                             "it checks them against the codebase alone.", pady=(2, 0))
         lab(ri, "Custom instructions (optional)").pack(anchor="w", pady=(8, 2))
         self.instr_text = self._text_box(ri, 3)
         self._hint_label(ri, "e.g. \"pay extra attention to the payment retries\" or "
@@ -3413,6 +3616,12 @@ class DocReviewForm(tk.Frame):
             return "Jira ID", str(e)
         if jira_ids and JIRA.problem():
             return "Jira", JIRA.problem()
+        try:
+            gdoc_ids = GDOCS.parse_ids(self.gdocs_var.get())
+        except ValueError as e:
+            return "Google Docs", str(e)
+        if gdoc_ids and GDOCS.problem():
+            return "Google Docs", GDOCS.problem()
         if self._no_repo():
             for u in self._uploads_of("BE"):
                 if u.dest:
@@ -3470,6 +3679,7 @@ class DocReviewForm(tk.Frame):
             project_dir=proj if Path(proj).is_dir() else "", targets=tuple(targets),
             requirements_path=self.req_var.get().strip(), persona=self.persona_var.get(),
             jira_ids=JIRA.valid_ids(self.jira_var.get()),
+            gdoc_ids=GDOCS.valid_ids(self.gdocs_var.get()),
             model=self.model_picker.get() or None,
             do_commit=self.commit_var.get(), do_push=self.push_var.get(),
             dry_run=self.dry_var.get(),
@@ -3491,6 +3701,7 @@ class DocReviewForm(tk.Frame):
         self.owner_var.set("")
         self.req_var.set("")
         self.jira_var.set("")
+        self.gdocs_var.set("")
         self.instr_text.delete("1.0", "end")
         self.commit_var.set(True)
         self.push_var.set(True)
@@ -4155,17 +4366,26 @@ class App(tk.Tk):
             status.grid(row=r, column=3, sticky="w", pady=1)
             setattr(self, f"{key}_entry", entry)
             setattr(self, f"{key}_status", status)
-        # Jira (read-only, for document reviews checked against a ticket): three values,
-        # so a row with its own small dialog rather than three more rows here.
+        # Jira and Google Docs (read-only, for document reviews checked against a ticket
+        # or a requirements document): each has its own small dialog, and they share one
+        # row so the manual below keeps its room on a small window.
         jr = len(rows)
-        self._lab(grid, "Jira", font=FONT_S, fg="text").grid(
+        self._lab(grid, "Jira · Google Docs", font=FONT_S, fg="text").grid(
             row=jr, column=0, sticky="w", padx=(0, 10), pady=1)
-        self.jira_summary = self._lab(grid, "", font=FONT_XS)
-        self.jira_summary.grid(row=jr, column=1, sticky="w", pady=1)
-        RoundedButton(grid, text="Set up…", command=self._open_jira_setup, style="outline",
+        sources = tk.Frame(grid, bg=PAL["card"])
+        sources.grid(row=jr, column=1, sticky="w", pady=1)
+        self.jira_summary = self._lab(sources, "", font=FONT_XS)
+        self.jira_summary.pack(side="left")
+        self.gdocs_summary = self._lab(sources, "", font=FONT_XS)
+        self.gdocs_summary.pack(side="left", padx=(12, 0))
+        RoundedButton(grid, text="Jira…", command=self._open_jira_setup, style="outline",
                       height=26, width=70, font=FONT_S).grid(row=jr, column=2, padx=(8, 8),
                                                              pady=1)
+        RoundedButton(grid, text="Google Docs…", command=self._open_gdocs_setup,
+                      style="outline", height=26, width=110, font=FONT_S).grid(
+            row=jr, column=3, sticky="w", pady=1)
         self._refresh_jira_status()
+        self._refresh_gdocs_status()
         self.username_entry.bind("<Return>", lambda _e: self._save_username())
         self.protected_entry.bind("<Return>", lambda _e: self._save_protected())
         grid.columnconfigure(3, minsize=170)
@@ -4266,9 +4486,19 @@ class App(tk.Tk):
     def _refresh_jira_status(self):
         s = JIRA.get_settings()
         why = JIRA.problem(s)
+        host = s["url"].split("://", 1)[-1]
         self.jira_summary.config(
-            text=(f"✓ {s['url']}" + (f" · {s['email']}" if s["email"] else " · token")
-                  if not why else "Not set - needed only to review against Jira IDs"),
+            text=f"Jira: ✓ {host}" if not why else "Jira: not set",
+            fg=PAL["good"] if not why else PAL["muted"])
+
+    def _open_gdocs_setup(self):
+        GDocsDialog(self, on_saved=self._refresh_gdocs_status)
+
+    def _refresh_gdocs_status(self):
+        s = GDOCS.get_settings()
+        why = GDOCS.problem(s)
+        self.gdocs_summary.config(
+            text=f"Google Docs: ✓ {s['signed_in_as']}" if not why else "Google Docs: not set",
             fg=PAL["good"] if not why else PAL["muted"])
 
     def _save_gitlab_token(self):
