@@ -32,6 +32,9 @@ release, so keep entries short and about what you'd actually notice.
   the finished cards follow in the same thread. Set your contact in Set up.
 - **Take only one kind.** Set up → **Take** chooses pull-request reviews, document
   reviews or both; an optional **Document queue** keeps the two apart.
+- **Two jobs always working.** A job waiting for you (a question, or a merge into
+  a protected branch to approve) no longer holds one of the two running slots, so
+  the next job starts instead of sitting queued.
 - **Default models.** `gui.model` and `queue.model` in `prism config` (or
   `~/.prism/config.json`) choose the model jobs start with in the window and from the
   queue, as `model` already did for the command line.

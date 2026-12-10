@@ -32,6 +32,9 @@ from orchestrator import (INTERNAL_SUMMARY_KEYS, REGION_DEFAULT, Cancelled, RunC
 # processes, so extra jobs queue and start as slots free. Three live jobs
 # turned out to be enough to make model/API rate limits bite in practice -
 # two stays comfortably under them, with the rest queued instead of stalling.
+# Two jobs can always be *working*: a job waiting for a person (a question, or a
+# merge into a protected branch to approve) is idle - no model calls, no engine
+# process - so it does not hold a slot, and the next queued job starts meanwhile.
 MAX_PARALLEL_JOBS = 2
 
 # Per-job ring buffer. 5,000 lines renders in ~8 ms when switching jobs and
@@ -584,8 +587,11 @@ class JobManager:
     # ----- scheduling -----
     @property
     def running_count(self):
+        """Jobs holding a slot: working, or still winding down. Not one waiting for
+        a person - see MAX_PARALLEL_JOBS. Once answered it carries on at once, so for
+        a moment more than two may be working; it never waits behind the queue."""
         return sum(1 for j in self.jobs.values()
-                   if j.status in (RUNNING, NEEDS_INPUT, STOPPING))
+                   if j.status in (RUNNING, STOPPING))
 
     def pump(self):
         """Start queued jobs while there is room. Call from the UI thread."""

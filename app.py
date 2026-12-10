@@ -6576,6 +6576,8 @@ class App(tk.Tk):
                 if not self.agent_panel.winfo_manager():
                     self.agent_panel.pack(fill="x", pady=(0, 6), before=self._log_card)
                     self._repaint(self.agent_panel)
+            # Waiting for a person holds no slot: the next queued job starts now.
+            self.manager.pump()
             return True
         if kind in ("done", "stopped", "error"):
             if kind == "done":
