@@ -359,6 +359,21 @@ OWASP ASVS and the OWASP Top 10 (application code), the CIS AWS Foundations Benc
 AWS Foundational Security Best Practices (infrastructure) and NIST SSDF (the SDLC), and
 states one conclusion per standard on a Standards line.
 .TP
+.BI \-\-jira " ID"
+Optional. A Jira ticket the documents must satisfy, such as
+.BR ABC\-123 ;
+repeat it, or separate several with commas. PRISM reads each ticket (description,
+acceptance criteria, sub\-tasks, linked tickets and comments) before the review and gives
+it to the reviewer as a requirement. Enough on its own, or together with
+.BR \-\-requirements .
+PRISM only ever reads from Jira. Needs
+.B jira_url
+and
+.B jira_token
+(and
+.B jira_email
+for Jira Cloud).
+.TP
 .BI \-\-requirements " DIR"
 Optional. The folder holding the requirements the documents were decomposed from.
 Default: saved
@@ -596,7 +611,23 @@ saves the GitLab access token (shown masked; the
 .B GITLAB_TOKEN
 environment variable wins), and
 .B gitlab_hosts
-lists self\-managed GitLab servers whose names do not contain \(lqgitlab\(rq. PRISM asks for the name once, at a terminal, the first time you run
+lists self\-managed GitLab servers whose names do not contain \(lqgitlab\(rq.
+.B gui.model
+and
+.B queue.model
+are the default models of the desktop's New\-job forms and of jobs taken from the review
+queue
+.RB ( model
+above is the command line's own); empty keeps the built\-in default.
+.B jira_url
+(for example https://your\-team.atlassian.net),
+.B jira_email
+(Jira Cloud only; leave it unset for Server or Data Center) and
+.B jira_token
+(an API token or personal access token, kept in ~/.prism/jira\-token and shown masked;
+.B PRISM_JIRA_TOKEN
+wins) let a document review read the Jira tickets given with
+.BR \-\-jira . PRISM asks for the name once, at a terminal, the first time you run
 .B prism run
 or
 .BR "prism docs" ;

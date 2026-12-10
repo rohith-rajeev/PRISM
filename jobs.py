@@ -13,8 +13,11 @@ note on JobManager.
 import collections
 import dataclasses
 import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
+
+import json
 
 import chat as chat_mod
 import chatsources
@@ -29,6 +32,9 @@ from orchestrator import (INTERNAL_SUMMARY_KEYS, REGION_DEFAULT, Cancelled, RunC
 # processes, so extra jobs queue and start as slots free. Three live jobs
 # turned out to be enough to make model/API rate limits bite in practice -
 # two stays comfortably under them, with the rest queued instead of stalling.
+# Two jobs can always be *working*: a job waiting for a person (a question, or a
+# merge into a protected branch to approve) is idle - no model calls, no engine
+# process - so it does not hold a slot, and the next queued job starts meanwhile.
 MAX_PARALLEL_JOBS = 2
 
 # Per-job ring buffer. 5,000 lines renders in ~8 ms when switching jobs and
@@ -79,6 +85,9 @@ class JobSpec:
     # and `host_url` the GitLab address. Never the token: that is read when used.
     host: str = "codecommit"
     host_url: str = ""
+    # The Google Chat thread a queued request came from: the finished-review card
+    # answers there. "" (every other job) posts exactly as before.
+    chat_thread: str = ""
 
     def __post_init__(self):
         # Paths typed with either kind of slash are made valid for this OS.
@@ -138,7 +147,8 @@ class JobSpec:
                     do_merge=self.do_merge, do_sync=self.do_sync, dry_run=self.dry_run,
                     webhook_url=self.webhook_url,
                     custom_instructions=self.custom_instructions,
-                    reviewer=self.reviewer, host=self.host, host_url=self.host_url)
+                    reviewer=self.reviewer, host=self.host, host_url=self.host_url,
+                    **({"chat_thread": self.chat_thread} if self.chat_thread else {}))
 
 
 class AskBridge:
@@ -195,7 +205,15 @@ class Job:
         self.pending_question = None
         self.result = None
         self.error = None
-        self.log = collections.deque(maxlen=LOG_LINES_PER_JOB)
+        # The transcript. With a store (jobstore.py) it is also written to disk as it
+        # grows, and a finished job's copy in memory is dropped when it is off screen
+        # (unload) - read back from disk the next time anything reads `log`.
+        self._log = collections.deque(maxlen=LOG_LINES_PER_JOB)
+        self.store = None
+        self._unwritten = []            # transcript lines not yet on disk (flush_log)
+        self._saved = None              # what the store last saved (see JobManager.flush)
+        self.created = time.time()
+        self.finished = None
         self.control = RunControl()
         self.ask = AskBridge(self)
         self.thread = None
@@ -250,14 +268,50 @@ class Job:
             note, self._pending_note = self._pending_note, None
             return note
 
+    @property
+    def log(self):
+        """The transcript (the last LOG_LINES_PER_JOB lines), from disk when unloaded."""
+        if self._log is None:
+            lines = self.store.read_log(self.job_id, LOG_LINES_PER_JOB) if self.store else []
+            self._log = collections.deque(lines, maxlen=LOG_LINES_PER_JOB)
+        return self._log
+
     def append_log(self, text, tag=None):
         """The single place log lines are recorded.
 
         Both the live tail and the replay-on-switch read this buffer, so the
         cap applies to both; capping only the buffer would let a displayed
         job's widget grow unbounded while the model behind it stayed bounded.
+        With a store the line is also appended to the job's transcript on disk.
         """
         self.log.append((text, tag))
+        if self.store is not None:
+            try:
+                self._unwritten.append(json.dumps([text, tag], ensure_ascii=False) + "\n")
+            except (ValueError, TypeError):
+                return
+            if len(self._unwritten) > LOG_LINES_PER_JOB:
+                # Disk unwritable for a long while: keep only what the log keeps.
+                del self._unwritten[:-LOG_LINES_PER_JOB]
+
+    def flush_log(self, fresh=False):
+        """Put the lines written since the last flush on disk, in one append (the file
+        is not held open). `fresh` starts the transcript over (a new run)."""
+        if self.store is None or not (self._unwritten or fresh):
+            return
+        lines, self._unwritten = self._unwritten, []
+        if not self.store.append_log(self.job_id, lines, fresh=fresh):
+            self._unwritten = lines + self._unwritten
+
+    close_log = flush_log
+
+    def unload(self):
+        """Drop a finished job's transcript from memory; it is on disk. Off screen only."""
+        if self.store is not None and self.is_terminal and not self.chat_busy \
+                and not self.followup_busy:
+            self.flush_log()
+            if not self._unwritten:          # only once it is all on disk
+                self._log = None
 
     # ----- state -----
     @property
@@ -399,8 +453,12 @@ class JobManager:
 
     def __init__(self, out_q, runner=full_pipeline, max_parallel=None,
                  followup_runner=run_followup, on_outcome=None,
-                 doc_followup_runner=docreview.run_followup, chat_runner=None):
+                 doc_followup_runner=docreview.run_followup, chat_runner=None,
+                 store=None):
         self.out_q = out_q
+        # Where jobs are kept on disk (jobstore.JobStore), or None to keep them in
+        # memory only - as before, and what the tests use unless they say otherwise.
+        self.store = store
         # Optional observer, called on the worker thread as
         # on_outcome(job, summary=..., error=..., stopped=...) once a run ends.
         # Observing only: it cannot change the job, and anything it raises is
@@ -459,6 +517,10 @@ class JobManager:
         job = Job(self._next_id, spec, self.out_q)
         self.jobs[job.id] = job
         self._next_id += 1
+        if self.store is not None:
+            job.store = self.store
+            job.flush_log(fresh=True)
+            self._save(job)
         return job
 
     def retry(self, job_id, model=KEEP_MODEL, persona=None):
@@ -514,7 +576,10 @@ class JobManager:
         job.pending_question = None
         job.result = None
         job.error = None
-        job.log.clear()
+        job._unwritten = []
+        job._log = collections.deque(maxlen=LOG_LINES_PER_JOB)
+        job.flush_log(fresh=True)
+        job.finished = None
         job.control = RunControl()
         job.ask = AskBridge(job)
         job.thread = None
@@ -525,8 +590,11 @@ class JobManager:
     # ----- scheduling -----
     @property
     def running_count(self):
+        """Jobs holding a slot: working, or still winding down. Not one waiting for
+        a person - see MAX_PARALLEL_JOBS. Once answered it carries on at once, so for
+        a moment more than two may be working; it never waits behind the queue."""
         return sum(1 for j in self.jobs.values()
-                   if j.status in (RUNNING, NEEDS_INPUT, STOPPING))
+                   if j.status in (RUNNING, STOPPING))
 
     def pump(self):
         """Start queued jobs while there is room. Call from the UI thread."""
@@ -734,6 +802,153 @@ class JobManager:
         self._cancel_followup(job)
         self._cancel_chat(job)
         self.jobs.pop(job_id, None)
+        job.close_log()
+        if self.store is not None:
+            # Removing a job from the list is the person deleting it: its folder goes too.
+            self.store.delete(job.job_id)
 
     def active_jobs(self):
         return [j for j in self.jobs.values() if j.is_active]
+
+    # ----- on disk (jobstore.py) -----
+    @staticmethod
+    def _state(job):
+        """What a saved record depends on, cheaply: a change here means save again."""
+        return (job.status, tuple(sorted(job.stages.items())), job.verdict_raw, job.impact,
+                job.source, job.dest, job.author, len(job.chat), job.session_id,
+                str(job.error)[:200] if job.error else "", id(job.result), id(job.data),
+                id(job.spec), json.dumps(job.tokens, sort_keys=True, default=str)
+                if job.tokens else "")
+
+    def _save(self, job):
+        import jobstore  # noqa: PLC0415 - jobstore imports cli_jobs, which imports us
+        if job.is_terminal and job.finished is None:
+            job.finished = time.time()
+        state = self._state(job)
+        if self.store.save(jobstore.record_of(job)):
+            job._saved = state
+
+    def flush(self):
+        """Save every job whose state changed since it was last saved, and push the
+        transcripts written so far to disk. UI thread; cheap when nothing changed."""
+        if self.store is None:
+            return
+        for job in list(self.jobs.values()):
+            if job._saved != self._state(job):
+                self._save(job)
+            job.flush_log()
+
+    def clear_finished(self, kind):
+        """Remove every finished job of one kind ("pr" or "docs") - from the list and from
+        disk, older ones not in the list included. Running and queued jobs are kept.
+        Returns how many were removed."""
+        n = 0
+        for job in [j for j in self.jobs.values() if j.is_terminal and not j.chat_busy
+                    and not j.followup_busy
+                    and ("docs" if getattr(j.spec, "kind", "pr") == "docs" else "pr") == kind]:
+            self.remove(job.id)
+            n += 1
+        if self.store is not None:
+            live = {j.job_id for j in self.jobs.values()}
+            for record in self.store.records():
+                rkind = "docs" if record.get("kind") == "docs" else "pr"
+                if rkind == kind and record.get("job_id") not in live:
+                    self.store.delete(record["job_id"])
+                    n += 1
+        return n
+
+    def trim(self, keep_finished, keep=None):
+        """Forget all but the newest `keep_finished` finished jobs - they stay on disk and
+        come back when their job ID is searched for. Only with a store; never `keep` (the
+        job on screen) nor a job with a chat or follow-up in flight. Returns how many."""
+        if self.store is None:
+            return 0
+        finished = [j for j in self.jobs.values() if j.is_terminal]
+        extra = len(finished) - max(0, keep_finished)
+        gone = 0
+        for job in finished:              # oldest first (creation order)
+            if gone >= extra:
+                break
+            if job.id == keep or job.chat_busy or job.followup_busy:
+                continue
+            if job._saved != self._state(job):
+                self._save(job)
+            job.close_log()
+            self.jobs.pop(job.id, None)
+            gone += 1
+        return gone
+
+    def unload_idle(self, keep=None):
+        """Drop the in-memory transcript of every finished job but `keep` (a list id)."""
+        for job in self.jobs.values():
+            if job.id != keep:
+                job.unload()
+
+    def _adopt(self, record):
+        """A Job for a stored record, added to the list; None if the record is unusable."""
+        import jobstore  # noqa: PLC0415
+        try:
+            spec = jobstore.spec_from_dict(record.get("spec") or {})
+        except (ValueError, TypeError, KeyError):
+            return None
+        job = Job(self._next_id, spec, self.out_q)
+        jobstore.apply_record(job, record)
+        job.store = self.store
+        job._log = None                   # read from disk when first needed
+        status = record.get("status")
+        if status in TERMINAL_STATES:
+            job.status = status
+        else:
+            # It was running when PRISM closed (or crashed): it did not finish.
+            job.status = STOPPED
+            job.result = job.result if isinstance(job.result, dict) else {}
+            for sid, state in list(job.stages.items()):
+                if state == "active":
+                    job.stages[sid] = "error"
+            job.append_log("\n" + jobstore.INTERRUPTED_NOTE, "warn")
+            job.close_log()
+            job._log = None
+        self.jobs[job.id] = job
+        self._next_id += 1
+        job._saved = None if status not in TERMINAL_STATES else self._state(job)
+        return job
+
+    def restore(self, limit=None):
+        """Put the most recent stored jobs back in the list, oldest first (the list's
+        order is creation order). Returns how many. UI thread, at start-up."""
+        if self.store is None:
+            return 0
+        import jobstore  # noqa: PLC0415
+        limit = jobstore.settings()["restore"] if limit is None else limit
+        known = {j.job_id for j in self.jobs.values()}
+        records = [r for r in self.store.records() if r.get("job_id") not in known][:limit]
+        n = sum(1 for r in reversed(records) if self._adopt(r) is not None)
+        self.flush()                      # interrupted ones are saved as stopped
+        return n
+
+    def load_matching(self, query, limit=20):
+        """Bring stored jobs whose job ID matches `query` back into the list - a search
+        for an old job ID finds it even though it was not restored at start-up.
+        Returns the jobs added."""
+        query = jobid.normalise_query(query)
+        if self.store is None or len(query) < 4:
+            return []
+        known = {j.job_id for j in self.jobs.values()}
+        hits = [i for i in self.store.ids() if i not in known and query in i][:limit]
+        added = []
+        for record in sorted(filter(None, (self.store.load(i) for i in hits)),
+                             key=lambda r: float(r.get("created") or 0)):
+            job = self._adopt(record)
+            if job is not None:
+                added.append(job)
+        if added:
+            # Keep the list in creation order: re-insert everything sorted by it.
+            ordered = sorted(self.jobs.values(), key=lambda j: j.created)
+            self.jobs = {j.id: j for j in ordered}
+        return added
+
+    def close(self):
+        """Save everything and close the transcripts - PRISM is closing."""
+        self.flush()
+        for job in self.jobs.values():
+            job.close_log()

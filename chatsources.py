@@ -166,11 +166,24 @@ def _wanted(rel):
             and ".git" not in p.parts)
 
 
+def _jira(spec):
+    """The Jira tickets the review was given, as PRISM last read them."""
+    import jiraread  # noqa: PLC0415
+    out = []
+    for key in getattr(spec, "jira_ids", ()) or ():
+        text = jiraread.cached(key)
+        out.append(Source("requirement", f"Jira {key}", "Jira", text) if text is not None
+                   else Source("requirement", f"Jira {key}", "Jira",
+                               problem="the ticket has not been read on this machine"))
+    return out
+
+
 def _requirements(spec, commits):
+    jira = _jira(spec)
     raw = (getattr(spec, "requirements_path", "") or "").strip()
     if not raw:
-        return []
-    out = []
+        return jira
+    out = jira
     if not Path(raw).is_absolute():
         # On the branch that was reviewed, as the reviewer read it.
         rel = raw.replace("\\", "/").strip("/")
@@ -193,7 +206,8 @@ def _requirements(spec, commits):
     roots = [t.local_repo for t in spec.targets if t.has_repo] + [spec.project_dir]
     folder = docreview.find_requirements(raw, [r for r in roots if r])
     if folder is None:
-        return [Source("requirement", raw, "", problem="the requirements folder was not found")]
+        return out + [Source("requirement", raw, "",
+                             problem="the requirements folder was not found")]
     files = [p for p in sorted(Path(folder).rglob("*"))
              if p.is_file() and _wanted(str(p.relative_to(folder)))][:MAX_REQ_FILES]
     for p in files:

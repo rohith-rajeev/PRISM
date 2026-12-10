@@ -236,6 +236,32 @@ def unset_cli(*keys):
     save(cfg)
 
 
+# ---- desktop defaults ------------------------------------------------------------
+# What the desktop's New-job forms start with, under one "gui" key (the CLI has its
+# own under "cli", queue jobs under "queue"). `model` is "provider/model"; "" leaves
+# the built-in default (app.DEFAULT_MODEL). Edit ~/.prism/config.json, or
+# `prism config set gui.model <model>`.
+GUI_DEFAULTS = {"model": ""}
+
+
+def get_gui():
+    raw = load().get("gui")
+    raw = raw if isinstance(raw, dict) else {}
+    out = dict(GUI_DEFAULTS)
+    value = raw.get("model")
+    out["model"] = value.strip() if isinstance(value, str) else ""
+    return out
+
+
+def set_gui(**changes):
+    cfg = load()
+    current = cfg.get("gui") if isinstance(cfg.get("gui"), dict) else {}
+    current = dict(current)
+    current.update({k: v for k, v in changes.items() if k in GUI_DEFAULTS})
+    cfg["gui"] = current
+    save(cfg)
+
+
 # ---- reviews from the shared queue -----------------------------------------------
 # Optional and OFF by default (see reviewqueue.py). Under one "queue" key so older
 # PRISM versions, which ignore keys they don't know, read the file unchanged. The
@@ -252,6 +278,18 @@ QUEUE_DEFAULTS = {
     # Whether an approved pull request from the queue may be merged. Off: a request
     # from the chat asks for a review, and a person merges.
     "auto_merge": False,
+    # The model queue jobs run on ("provider/model"); "" = the engine's default.
+    "model": "",
+    # Which kinds of request this PRISM takes: some colleagues review only pull
+    # requests, some only documents, some both (the default).
+    "accept_pr": True,
+    "accept_doc": True,
+    # Optional second queue that carries only document reviews. Empty: the one
+    # queue above carries both kinds (see reviewqueue.sources).
+    "doc_queue_arn": "",
+    # How the person who took a request is named in the chat (on top of their name):
+    # an email or handle colleagues can reach them on. "" = git's user.email.
+    "contact": "",
 }
 QUEUE_TARGETS = ("BE", "FE")
 
@@ -263,9 +301,13 @@ def get_queue():
     out = dict(QUEUE_DEFAULTS)
     out["enabled"] = raw.get("enabled") is True
     out["auto_merge"] = raw.get("auto_merge") is True
-    for key in ("queue_arn", "project_dir", "region"):
+    out["accept_pr"] = raw.get("accept_pr") is not False
+    out["accept_doc"] = raw.get("accept_doc") is not False
+    for key in ("queue_arn", "project_dir", "region", "model", "doc_queue_arn"):
         value = raw.get(key)
         out[key] = value.strip() if isinstance(value, str) else ""
+    out["contact"] = clean_username(raw.get("contact")) if isinstance(raw.get("contact"),
+                                                                        str) else ""
     clones = raw.get("clones") if isinstance(raw.get("clones"), dict) else {}
     out["clones"] = {k: v.strip() for k, v in clones.items()
                      if k in QUEUE_TARGETS and isinstance(v, str) and v.strip()}

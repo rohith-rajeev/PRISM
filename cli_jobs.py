@@ -33,6 +33,7 @@ import bundle
 import config
 import docreview
 import jobs as J
+import jiraread as JIRA
 import jobid
 
 INTERRUPTED = "interrupted"
@@ -90,6 +91,7 @@ def spec_to_dict(spec):
                              "uploads": [{"path": u.path, "dest": u.dest}
                                          for u in t.uploads]} for t in spec.targets],
                 "requirements_path": spec.requirements_path, "persona": spec.persona,
+                "jira_ids": list(spec.jira_ids),
                 "model": spec.model,
                 "do_commit": spec.do_commit, "do_push": spec.do_push,
                 "dry_run": spec.dry_run, "custom_instructions": spec.custom_instructions,
@@ -131,6 +133,7 @@ def _docs_spec_from_dict(data):
     return docreview.DocJobSpec(
         project_dir=str(data.get("project_dir") or ""), targets=tuple(targets),
         requirements_path=str(data.get("requirements_path") or ""), persona=persona,
+        jira_ids=JIRA.valid_ids(data.get("jira_ids") or ()),
         model=data.get("model") or None,
         do_commit=data.get("do_commit") is not False,
         do_push=data.get("do_push") is not False,
