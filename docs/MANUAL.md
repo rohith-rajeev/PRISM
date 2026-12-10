@@ -293,6 +293,17 @@ and the design is good to implement without breaking anything. Inside a reposito
 the folder is stored relative to it and read from the reviewed branch; elsewhere the
 full path is used. A path you give that isn't found is an error, not ignored.
 
+Requirements in Jira? Type the ticket into **Jira ID** under the folder - `ABC-123`,
+several separated by commas, or a pasted `…/browse/ABC-123` link. PRISM reads each
+ticket (summary, description, acceptance criteria, sub-tasks, links and comments)
+before the review starts and reviews against it, alongside the folder if you gave
+one; either one is enough. It only ever *reads* Jira. Set it up once in **Help →
+Jira → Set up…**: the Jira address, your email (Jira Cloud only) and an API token
+(Cloud) or personal access token (Server / Data Center); **Check access** confirms
+it. The token is kept in `~/.prism/jira-token`, readable only by you. A ticket that
+can't be read stops the review before any model time is spent, and says which.
+From a terminal: `prism docs … --jira ABC-123`.
+
 **7. Choose the stages.** *Commit* and *Push* are on by default; *Push* needs
 *Commit*. *Dry run* reviews but writes, commits, pushes and posts nothing - the
 comments are only in the OUTPUT log.
@@ -428,6 +439,22 @@ instructions and stages - and `+ New job` always opens it that way. What stays i
 how and where you work: the **reviewer role**, the **model**, and the working folder
 with its clones.
 
+### Jobs are kept
+
+Every job - its verdict, output and conversation - is saved under `~/.prism/jobs/`
+as it runs, so closing PRISM loses nothing finished: the latest jobs are back in the
+list next time. A job that was running when PRISM closed comes back **stopped**,
+ready to `↻ Retry`. Older jobs stay on disk without being loaded; searching for their
+**job ID** (four characters or more) brings them back into the list.
+
+A job stays until you remove it. The **×** on its row deletes it, from this machine
+too. **Clear all**, above the list, deletes every finished job of the tab you are on
+(pull requests or documents) in one go, on disk as well; jobs still running are kept.
+Jobs untouched for 180 days are cleared on their own.
+
+To stay light, PRISM keeps a finished job's output out of memory until you open it,
+and loads only the latest jobs at start.
+
 ### Job IDs and searching the list
 
 Every job has a **job ID**: ten hex characters such as `3f9c2a71be`. It is on every
@@ -441,7 +468,8 @@ ID** above the list (`Ctrl+F` jumps there; `Esc` clears it). The first few
 characters are enough, and a pasted `Job ID 3f9c2a71be` or `PRISM-3f9c2a71be` works
 too. The search also
 matches a job's name. When only a command-line job matches, the list says so and a
-click opens it under **CLI jobs**, which has the same search box. From a terminal:
+click opens it under **CLI jobs**, which has the same search box. A job no longer in the list but still on
+disk is found too, and brought back. From a terminal:
 `prism jobs --find 3f9c2a71be`.
 
 ### Retrying a job
@@ -506,16 +534,21 @@ terminal the first time you run `prism run` / `prism docs` without a saved name
 
 **Google Chat notifications**, on the Help screen, are also optional and off
 by default. Paste in a webhook URL and click Save once - it applies to
-every job from then on, not just the one you're about to run. A card is
+every job from then on, not just the one you're about to run. A verdict card is
 posted **only when the reviewer produced a real, parseable verdict** -
 Approve, Approve with comments, Request changes, or Block - with the PR
-author, verdict, impact, and whether it merged, each marked with a flat icon. A skipped review, a run
-whose verdict PRISM couldn't parse, or an internal error never posts -
-those aren't review outcomes, and the group chat doesn't need to see them
-next to real ones. The card also says who ran the review. Leave the webhook field
-empty to turn notifications off entirely.
+author, verdict, impact, and whether it merged, each marked with a flat icon.
+A run that **could not be done because of the request** - the pull request or a
+branch isn't there, access to it was refused, the branches conflict, a Jira ticket
+can't be read, a document isn't on its branch - posts a **Not reviewed** card instead:
+what was asked, why it failed (credentials and home folders taken out) and the job
+ID, so whoever asked can fix it. A run whose verdict PRISM couldn't parse, or a
+failure of PRISM's own (the engine, the model, this machine's set-up) never posts -
+that is for the person running PRISM, and shows in the job. Every card says who ran
+the review. Leave the webhook field empty to turn notifications off entirely.
 
-**Document-review alerts** work the same way and sit in the same Help card, with
+**Document-review alerts** work the same way (a document review that cannot be
+done posts a *Not reviewed* card too) and sit in the same Help card, with
 their **own webhook** (so document reviews can go to a different space from pull
 requests). When a document review finishes, PRISM posts a compact card: the owner,
 the decision as an icon (a tick: work may start; a cross: work may not start), the
@@ -556,6 +589,20 @@ your webhooks as usual. To set it up:
    confirms your AWS sign-in is one of the users allowed on the queue.
 3. Tick **Take reviews from the queue**. The status line says when it is waiting,
    running a request, or what is still missing.
+
+Also in Set up:
+
+- **Take**: tick *Pull-request reviews*, *Document reviews* or both (the default).
+  Requests of a kind you don't take are left for colleagues who do. If your team has
+  a separate **Document queue**, paste its ARN too: then a client that takes only one
+  kind never even receives the other.
+- **Your contact**: how colleagues reach you, e.g. your email. When PRISM takes a
+  request it replies in that request's chat thread - *picked up by* your name, this
+  contact and the machine, with the job IDs - so the person who asked knows whom to
+  talk to. Left empty, your git `user.email` is used. The finished review cards go to
+  the same thread.
+- A document request may name **Jira** tickets; they are read as the requirements,
+  so Jira must be set up (Help → Jira) on a PRISM that takes document requests.
 
 Untick **Take reviews from the queue** whenever you don't want PRISM to take requests:
 it stops taking new ones at once (any already running here finish) and keeps your queue,
@@ -644,6 +691,11 @@ list of flags is in `man prism`.
     prism config                show them
 
 A flag on the command always wins over a saved default.
+
+**The model** each kind of job starts with is a saved default too: `prism config set
+model <id>` for the command line, `prism config set gui.model <id>` for jobs you start
+in the window, and `prism config set queue.model <id>` for requests from the queue.
+Unset, the engine's default is used; picking a model on a job still wins.
 `prism config set username "Alex"` sets the name reviews are signed with, and
 `prism config set docs-webhook <url>` the document-review alert webhook (`webhook` is
 the pull-request one).
@@ -695,10 +747,9 @@ pill counts desktop and CLI jobs together; hover over it to see the split.
 checks between steps, so it won't interrupt a merge halfway. (An AWS call
 already sent may still complete - the conversation panel will show it.)
 
-**Closing the window asks first**, because **no job's verdict or conversation
-is saved to disk** - they exist only while the window is open (see **Good to
-know**, below, for the couple of small settings that *do* persist). The
-prompt tells you exactly what would be lost, and defaults to staying open.
+**Closing the window asks first only while a job is running**, since closing stops
+it. Finished jobs are saved and come back next time (see **Jobs are kept**); a
+stopped one comes back ready to retry. The prompt defaults to staying open.
 
 ---
 
@@ -763,9 +814,8 @@ PRISM is deliberately cautious:
 
 ## Good to know
 
-- **No job history survives a restart** - closing PRISM discards every job's
-  conversation and verdict, same as always. Two small things do persist
-  between sessions, both under `~/.prism/`: your settings (your name, the two Google Chat
+- **Jobs survive a restart** until you remove them (see **Jobs are kept**). Also kept
+  under `~/.prism/`: your settings (your name, the two Google Chat
   webhooks and the code-generation integration), and a local record of which
   commit PRISM last reviewed on each PR (what makes retrying a job - see
   **Retrying a job**, above - faster instead of starting over). A third, short-lived

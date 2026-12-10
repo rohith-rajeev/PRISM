@@ -637,11 +637,22 @@ class InstructionsStayLean(unittest.TestCase):
     def test_it_forbids_running_code_fetching_and_wandering(self):
         for needle in ("do not execute the project's code", "do not run `git fetch`",
                        "do not query AWS for this pull request", "Do not load skills",
-                       "Budget:", "10–25 tool calls", "PRISM-PREPARED"):
+                       "never re-read what you have read", "PRISM-PREPARED"):
             self.assertIn(needle, self.flat, needle)
 
-    def test_it_is_shorter_than_the_version_that_slowed_reviews(self):
-        self.assertLess(len(self.text), 16500)   # that one was 17,902 bytes
+    def test_it_stays_compact(self):
+        # v8.3 traded the tool-call budget for complete coverage (every changed file is
+        # reviewed, against the codebase); the brief still must not sprawl.
+        self.assertLess(len(self.text), 19000)
+
+    def test_no_budget_lets_a_changed_file_go_unreviewed(self):
+        self.assertNotIn("Budget:", self.flat)
+        self.assertNotIn("which files you did not reach", self.flat)
+        for needle in ("Every change in this pull request is reviewed",
+                       "Judge each change against the existing codebase",
+                       "Coverage: <n> of <N> changed files reviewed",
+                       "Performance and scalability"):
+            self.assertIn(needle, self.flat, needle)
 
 
 if __name__ == "__main__":

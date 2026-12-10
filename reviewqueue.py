@@ -32,6 +32,7 @@ Design rules, all about not disturbing the rest of PRISM:
 """
 import base64
 import collections
+import functools
 import hashlib
 import hmac
 import json
@@ -44,10 +45,14 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import socket
+
 import config
 import docreview as DR
 import gitlab as GL
+import jiraread as JIRA
 import jobs as J
+import notifier
 from orchestrator import REGION_DEFAULT, _utf8_env
 
 # ---- the contract -----------------------------------------------------------------
@@ -85,6 +90,10 @@ MAX_REQUESTS = 2
 VISIBILITY = 900                   # seconds a taken request stays hidden from other clients
 HEARTBEAT = 300                    # how often a running request's hold is renewed
 RELEASE_DELAY = 120                # a request this client cannot take goes back after this
+# A request of a kind this client does not take (Set up → "Take"): handed back sooner,
+# so a colleague who takes that kind gets it quickly. Only happens on a queue that
+# carries both kinds; with a separate document queue a client never even sees them.
+NOT_ACCEPTED_DELAY = 20
 POLL_WAIT = 20                     # SQS long poll
 DELETE_RETRY = 15                  # a finished request whose delete failed is retried this often
 ERROR_BACKOFF = 30                 # after a failed receive (no credentials, no access...)
@@ -245,6 +254,12 @@ class Request:
     documents: tuple = ()              # of DocItem
     owner: str = ""
     persona: str = ""
+    # Optional, all signed with the rest: the Google Chat thread the request was made in
+    # (the "picked up" notice and the finished card answer there), the requester's Chat
+    # user (to @mention them), and Jira tickets a document review is checked against.
+    chat_thread: str = ""
+    requested_by_id: str = ""
+    jira_ids: tuple = ()
 
     @property
     def summary(self):
@@ -311,6 +326,12 @@ def parse_payload(data, now=None):
     if now > expires:
         raise Rejected("expired", "The request expired before anyone took it.", final=True)
     requested_by = config.clean_username(data.get("requested_by") or "")
+    # Cosmetic: a thread or user id in an unexpected shape is ignored, not refused - it
+    # only decides where a chat message goes, never what is reviewed.
+    extra = {"chat_thread": data.get("chat_thread") if notifier.valid_thread(
+                 data.get("chat_thread")) else "",
+             "requested_by_id": data.get("requested_by_id") if notifier.valid_user(
+                 data.get("requested_by_id")) else ""}
     if kind == TYPE_PR:
         items = data.get("pull_requests")
         if not isinstance(items, list) or not 1 <= len(items) <= len(TARGETS):
@@ -326,7 +347,7 @@ def parse_payload(data, now=None):
         if len({p.target for p in prs}) != len(prs):
             raise _bad("Each target may appear once in pull_requests.")
         return Request(request_id, kind, issued, expires, requested_by,
-                       pull_requests=tuple(prs))
+                       pull_requests=tuple(prs), **extra)
     items = data.get("documents")
     if not isinstance(items, list) or not 1 <= len(items) <= len(TARGETS):
         raise _bad("documents must list one entry per target (BE, FE).")
@@ -350,8 +371,18 @@ def parse_payload(data, now=None):
             persona = DR.normalise_persona(persona)
         except ValueError as e:
             raise _bad(str(e)) from None
+    jira = data.get("jira_ids") or ()
+    if isinstance(jira, str):
+        jira = [jira]
+    if not isinstance(jira, (list, tuple)):
+        raise _bad("jira_ids must be a list of Jira IDs.")
+    try:
+        jira = JIRA.parse_ids(list(jira))
+    except ValueError as e:
+        raise _bad(str(e)) from None
     return Request(request_id, kind, issued, expires, requested_by,
-                   documents=tuple(docs), owner=owner, persona=persona)
+                   documents=tuple(docs), owner=owner, persona=persona, jira_ids=jira,
+                   **extra)
 
 
 # ---- this machine's setup -----------------------------------------------------------
@@ -365,6 +396,33 @@ def queue_url(arn):
     return f"https://sqs.{region}.{domain}/{account}/{name}", region
 
 
+def accepted_types(settings):
+    """The kinds of request this machine takes (Set up → Take)."""
+    return tuple(t for t, key in ((TYPE_PR, "accept_pr"), (TYPE_DOC, "accept_doc"))
+                 if settings.get(key) is not False)
+
+
+def sources(settings):
+    """[(url, region, kinds)]: the queues this machine reads, and what it takes from each.
+
+    One queue carries both kinds unless a separate document queue is saved; then the
+    main queue is read for pull requests only, the document queue for documents only,
+    and a client that takes one kind never even receives the other.
+    """
+    kinds = accepted_types(settings)
+    main = queue_url(settings.get("queue_arn"))
+    doc_arn = (settings.get("doc_queue_arn") or "").strip()
+    if not doc_arn:
+        return [(main[0], main[1], kinds)] if kinds else []
+    doc = queue_url(doc_arn)
+    out = []
+    if TYPE_PR in kinds:
+        out.append((main[0], main[1], (TYPE_PR,)))
+    if TYPE_DOC in kinds:
+        out.append((doc[0], doc[1], (TYPE_DOC,)))
+    return out
+
+
 def readiness(settings, key):
     """What still stops this machine taking requests: [] when it is ready."""
     out = []
@@ -372,6 +430,13 @@ def readiness(settings, key):
         queue_url(settings.get("queue_arn"))
     except ValueError as e:
         out.append("No queue ARN saved." if not settings.get("queue_arn") else str(e))
+    if (settings.get("doc_queue_arn") or "").strip():
+        try:
+            queue_url(settings.get("doc_queue_arn"))
+        except ValueError as e:
+            out.append(f"Document queue: {e}")
+    if not accepted_types(settings):
+        out.append("Neither pull-request nor document reviews are ticked under Take.")
     problem = key_problem(key)
     if problem:
         out.append(problem)
@@ -411,7 +476,13 @@ def build_specs(req, settings, remote=_remote):
     project = settings.get("project_dir") or ""
     if not Path(project).is_dir():
         raise Rejected("not-set-up", f"The working folder {project or '(none)'} is missing.")
+    if req.type not in accepted_types(settings):
+        raise Rejected("not-accepted", f"This PRISM does not take "
+                       f"{'pull-request' if req.type == TYPE_PR else 'document'} reviews "
+                       f"(Set up → Take) - leaving it for a colleague who does.")
     reviewer = config.effective_username()
+    # The model queue jobs run on: `queue.model` in config.json ("" = engine default).
+    model = (settings.get("model") or "").strip() or None
     if req.type == TYPE_PR:
         specs = []
         for item in req.pull_requests:
@@ -432,23 +503,87 @@ def build_specs(req, settings, remote=_remote):
                 region=(info.get("region") or settings.get("region") or REGION_DEFAULT),
                 do_review=True, do_update_desc=True,
                 do_merge=bool(settings.get("auto_merge")), do_sync=True, dry_run=False,
+                model=model,
                 webhook_url=config.get_webhook_url() or None, reviewer=reviewer,
-                origin="queue", origin_ref=req.request_id))
+                origin="queue", origin_ref=req.request_id, chat_thread=req.chat_thread))
         return specs
     targets = []
     for item in req.documents:
         clone = _clone(settings, item.target)
         targets.append(DR.DocTarget(role=item.target, repo_name=Path(clone).name,
                                     local_repo=clone, branch=item.branch, files=item.files))
+    if req.jira_ids and JIRA.problem():
+        raise Rejected("not-set-up", f"The request names Jira {', '.join(req.jira_ids)}, but "
+                       f"this PRISM cannot read Jira: {JIRA.problem()}")
     spec = DR.DocJobSpec(
         owner=req.owner, project_dir=project, targets=tuple(targets),
+        jira_ids=req.jira_ids, chat_thread=req.chat_thread,
         persona=req.persona or DR.DEFAULT_PERSONA, do_commit=True, do_push=True,
-        dry_run=False, webhook_url=config.get_docs_webhook_url() or None,
+        dry_run=False, model=model, webhook_url=config.get_docs_webhook_url() or None,
         reviewer=reviewer, origin="queue", origin_ref=req.request_id)
     problem = DR.check_spec(spec)
     if problem:
         raise Rejected("not-set-up", problem)
     return [spec]
+
+
+# ---- telling the chat who took it ----------------------------------------------------
+@functools.lru_cache(maxsize=1)
+def _git_email():
+    """git's global user.email. Read once: Set up's status asks on every UI pump."""
+    try:
+        r = subprocess.run(["git", "config", "--global", "--get", "user.email"],
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+                           timeout=10)
+        return config.clean_username(r.stdout) if r.returncode == 0 else ""
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def reviewer_identity(settings, git_email=_git_email, hostname=socket.gethostname):
+    """(name, contact, machine) of whoever runs this PRISM, for the chat.
+
+    The name is the one PRISM signs every review with (Help → Your name). The contact
+    is Set up → Your contact, else git's user.email - how a colleague reaches them.
+    The machine is the host name, so two PRISMs of one person can be told apart.
+    """
+    name = config.effective_username() or "someone"
+    contact = (settings.get("contact") or "").strip() or git_email()
+    try:
+        machine = config.clean_username(hostname())
+    except Exception:  # noqa: BLE001
+        machine = ""
+    return name, contact, machine
+
+
+def picked_up_text(req, jobs, identity, already=False):
+    """The chat message that says who took a request, and the job IDs to ask about.
+
+    `jobs` is [(what, job ID)] - one per pull request, or one for the documents.
+    """
+    name, contact, machine = identity
+    who = f"*{name}*" + (f" ({contact})" if contact else "")
+    where = f" on `{machine}`" if machine else ""
+    mention = f"<{req.requested_by_id}> " if req.requested_by_id else ""
+    head = (f"{mention}🔎 Your {'pull-request' if req.type == TYPE_PR else 'document'} "
+            f"review was picked up by {who}{where}"
+            + (" - it was already being reviewed there." if already else "."))
+    lines = [head]
+    for what, job_id in jobs:
+        lines.append(f"• {what} → job ID `{job_id}`")
+    if req.jira_ids:
+        lines.append(f"• Checked against Jira {', '.join(req.jira_ids)}")
+    lines.append(f"Questions about it: ask {name}, quoting the job ID. The result is "
+                 f"posted when the review finishes.")
+    return "\n".join(lines)
+
+
+def _job_what(spec):
+    if getattr(spec, "kind", "pr") == "docs":
+        n = sum(t.count for t in spec.targets)
+        return (", ".join(t.label for t in spec.targets) + f" - {n} document"
+                + ("" if n == 1 else "s"))
+    return spec.label
 
 
 # ---- requests finished here ---------------------------------------------------------
@@ -561,10 +696,13 @@ class QueueConsumer:
     """
 
     def __init__(self, settings=None, key=None, sqs=None, done=None, log=None,
-                 clock=time.time, sleep=None):
+                 clock=time.time, sleep=None, post=None):
         self.settings = dict(settings if settings is not None else config.get_queue())
         self.key = key if key is not None else get_key()
         self.sqs = sqs or SqsCli()
+        # Injectable so tests never post to Google Chat.
+        self._post = post or (lambda hook, text, thread="", what="": notifier.post_text(
+            hook, text, thread=thread, what=what))
         self.done = done if done is not None else DoneStore(clock=clock)
         self._log = log or (lambda msg: None)
         self.clock = clock
@@ -680,6 +818,11 @@ class QueueConsumer:
         with self._lock:
             d.job_ids = ids
         who = f" for {d.request.requested_by}" if d.request.requested_by else ""
+        # Tell the chat who took it - posted by the ops thread, never from here (UI).
+        jobs = [manager.jobs.get(i) for i in ids]
+        listed = [(_job_what(j.spec), j.job_id) for j in jobs if j is not None]
+        if listed:
+            self._ops.put(("notice", d, (listed, not made)))
         if made:
             manager.pump()
             self.note(f"Took {d.request.summary}{who} ({d.request.request_id}).")
@@ -708,9 +851,17 @@ class QueueConsumer:
             with self._lock:
                 settings, key = dict(self.settings), self.key
             try:
-                url, region = queue_url(settings.get("queue_arn"))
+                queues = sources(settings)
+                if not queues:
+                    self._sleep(1)
+                    continue
+                # Two queues (pull requests, documents) are read in turn, each with
+                # half the long poll, so neither waits behind the other.
+                self._turn = (getattr(self, "_turn", -1) + 1) % len(queues)
+                url, region, _kinds = queues[self._turn]
                 self.state = "waiting"
-                messages = self.sqs.receive(url, region)
+                messages = (self.sqs.receive(url, region) if len(queues) == 1 else
+                            self.sqs.receive(url, region, wait=max(1, POLL_WAIT // len(queues))))
                 self.error = ""
             except Exception as e:  # noqa: BLE001
                 self.state, self.error = "error", str(e)[:300]
@@ -741,9 +892,11 @@ class QueueConsumer:
             d.request = req
             d.specs = build_specs(req, settings)
         except Rejected as r:
-            self.note(f"Skipped a request ({r.code}): {r.message}")
+            if r.code != "not-accepted":     # routine on a shared queue: not worth a line
+                self.note(f"Skipped a request ({r.code}): {r.message}")
             self._ops.put(("delete" if r.final else "release", d,
-                           0 if r.final else RELEASE_DELAY))
+                           0 if r.final else NOT_ACCEPTED_DELAY if r.code == "not-accepted"
+                           else RELEASE_DELAY))
             return
         except Exception as e:  # noqa: BLE001 - never lose a request to our own bug
             self.note(f"Could not take a request: {str(e)[:200]}")
@@ -770,6 +923,8 @@ class QueueConsumer:
                 return
             if op == "delete":
                 self._delete(d)
+            elif op == "notice":
+                self._notice(d, *delay)
             else:
                 self._release(d, delay)
 
@@ -802,6 +957,23 @@ class QueueConsumer:
             due = [d for d in self._undeleted.values() if now >= d.retry_at]
         for d in due:
             self._delete(d)
+
+    def _notice(self, d, listed, already):
+        """Post "picked up by …" to the request's chat thread. Best-effort: a webhook that
+        is missing or refuses never affects the review."""
+        req = d.request
+        hook = (config.get_webhook_url() if req.type == TYPE_PR
+                else config.get_docs_webhook_url())
+        if not hook:
+            self.note("No Google Chat webhook saved for this kind of review (Help), so the "
+                      "chat was not told who took the request.")
+            return
+        with self._lock:
+            settings = dict(self.settings)
+        text = picked_up_text(req, listed, reviewer_identity(settings), already)
+        ok = self._post(hook, text, thread=req.chat_thread, what="the picked-up notice")
+        if not ok:
+            self.note("Could not tell the chat who took the request (see the webhook in Help).")
 
     def _release(self, d, delay):
         try:

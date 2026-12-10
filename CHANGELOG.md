@@ -4,6 +4,38 @@ What changed in each release, for people using PRISM - not a commit log.
 This file is what the in-app "check for updates" screen shows for a new
 release, so keep entries short and about what you'd actually notice.
 
+## v8.3
+
+- **Stronger pull-request reviews.** Every changed file is reviewed - none is skipped
+  to save time - and each change is checked against the existing codebase, security,
+  performance and scalability. If the reviewer reports a file it did not cover, PRISM
+  sends it back for the rest; a review that still doesn't cover every file is marked
+  partial and never merged.
+- **Jobs are kept.** Jobs - verdict, output and conversation - are saved in
+  `~/.prism/jobs` and come back when you reopen PRISM; a job's ID from a chat card
+  finds it even when it is no longer in the list. The **×** on a job deletes it from
+  disk too, and the new **Clear all** removes every finished job of the tab in one
+  click. Closing PRISM only asks when a job is still running.
+- **Lighter on memory.** Finished jobs' output stays on disk until you open them, and
+  only the latest jobs are loaded at start.
+- **Requirements from Jira.** Give a **Jira ID** (or several) next to the requirements
+  folder - either one is enough - and the document is reviewed against the ticket.
+  Read-only; set it up in **Help → Jira**. Also `prism docs --jira ABC-123`, and in
+  document requests from the queue.
+- **Failed runs are told to the chat.** When a review can't be done because of the
+  request - the pull request or branch isn't there, access is refused, the branches
+  conflict, a Jira ticket can't be read - the review webhook gets a **Not reviewed**
+  card with the reason and job ID (in the request's thread, for the queue). Failures
+  of PRISM itself still stay out of the chat.
+- **Who picked it up.** When your PRISM takes a request from the queue it replies in
+  the request's chat thread with your name, contact and machine and the job IDs, and
+  the finished cards follow in the same thread. Set your contact in Set up.
+- **Take only one kind.** Set up → **Take** chooses pull-request reviews, document
+  reviews or both; an optional **Document queue** keeps the two apart.
+- **Default models.** `gui.model` and `queue.model` in `prism config` (or
+  `~/.prism/config.json`) choose the model jobs start with in the window and from the
+  queue, as `model` already did for the command line.
+
 ## v8.2
 
 - **Merges into main and master always wait for you.** PRISM no longer merges a pull
