@@ -34,6 +34,9 @@ screenshots/
 # --- local tutorials (kept out of the repo) ---
 docs/tutorial/
 
+# machine-files
+.machine
+
 # --- review-queue infrastructure: deployment-specific, kept out of the repo ---
 # PRISM ships only the client side (reviewqueue.py) and the contract
 # (docs/REVIEW_QUEUE.md). The queue, ingest endpoint and Google Chat bot live

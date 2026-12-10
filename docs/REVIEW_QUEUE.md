@@ -139,6 +139,9 @@ Each message body is one signed **envelope** (below), sent with
 | `documents` | `doc-review`: 1-2 entries, one per `target`; `branch` is a valid git branch name; `files` lists 1-40 paths **inside the repository** (no absolute paths, `..` or `.git`). One job covers all of them. |
 | `owner` | `doc-review`: the person responsible for the document; defaults to `requested_by`. One of the two is required. |
 | `persona` | `doc-review`, optional: the reviewer roles, as in `prism docs --persona` (`ba`, `architect`, `qa`, combined with `+`). Default: all three. |
+| `jira_ids` | `doc-review`, optional: up to 10 Jira keys (`ABC-123`) read as the requirements. The taking PRISM reads them with its own read-only Jira token; a client without Jira set up hands the request back for one that has it. An invalid key deletes the request. |
+| `chat_thread` | optional: the Chat thread the request came from (`spaces/<id>/threads/<id>`). The taking PRISM replies there with who picked it up, and posts the finished cards there. Anything else is ignored. |
+| `requested_by_id` | optional: the requester's Chat user (`users/<id>`), mentioned in that reply. Anything else is ignored. |
 
 `target` is `BE` or `FE` (`Backend` and `Frontend` are also accepted). It means
 whichever clone that PRISM user mapped as Backend or Frontend. Repository names
@@ -195,6 +198,7 @@ For the bot (any language), the essentials are:
 | This PRISM has no clone for a requested target, or a clone is missing | Not run here; handed back after 2 minutes so a client that is set up can take it. |
 | Signed but invalid (bad branch or path, unknown persona), or expired | Deleted. Every client would refuse it the same way. (An ingest endpoint can catch most of this before it is queued.) |
 | Already finished on this machine (a replay) | Deleted, not reviewed again. |
+| This PRISM does not take this kind (Set up → Take) | Not run here; handed back after 20 seconds, silently, for a client that does. |
 
 **Two requests per PRISM, at most.** A PRISM holds at most 2 queue requests at
 a time, and takes a new one only while one of its 2 job slots is free and no
@@ -205,6 +209,24 @@ a colleague's PRISM is idle. Jobs a person starts by hand share the same 2
 slots. Pull requests from the queue are reviewed and their descriptions
 updated, but **not merged** unless the user ticked *Merge approved pull requests
 from the queue* in Set up. A request can never ask for more than that.
+
+**Who picked it up.** When a client takes a request that carries `chat_thread`, it
+posts a reply in that thread through its own Google Chat webhook (the pull-request
+webhook for `pr-review`, the document one for `doc-review`): the requester mentioned,
+*picked up by* the reviewer's name, contact (Set up → Your contact, else git
+`user.email`) and machine, what is being reviewed and the job IDs. The job ID is
+the key to the job on that machine, where jobs are kept on disk. The cards posted
+when the review finishes go to the same thread, and so does a *Not reviewed* card
+when the run fails for a reason the requester can fix (the pull request or a branch
+is not there, access refused, a conflict, an unreadable Jira ticket). Without a webhook the reply is
+skipped and noted in PRISM's queue status.
+
+**A separate document queue (optional).** Clients may take only pull requests or
+only documents. On one shared queue a request of the wrong kind is handed back
+(20 seconds) and counts toward the dead-letter redrive limit, so with many
+single-kind clients use two queues: the ingest sends `doc-review` to the document
+queue and everything else to the main one, and each client enters the document
+queue's ARN in Set up. A client then polls only the queues for the kinds it takes.
 
 Limits worth knowing:
 

@@ -42,6 +42,7 @@ import docreview as DR  # noqa: E402
 import gitlab as GL  # noqa: E402
 import jobs as J  # noqa: E402
 import jobid  # noqa: E402
+import jiraread as JIRA  # noqa: E402
 import winproc  # noqa: E402
 from pathutil import native_path, native_rel  # noqa: E402
 from orchestrator import (  # noqa: E402
@@ -464,6 +465,12 @@ def build_docs_spec(args, cfg=None, cwd=None):
         persona = DR.normalise_persona(args.persona or cfg.get("persona"))
     except ValueError as e:
         raise UsageError(str(e))
+    try:
+        jira_ids = JIRA.parse_ids(",".join(getattr(args, "jira", None) or []))
+    except ValueError as e:
+        raise UsageError(str(e))
+    if jira_ids and JIRA.problem():
+        raise UsageError(JIRA.problem())
 
     def flag(cli_value, key):
         return cfg[key] if cli_value is None else cli_value
@@ -484,7 +491,7 @@ def build_docs_spec(args, cfg=None, cwd=None):
         owner=owner,
         project_dir=str(base) if any(t.has_repo for t in targets) or is_repo or subs
         else (str(start) if args.path else ""),
-        targets=tuple(targets), requirements_path=requirements,
+        targets=tuple(targets), requirements_path=requirements, jira_ids=jira_ids,
         persona=persona, model=args.model or cfg["model"] or None, do_commit=do_commit,
         do_push=flag(args.push, "push") and do_commit, dry_run=flag(args.dry_run, "dry_run"),
         custom_instructions=(instructions or "").strip(), origin="cli",
@@ -811,6 +818,11 @@ def _add_docs_options(p):
                         "decomposed from. With it the review checks the decomposition "
                         "satisfies all of them; without it, the documents against the "
                         "codebase alone")
+    p.add_argument("--jira", metavar="ID", action="append",
+                   help="optional: a Jira ticket the documents must satisfy (e.g. ABC-123); "
+                        "repeat or separate with commas for several. PRISM reads it "
+                        "read-only before the review. Enough on its own, or together with "
+                        "--requirements. Needs jira_url and jira_token (prism config set)")
     p.add_argument("--model", help="reviewer model, e.g. anthropic/claude-sonnet-5-5")
     for flag, dest, what in (("commit", "commit", "commit the review comments to the branch"),
                              ("push", "push", "push the commit to the remote")):
@@ -959,7 +971,11 @@ def build_parser():
 
 
 CONFIG_KEYS_HELP = list(CFG.CLI_TEXT_KEYS) + list(CFG.CLI_FLAG_KEYS) + [
-    "webhook", "docs_webhook", "username", "gitlab_token", "gitlab_hosts"]
+    "webhook", "docs_webhook", "username", "gitlab_token", "gitlab_hosts",
+    # The default model of the desktop's New-job forms and of jobs from the queue
+    # (`model` above is the command line's own).
+    "gui.model", "queue.model",
+    "jira_url", "jira_email", "jira_token"]
 
 
 def cmd_run(args):
@@ -1437,6 +1453,12 @@ def cmd_config(args):
         hosts = CFG.load().get("gitlab_hosts")
         hosts = [hosts] if isinstance(hosts, str) else (hosts if isinstance(hosts, list) else [])
         print(f"{'gitlab_hosts':<13} {', '.join(str(h) for h in hosts) or '-'}")
+        print(f"{'gui.model':<13} {CFG.get_gui()['model'] or '-'}")
+        print(f"{'queue.model':<13} {CFG.get_queue()['model'] or '-'}")
+        jira = JIRA.get_settings()
+        print(f"{'jira_url':<13} {jira['url'] or '-'}")
+        print(f"{'jira_email':<13} {jira['email'] or '-'}")
+        print(f"{'jira_token':<13} {GL.mask(jira['token']) if jira['token'] else '-'}")
         return EXIT_OK
     key = (args.key or "").replace("-", "_")
     if key not in CONFIG_KEYS_HELP:
@@ -1454,6 +1476,14 @@ def cmd_config(args):
             cfg = CFG.load()
             cfg.pop("gitlab_hosts", None)
             CFG.save(cfg)
+        elif key == "gui.model":
+            CFG.set_gui(model="")
+        elif key == "queue.model":
+            CFG.set_queue(model="")
+        elif key in ("jira_url", "jira_email"):
+            JIRA.set_settings(**{key[5:]: ""})
+        elif key == "jira_token":
+            JIRA.set_token("")
         else:
             CFG.unset_cli(key)
         print(f"{key} unset.")
@@ -1478,6 +1508,18 @@ def cmd_config(args):
         cfg = CFG.load()
         cfg["gitlab_hosts"] = [h.strip() for h in re.split(r"[,\s]+", text) if h.strip()]
         CFG.save(cfg)
+    elif key == "gui.model":
+        CFG.set_gui(model=text.strip())
+    elif key == "queue.model":
+        CFG.set_queue(model=text.strip())
+    elif key in ("jira_url", "jira_email"):
+        try:
+            JIRA.set_settings(**{key[5:]: text})
+        except ValueError as e:
+            raise UsageError(str(e))
+    elif key == "jira_token":
+        JIRA.set_token(text)
+        text = GL.mask(text.strip())         # never echoed in full
     elif key in CFG.CLI_FLAG_KEYS:
         CFG.set_cli(**{key: _parse_bool(text)})
     elif key == "project_dir":

@@ -829,12 +829,13 @@ class ReviewerInstructions(unittest.TestCase):
         for needle in ("Step 0.6", "Failure handling and edge cases", "2a", "2b", "2c",
                        "Same pattern also at", "late find",
                        "Each finding must be a single line", "Coverage:",
-                       "Impact of the change", "Scope and pace"):
+                       "Impact of the change", "Scope and completeness"):
             self.assertIn(needle, self.body, needle)
 
-    def test_the_review_is_limited_to_the_diff_and_told_to_be_fast(self):
-        for needle in ("Your scope is this pull request", "A review must be fast",
-                       "Do not search the rest of the repository",
+    def test_the_whole_change_is_reviewed_and_findings_stay_on_it(self):
+        for needle in ("Every change in this pull request is reviewed",
+                       "Report only what the change causes",
+                       "Work efficiently, never at the cost of coverage",
                        "Occurrences in code the PR did not change are not reported"):
             self.assertIn(needle, self.flat, needle)
 

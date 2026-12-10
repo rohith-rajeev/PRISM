@@ -2512,7 +2512,8 @@ def _prepare_pr_block(local_repo, source_ref, dest_ref, pr_meta, incremental,
             parts.append(
                 "The diff is too large to include. Read it yourself one file at a time with "
                 f"`git diff {diff_spec} -- <path>`, riskiest files first (auth, payments, "
-                "migrations, IaC, config), and say in Coverage which files you did not reach.")
+                "migrations, IaC, config) - and then every other file in the stat above. "
+                "Every changed file must be reviewed; none may be skipped or only skimmed.")
             emit("▸ The PR is large - giving the reviewer the commit list and stat only.")
         parts.append("PRISM-PREPARED>>>")
         return "\n\n" + "\n\n".join(parts) + "\n"
@@ -2527,6 +2528,146 @@ _WRAPUP_PROMPT = (
     "score:**, Findings, Summary). Report only findings you have already grounded in "
     "code you read, one line each. In the Summary's Coverage line say plainly which "
     "files or areas you did not get to.")
+
+
+# ---- every change reviewed -----------------------------------------------------------
+# A pull request is reviewed in full or not at all: no changed file is left unread. The
+# reviewer is told so, and PRISM checks its report: a Coverage line short of every file
+# ("Coverage: 7 of 9 changed files reviewed"), or one that names changed files it did not
+# reach, gets the reviewer more turns on the same session to review exactly those files
+# and report again. A review that still admits a gap after that is treated like one cut
+# short: reported, never merged.
+MAX_COVERAGE_ROUNDS = 2
+_COVERAGE_COUNT_RE = re.compile(r"coverage\s*:\s*\**\s*(\d+)\s*(?:/|of)\s*(\d+)",
+                                re.IGNORECASE)
+_GAP_RE = re.compile(
+    r"\b(?:(?:did\s*n[o']?t|not|never|could\s*n[o']?t|unable\s+to|wasn'?t|weren'?t)\s+"
+    r"(?:yet\s+|fully\s+|been\s+|get\s+to\s+)?(?:reach(?:ed)?|review(?:ed)?|read|"
+    r"check(?:ed)?|cover(?:ed)?|examin(?:e|ed)|inspect(?:ed)?|open(?:ed)?|look(?:ed)?\s+at)"
+    r"|unreviewed|unread|skimm?ed|partially\s+reviewed|left\s+out|ran\s+out\s+of|"
+    r"budget)\b", re.IGNORECASE)
+_NO_GAP_RE = re.compile(r"\b(?:none|nothing|no\s+(?:changed\s+)?files?|n/a|every\s+changed|"
+                        r"all\s+(?:\d+\s+)?(?:changed\s+)?files)\b", re.IGNORECASE)
+_OUT_OF_SCOPE_RE = re.compile(r"\b(?:outside|untouched|not\s+(?:part\s+of|in)\s+(?:the|this)\s+"
+                              r"(?:pr|diff|pull)|unchanged|runtime|at\s+run\s*time|"
+                              r"executed|ran\s+the|tests?\s+were\s+not\s+run)",
+                              re.IGNORECASE)
+
+
+def pr_changed_files(local_repo, diff_spec):
+    """The files a diff changes (lockfiles and generated files left out), or None."""
+    text, _ = _git_capped(local_repo, ["diff", "--name-only", "--no-color", diff_spec, "--",
+                                       "."] + list(PREFETCH_DIFF_EXCLUDES), 400000)
+    if text is None:
+        return None
+    return [ln.strip() for ln in text.splitlines() if ln.strip()]
+
+
+def coverage_gaps(report, files):
+    """(files the report says it did not review, reasons) - both empty when it claims
+    everything. `files` is the PR's changed files; a file is matched by its path or, when
+    that is unambiguous, by its name."""
+    text = strip_ansi(report or "")
+    m = re.search(r"###\s*Summary\s*\n(.+)", text, re.IGNORECASE | re.DOTALL)
+    tail = m.group(1) if m else text
+    reasons, missing = [], []
+    for c in _COVERAGE_COUNT_RE.finditer(tail):
+        done, total = int(c.group(1)), int(c.group(2))
+        if done < total:
+            reasons.append(f"Coverage says {done} of {total} changed files")
+    names = {}
+    for f in files or ():
+        names.setdefault(f.rsplit("/", 1)[-1], []).append(f)
+    for sentence in re.split(r"(?<=[.;!?])\s+|\n+", tail):
+        if not _GAP_RE.search(sentence) or _NO_GAP_RE.search(sentence):
+            continue
+        named = [f for f in files or () if f in sentence]
+        named += [paths[0] for base, paths in names.items()
+                  if len(paths) == 1 and paths[0] not in named
+                  and re.search(r"(?<![\w/.-])" + re.escape(base) + r"(?![\w-])", sentence)]
+        if named:
+            missing += [f for f in named if f not in missing]
+            reasons.append(" ".join(sentence.split())[:200])
+        elif not _OUT_OF_SCOPE_RE.search(sentence) and re.search(
+                r"\b(?:files?|changes?|diff|hunks?|modules?)\b", sentence, re.IGNORECASE):
+            reasons.append(" ".join(sentence.split())[:200])
+    return missing, reasons
+
+
+def _coverage_prompt(missing, reasons, files, diff_spec, local_repo):
+    listed = missing or files
+    shown = "\n".join(f"  - {f}" for f in listed[:80]) + (
+        f"\n  - … and {len(listed) - 80} more (git diff --name-only {diff_spec})"
+        if len(listed) > 80 else "")
+    return (
+        "PRISM CHECKED YOUR REPORT: the review is not complete. Every change in this pull "
+        "request must be reviewed - nothing may be left unread or only skimmed. Your report "
+        "says: " + "; ".join(reasons[:6]) + ".\n\n"
+        f"Review now, in full and against every dimension of your workflow (correctness, "
+        f"failure handling, impact on the existing codebase, security standards, "
+        f"performance and scalability, infra consistency, tests), "
+        + ("these changed files you did not cover" if missing else
+           "every changed file you did not fully cover - the PR changes these") + ":\n"
+        + shown + "\n\n"
+        f"Read each with `git -C {local_repo} diff {diff_spec} -- <path>` and the surrounding "
+        f"code it depends on. Then output your COMPLETE report again in exactly the required "
+        f"format - it replaces the earlier one, so include every finding from before as well "
+        f"as the new ones - with a Coverage line reading \"Coverage: N of N changed files "
+        f"reviewed\" naming anything that is still not reviewed and why.")
+
+
+def _claims_full_coverage(report, n_files):
+    counts = [(int(a), int(b)) for a, b in _COVERAGE_COUNT_RE.findall(strip_ansi(report or ""))]
+    return bool(counts) and all(d == t for d, t in counts) and counts[-1][1] >= n_files
+
+
+def _complete_coverage(out, session_id, local_repo, diff_spec, project_dir, emit, model,
+                       control, meter, agent):
+    """Keep the reviewer at it until its report covers every changed file (see above).
+    Returns the final report; one still short of that carries CUT_SHORT_MARKER."""
+    if not _has_verdict(out) or not local_repo:
+        return out, session_id
+    files = pr_changed_files(local_repo, diff_spec)
+    if not files:
+        return out, session_id
+    # A review PRISM had to stop (and that reported what it covered) gets the same
+    # chance to finish: it is a full review only once its report covers everything.
+    cut = CUT_SHORT_MARKER in out
+    original = out
+    if cut:
+        out = out.split(CUT_SHORT_MARKER)[0].rstrip() + "\n"
+    missing, reasons = coverage_gaps(out, files)
+    if cut and not reasons:
+        reasons = ["the review was stopped before it finished"]
+    rounds = 0
+    while reasons and rounds < MAX_COVERAGE_ROUNDS and session_id:
+        rounds += 1
+        emit(f"▸ The review did not cover every change ({len(missing) or 'some'} file"
+             f"{'' if len(missing) == 1 else 's'} unreviewed) - asking the reviewer to "
+             f"finish them ({rounds}/{MAX_COVERAGE_ROUNDS}) …", "warn")
+        _rc, more, sid = _continue_turn(
+            _coverage_prompt(missing, reasons, files, diff_spec, local_repo), project_dir,
+            session_id, emit, model, control, what="coverage completion", agent=agent,
+            meter=meter)
+        session_id = sid or session_id
+        if CUT_SHORT_MARKER in (more or ""):
+            more = more.split(CUT_SHORT_MARKER)[0]
+        if _has_verdict(more):
+            out = more
+        missing, reasons = coverage_gaps(out, files)
+        if cut and not reasons and not _claims_full_coverage(out, len(files)):
+            # A review that was stopped is complete only on its own explicit word.
+            reasons = ["the report does not say every changed file was reviewed"]
+    if reasons and cut and out.strip() == original.split(CUT_SHORT_MARKER)[0].strip():
+        return original, session_id       # nothing more came back: as it was
+    if reasons:
+        emit("⚠ Not every change was reviewed: " + "; ".join(reasons[:3])
+             + ". The review is kept as partial and nothing is merged.", "warn")
+        return (out.rstrip() + f"\n{CUT_SHORT_MARKER}: not every changed file was reviewed"
+                + (f" ({', '.join(missing[:5])})" if missing else "") + "]\n"), session_id
+    emit(f"✔ Coverage: all {len(files)} changed file{'' if len(files) == 1 else 's'} "
+         f"reviewed.", "ok")
+    return out, session_id
 
 
 def _has_verdict(text):
@@ -2609,6 +2750,11 @@ def run_opencode_review(pr_id, repo_name, local_repo, project_dir,
             # Nothing can be reviewed without it - and the reviewer would only hit
             # the same wall. Say so, rather than send it off with no branches.
             raise RuntimeError(str(exc)) from None
+        if re.search(r"DoesNotExist|AccessDenied|not authori[sz]ed", str(exc), re.I):
+            # A pull request or repository that is not there (or not ours to read) will
+            # not be there for the reviewer either: stop now, with CodeCommit's words.
+            raise RuntimeError(f"Could not read pull request {pr_id}: "
+                               f"{str(exc)[:600]}") from None
         emit(f"⚠ Could not look up the pull request's branches: {str(exc)[:600]}")
     # One fetch for the whole review. The incremental check, the review history
     # and the reviewer used to fetch separately - the slowest step of a review.
@@ -2670,11 +2816,13 @@ def run_opencode_review(pr_id, repo_name, local_repo, project_dir,
             f"That review's recorded findings:\n{incremental['block']}\n\n"
             f"Follow your pr-reviewer workflow's incremental-review step: do a full "
             f"dimension-by-dimension review of the delta from {incremental['commit']} to "
-            f"{incremental['current_commit']} only, explicitly note whether each finding "
-            f"above was addressed, and do a quick --stat-level skim of any files outside "
-            f"that delta solely to catch a newly introduced critical/blocker issue - not a "
-            f"full re-review of files the delta didn't touch. Report the verdict in chat as "
-            f"usual, then stop and ask about updating the PR description."
+            f"{incremental['current_commit']}, explicitly note whether each finding above "
+            f"was addressed, and then check every other file this pull request changes "
+            f"against the delta - read its diff (`git diff origin/{dest_ref}...origin/"
+            f"{source_ref} -- <path>`) far enough to confirm the delta does not break it "
+            f"and that nothing in it was missed. Every file the pull request changes counts "
+            f"in Coverage and must be reviewed. Report the verdict in chat as usual, then "
+            f"stop and ask about updating the PR description."
         )
     else:
         prompt = (
@@ -2735,6 +2883,13 @@ def run_opencode_review(pr_id, repo_name, local_repo, project_dir,
             + ("\n".join("  " + ln[:300] for ln in tail) if tail else "  (it printed nothing)")
             + "\nRun `prism doctor` to check this machine's setup, and use 'Save log…' on "
               "the job (or `prism export <job id>`) to send the full log for debugging.")
+    # The whole pull request, whatever the prompt was scoped to (an incremental review
+    # included): every file it changes must have been reviewed.
+    if source_ref and dest_ref:
+        whole = (scope["diff_spec"] if scope and scope.get("diff_spec")
+                 else f"origin/{dest_ref}...origin/{source_ref}")
+        out, session_id = _complete_coverage(out, session_id, local_repo, whole, project_dir,
+                                             emit, model, control, meter, agent)
     return out, session_id
 
 
@@ -4358,7 +4513,7 @@ def full_pipeline(project_dir, repo_name, pr_id, local_repo=None,
                   dry_run=False, model=None, webhook_url=None, progress=None,
                   emit=_emit_plain, control=None, ask=None,
                   custom_instructions="", get_note=None, reviewer="",
-                  host=HOST_CODECOMMIT, host_url="", job_id=None):
+                  host=HOST_CODECOMMIT, host_url="", job_id=None, chat_thread=""):
     """Run the pipeline (see _run_pipeline), then post a brief outcome
     summary to Google Chat if a webhook is configured.
 
@@ -4369,12 +4524,13 @@ def full_pipeline(project_dir, repo_name, pr_id, local_repo=None,
     posting to it (or failing to) never changes what the pipeline itself
     does or returns, and with no webhook configured this is a no-op wrapper.
 
-    A hard failure (engine crash, AWS API error, ...) is deliberately NOT
-    posted here - that's an execution error, not a review outcome, and it is
-    already surfaced to the person running PRISM through the job's own log/
-    status (see jobs.py JobManager._work). Spamming the group chat with
-    infrastructure noise indistinguishable from a real verdict was worse
-    than saying nothing. The same reasoning excludes a run whose verdict
+    A failure whose cause is the request's - the pull request or a branch is
+    not there, access is refused, the branches conflict - is posted as a
+    "Not reviewed" card (notifier.post_failure): the person who asked is the
+    one who can fix it. A failure of PRISM's own (engine crash, the model,
+    this machine's set-up, a bug) is deliberately NOT posted - it is surfaced
+    to the person running PRISM through the job's own log/status (see jobs.py
+    JobManager._work), and group-chat noise about it helps nobody. The same reasoning excludes a run whose verdict
     could not be parsed - see _NOTIFIABLE_VERDICTS. A review-skipped
     (sync + merge only) run IS notified.
     """
@@ -4382,15 +4538,24 @@ def full_pipeline(project_dir, repo_name, pr_id, local_repo=None,
     # keeps it), or new.
     job_id = job_id if jobid.valid(job_id) else jobid.new()
     emit(f"▸ Job ID {job_id}  ·  find this job later by searching the job list for it.")
-    # No try/except here on purpose: a hard failure propagates untouched
-    # (Cancelled included) - see the note above on why it isn't notified.
-    result = _run_pipeline(
-        project_dir, repo_name, pr_id, local_repo=local_repo, region=region,
-        do_review=do_review, do_update_desc=do_update_desc, do_merge=do_merge,
-        do_sync=do_sync, dry_run=dry_run, model=model, progress=progress,
-        emit=emit, control=control, ask=ask,
-        custom_instructions=custom_instructions, get_note=get_note, reviewer=reviewer,
-        **({"host": host, "host_url": host_url} if host == HOST_GITLAB else {}))
+    # A failure still propagates untouched (Cancelled included); it is only told to
+    # the chat on the way when its cause is the request's - see the note above.
+    try:
+        result = _run_pipeline(
+            project_dir, repo_name, pr_id, local_repo=local_repo, region=region,
+            do_review=do_review, do_update_desc=do_update_desc, do_merge=do_merge,
+            do_sync=do_sync, dry_run=dry_run, model=model, progress=progress,
+            emit=emit, control=control, ask=ask,
+            custom_instructions=custom_instructions, get_note=get_note, reviewer=reviewer,
+            **({"host": host, "host_url": host_url} if host == HOST_GITLAB else {}))
+    except Exception as exc:
+        if webhook_url and not dry_run and not (control and control.cancelled()):
+            notifier.post_failure(
+                webhook_url, exc, emit=emit, thread=chat_thread,
+                title=f"MR !{pr_id}" if host == HOST_GITLAB else f"PR #{pr_id}",
+                subtitle=repo_name, reviewer=config.clean_username(reviewer) or None,
+                job_id=job_id)
+        raise
     review = result.get("review")
     result["job_id"] = job_id
     # What the review found, as data: read by `prism jobs --json`.
@@ -4402,7 +4567,7 @@ def full_pipeline(project_dir, repo_name, pr_id, local_repo=None,
         pr_info = (make_host(host, host_url, repo_name, region).get_pr_info(pr_id)
                    if host == HOST_GITLAB else get_pr_info(pr_id, region=region))
         notifier.post_summary(
-            webhook_url, emit=emit, repo_name=repo_name, pr_id=pr_id,
+            webhook_url, emit=emit, thread=chat_thread, repo_name=repo_name, pr_id=pr_id,
             do_review=do_review,
             verdict_raw=getattr(review, "verdict_raw", None),
             verdict_key=getattr(review, "verdict_key", None),
