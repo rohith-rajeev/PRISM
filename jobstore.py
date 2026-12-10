@@ -213,6 +213,7 @@ def record_of(job, now=None):
         "result": job.result, "error": job.error, "data": job.data,
         "chat": [list(t) for t in job.chat], "session_id": job.session_id,
         "jira_ids": list(getattr(spec, "jira_ids", ()) or ()),
+        "gdoc_ids": list(getattr(spec, "gdoc_ids", ()) or ()),
     }
 
 

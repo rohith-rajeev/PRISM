@@ -140,6 +140,7 @@ Each message body is one signed **envelope** (below), sent with
 | `owner` | `doc-review`: the person responsible for the document; defaults to `requested_by`. One of the two is required. |
 | `persona` | `doc-review`, optional: the reviewer roles, as in `prism docs --persona` (`ba`, `architect`, `qa`, combined with `+`). Default: all three. |
 | `jira_ids` | `doc-review`, optional: up to 10 Jira keys (`ABC-123`) read as the requirements. The taking PRISM reads them with its own read-only Jira token; a client without Jira set up hands the request back for one that has it. An invalid key deletes the request. |
+| `google_docs` | `doc-review`, optional: up to 10 Google Docs links (`https://docs.google.com/document/d/<id>/…`) or bare document ids, read as requirements next to any Jira tickets. Only Google Docs documents are accepted (no Sheets, Slides, Drive files or other addresses), and PRISM sends only the document id to the Google Docs API, never the link itself. The taking PRISM reads them read-only with its own Google sign-in (Help → Google Docs); a client that is not signed in hands the request back for one that is. A document it cannot open (not shared with that reviewer) fails the review with the reason. An invalid link deletes the request. |
 | `chat_thread` | optional: the Chat thread the request came from (`spaces/<id>/threads/<id>`). The taking PRISM replies there with who picked it up, and posts the finished cards there. Anything else is ignored. |
 | `requested_by_id` | optional: the requester's Chat user (`users/<id>`), mentioned in that reply. Anything else is ignored. |
 
@@ -171,7 +172,12 @@ BE:
 FE:
 - Branch: <branch_name>
 - Docs: <doc names, comma separated>
+Jira: <Jira ID(s), optional, comma separated>
+Google Docs: <Google Docs link(s), optional, comma separated>
 ```
+
+`Jira:` and `Google Docs:` are optional; both may be given. The documents are
+then reviewed against those tickets and Google Docs as requirements.
 
 For the bot (any language), the essentials are:
 
