@@ -818,6 +818,9 @@ PRISM is deliberately cautious:
 
 ## Good to know
 
+- **PRISM is an AI and can make mistakes** - the faint line at the bottom of the
+  window says so. Its verdicts and findings are a strong second opinion, not the last
+  word: check what it finds before you act on it.
 - **Jobs survive a restart** until you remove them (see **Jobs are kept**). Also kept
   under `~/.prism/`: your settings (your name, the two Google Chat
   webhooks and the code-generation integration), and a local record of which

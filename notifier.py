@@ -196,6 +196,13 @@ def _post(webhook_url, card, card_id, emit, what, thread=""):
                  thread)
 
 
+def post_message(webhook_url, message, emit=None, thread="", what="a message"):
+    """Best-effort POST of a ready-made Chat message (text and/or cardsV2). Never raises."""
+    if not webhook_url or not message:
+        return False
+    return _send(webhook_url, dict(message), emit, what, thread)
+
+
 def post_text(webhook_url, text, emit=None, thread="", what="a message"):
     """Best-effort POST of a plain text message (Chat formatting, @mentions). Never raises."""
     if not webhook_url or not (text or "").strip():
