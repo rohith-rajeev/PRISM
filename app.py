@@ -37,6 +37,7 @@ from orchestrator import (  # noqa: E402
 )
 import config as CFG  # noqa: E402
 import gdocs as GDOCS  # noqa: E402
+import desktopnotify as DN  # noqa: E402
 import jiraread as JIRA  # noqa: E402
 import jobstore as JS  # noqa: E402
 import codegen_bridge as IB  # noqa: E402
@@ -6484,6 +6485,26 @@ class App(tk.Tk):
         return True
 
     # ---------------- agent conversation ----------------
+    # A job waiting for a person says so on the desktop (v9.1), and again every
+    # WAIT_REMIND_MS while the same question is unanswered, up to WAIT_REMINDERS times.
+    WAIT_REMIND_MS = 10 * 60 * 1000
+    WAIT_REMINDERS = 6
+
+    def _alert_waiting(self, job, payload, reminder=0):
+        if job.pending_question is not payload or job.is_terminal:
+            return                      # answered, stopped or finished meanwhile
+        title, body = DN.waiting_message(job.label, payload,
+                                         kind=getattr(job.spec, "kind", "pr"),
+                                         reminder=reminder)
+        DN.notify(title, body)
+        try:
+            self.bell()
+        except tk.TclError:
+            pass
+        if reminder < self.WAIT_REMINDERS:
+            self.after(self.WAIT_REMIND_MS,
+                       lambda: self._alert_waiting(job, payload, reminder + 1))
+
     def _present_question(self, payload):
         """A question is either plain text or {text, choices}."""
         if isinstance(payload, dict):
@@ -6816,6 +6837,7 @@ class App(tk.Tk):
                 if not self.agent_panel.winfo_manager():
                     self.agent_panel.pack(fill="x", pady=(0, 6), before=self._log_card)
                     self._repaint(self.agent_panel)
+            self._alert_waiting(job, payload)
             # Waiting for a person holds no slot: the next queued job starts now.
             self.manager.pump()
             return True

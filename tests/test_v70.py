@@ -9,6 +9,7 @@ import importlib
 import io
 import json
 import os
+os.environ.setdefault("PRISM_DESKTOP_NOTIFY", "0")   # no real desktop notifications
 import queue
 import subprocess
 import sys

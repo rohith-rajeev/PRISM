@@ -40,7 +40,8 @@ import chatsources as CHS  # noqa: E402
 import cli_jobs as CJ  # noqa: E402
 import diagnostics as DG  # noqa: E402
 import docreview as DR  # noqa: E402
-import gdocs as GDOCS  # noqa: E402
+import gdocs as GDOCS
+import desktopnotify as DN  # noqa: E402
 import gitlab as GL  # noqa: E402
 import jobs as J  # noqa: E402
 import jobid  # noqa: E402
@@ -543,8 +544,11 @@ class Reporter:
     second and are coalesced into the next flush rather than written each time.
     """
 
-    def __init__(self, job_id, control, quiet=False, interactive=False, out=None):
+    def __init__(self, job_id, control, quiet=False, interactive=False, out=None,
+                 label="", kind="pr"):
         self.id = job_id
+        self.label = label or job_id         # what a desktop notification calls the job
+        self.kind = kind
         self.control = control
         self.quiet = quiet
         self.interactive = interactive
@@ -654,6 +658,10 @@ class Reporter:
         self.set(status=J.NEEDS_INPUT)
         self.flush()
         try:
+            if self.interactive:
+                # The terminal may be behind other windows: say so on the desktop too.
+                payload = {"text": question, "choices": choices} if choices else question
+                DN.notify(*DN.waiting_message(self.label, payload, kind=self.kind))
             if not self.interactive:
                 first = (question or "").strip().splitlines()[0] if question else ""
                 self.line(f"⚠ PRISM needs an answer but no terminal is attached; "
@@ -716,7 +724,8 @@ def execute(spec, job_id=None, quiet=False, runner=None, interactive=None):
     control = RunControl()
     if interactive is None:
         interactive = (not quiet) and sys.stdin.isatty()
-    reporter = Reporter(job_id, control, quiet=quiet, interactive=interactive)
+    reporter = Reporter(job_id, control, quiet=quiet, interactive=interactive,
+                        label=spec.label, kind=getattr(spec, "kind", "pr"))
     reporter.start()
     _install_signals(control, reporter)
     reporter.line(f"▸ PRISM job {job_id}"
