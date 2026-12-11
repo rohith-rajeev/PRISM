@@ -1021,7 +1021,7 @@ CONFIG_KEYS_HELP = list(CFG.CLI_TEXT_KEYS) + list(CFG.CLI_FLAG_KEYS) + [
     "webhook", "docs_webhook", "username", "gitlab_token", "gitlab_hosts",
     # The default model of the desktop's New-job forms and of jobs from the queue
     # (`model` above is the command line's own).
-    "gui.model", "queue.model",
+    "gui.model", "queue.model", "queue.scrutiny",
     "jira_url", "jira_email", "jira_token"]
 
 
@@ -1567,6 +1567,7 @@ def cmd_config(args):
         print(f"{'gitlab_hosts':<13} {', '.join(str(h) for h in hosts) or '-'}")
         print(f"{'gui.model':<13} {CFG.get_gui()['model'] or '-'}")
         print(f"{'queue.model':<13} {CFG.get_queue()['model'] or '-'}")
+        print(f"{'queue.scrutiny':<13} {CFG.get_queue()['scrutiny'] or '-'}")
         jira = JIRA.get_settings()
         print(f"{'jira_url':<13} {jira['url'] or '-'}")
         print(f"{'jira_email':<13} {jira['email'] or '-'}")
@@ -1594,6 +1595,8 @@ def cmd_config(args):
             CFG.set_gui(model="")
         elif key == "queue.model":
             CFG.set_queue(model="")
+        elif key == "queue.scrutiny":
+            CFG.set_queue(scrutiny="")
         elif key in ("jira_url", "jira_email"):
             JIRA.set_settings(**{key[5:]: ""})
         elif key == "jira_token":
@@ -1626,6 +1629,11 @@ def cmd_config(args):
         CFG.set_gui(model=text.strip())
     elif key == "queue.model":
         CFG.set_queue(model=text.strip())
+    elif key == "queue.scrutiny":
+        try:
+            CFG.set_queue(scrutiny=DR.normalise_scrutiny(text, strict=True))
+        except ValueError as e:
+            raise UsageError(str(e))
     elif key in ("jira_url", "jira_email"):
         try:
             JIRA.set_settings(**{key[5:]: text})

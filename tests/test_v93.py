@@ -81,17 +81,13 @@ class Scrutiny(unittest.TestCase):
         plain = DR.DocJobSpec(project_dir="", targets=(target(),), owner="Priya")
         self.assertNotIn("scrutiny", plain.summary_bits())
 
-    def test_queue_request_can_carry_a_scrutiny(self):
+    def test_a_queue_request_cannot_choose_the_scrutiny(self):
         base = {"request_id": "r-1", "type": "doc-review", "issued_at": 1_800_000_000,
                 "expires_at": 1_800_086_400, "requested_by": "Alex",
-                "documents": [{"target": "BE", "branch": "dev", "files": ["a.md"]}]}
-        now = 1_800_000_010
-        self.assertEqual(RQ.parse_payload(dict(base), now=now).scrutiny, "")
-        req = RQ.parse_payload(dict(base, scrutiny={"architect": "deep"}), now=now)
-        self.assertEqual(DR.scrutiny_of(req.scrutiny, "architect"), "deep")
-        with self.assertRaises(RQ.Rejected) as cm:
-            RQ.parse_payload(dict(base, scrutiny="ba=wild"), now=now)
-        self.assertTrue(cm.exception.final)
+                "documents": [{"target": "BE", "branch": "dev", "files": ["a.md"]}],
+                "scrutiny": "ba=deep"}
+        req = RQ.parse_payload(base, now=1_800_000_010)
+        self.assertFalse(hasattr(req, "scrutiny"), "ignored, not read")
 
     def test_pull_request_prompts_have_no_scrutiny(self):
         for path in ("agents/pr-reviewer.md",):
