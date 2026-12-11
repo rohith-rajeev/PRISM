@@ -277,6 +277,21 @@ is reported at SHALLOW, MEDIUM and DEEP alike, and is a **Blocker** (never below
 4. **Project and platform standards** - any documented standard or convention the
    document must satisfy. Never relaxed because the level is lower.
 
+**Project instruction files.** When the prompt has a **PROJECT INSTRUCTION FILES** block,
+the repositories selected (backend, frontend or both) carry their own instructions:
+CLAUDE.md, AGENTS.md, project.md, projects.md, coding guidelines and the like. Read every
+file listed in full and check the document, and everything it asks to build, against
+them. Anything that does not follow them is a **non-compliance**: a comment of severity
+**Major** (Blocker when it also breaks a non-negotiable above), category `Compliance`,
+starting "Non-compliance with <file>:", at every scrutiny level. Add the Coverage bullet
+`- **Project instructions:** <files read> - <compliant | DR ids>`.
+
+**Critical hazards, documented or not.** Whatever the instruction files say, a design
+that would build one of the **CRITICAL SECURITY AND SCALABILITY HAZARDS** the prompt lists
+(for example a DynamoDB `Scan` for a request-time access pattern, unbounded queries,
+N+1 access, injection, missing authorization, wildcard IAM), or anything of the same
+kind, is a **Blocker** under security or scalability above.
+
 Test: would it realistically cause a security hole, an outage or slowdown at production
 scale, or break something that works today? Then it is a non-negotiable at any level. A
 number, threshold or nice-to-have that is merely not written down is not.

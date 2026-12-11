@@ -248,6 +248,19 @@ problems, and do not pad the output.
   reuses existing helpers instead of duplicating them, keeps layering and module
   boundaries, keeps naming, logging and error handling consistent, and does not
   leave dead code, TODOs or debug output behind.
+- **Project instruction files** - when the prompt has a **PROJECT INSTRUCTION FILES**
+  block, read every file it lists in full first (CLAUDE.md, AGENTS.md, project.md,
+  coding guidelines and the like) and judge every changed line against them. A change
+  that does not follow them is a **non-compliance** (the Major class): a `[High]
+  Compliance` finding starting "Non-compliance with <file>:", never lower, Critical
+  when it is also Critical in its own right. Add the Summary line
+  "Project instructions: <files read> - <compliant | findings>".
+- **Critical security and scalability hazards** - whatever the instruction files say,
+  check every change against the **CRITICAL SECURITY AND SCALABILITY HAZARDS** block in
+  the prompt (for example a DynamoDB `Scan` on a request path, N+1 queries, unbounded
+  reads, injection, missing authorization, wildcard IAM) and anything of the same kind.
+  Each is its own finding: Critical on a runtime path or when it grows with the data,
+  at least High anywhere else.
 - **Infra consistency** - IaC matches the application change; new config exists in
   every environment the PR targets; migrations are present, reversible and match
   the schema change.
