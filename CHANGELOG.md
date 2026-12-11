@@ -4,7 +4,7 @@ What changed in each release, for people using PRISM - not a commit log.
 This file is what the in-app "check for updates" screen shows for a new
 release, so keep entries short and about what you'd actually notice.
 
-## v9.3
+## v9.4
 
 - **Scrutiny level for document reviews.** Each reviewer role (Business Analyst,
   Architect, QA) has its own level, set on the New document review form (click a role's
