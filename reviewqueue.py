@@ -100,6 +100,19 @@ POLL_WAIT = 20                     # SQS long poll
 DELETE_RETRY = 15                  # a finished request whose delete failed is retried this often
 ERROR_BACKOFF = 30                 # after a failed receive (no credentials, no access...)
 AWS_TIMEOUT = 60
+# A request this client cannot take goes back for longer each time it comes round
+# (delay x the receive count, up to the cap). Every receive counts toward the queue's
+# dead-letter limit, so a request waiting for a colleague who is busy must not be
+# bounced every two minutes until it is dropped.
+RELEASE_CAP = 600
+NOT_ACCEPTED_CAP = 120
+# Reasons that never improve with time (bad signature, a different key, a version this
+# PRISM cannot read): handed back at the flat delay, so they reach the dead-letter queue.
+POISON = ("bad-signature", "other-key", "bad-envelope", "unsupported")
+# From this receive on, a request nobody could take is announced in its chat thread: the
+# queue's dead-letter limit is close and the requester would otherwise hear nothing.
+WARN_RECEIVES = 4
+DELETE_GIVE_UP = 3600              # stop retrying a delete after this long
 SEEN_PATH = config.CONFIG_DIR / "queue-done.json"
 MAX_SEEN = 2000
 
@@ -638,6 +651,38 @@ def _job_what(spec):
     return spec.label
 
 
+def _stale_handle(text):
+    """True when an SQS error says the receipt handle no longer holds the message: the
+    hold lapsed (the message may be with another client now), so retrying is pointless."""
+    low = (text or "").lower()
+    return ("receipthandleisinvalid" in low or "messagenotinflight" in low
+            or "receipt handle" in low)
+
+
+def bounce_delay(code, receives):
+    """How long a request this client cannot take stays hidden before it is offered again."""
+    n = max(1, int(receives or 1))
+    if code == "not-accepted":
+        return min(NOT_ACCEPTED_DELAY * n, NOT_ACCEPTED_CAP)
+    if code in POISON:
+        return RELEASE_DELAY
+    return min(RELEASE_DELAY * n, RELEASE_CAP)
+
+
+def alert_text(req_user, code, message, final):
+    """What the requester is told in the chat thread when their request will not run."""
+    mention = f"<{req_user}> " if req_user else ""
+    if code == "expired":
+        return (f"{mention}Your review request expired before any PRISM could take it "
+                f"(everyone was busy or not set up for it). Please post it again.")
+    if final:
+        return (f"{mention}Your review request could not be run: {message} "
+                f"Please fix it and post it again.")
+    return (f"{mention}No PRISM has been able to take your review request yet: {message} "
+            f"If it stays that way the request is dropped without a review - ask in the team "
+            f"channel, or post it again once a reviewer who is set up for it is free.")
+
+
 # ---- requests finished here ---------------------------------------------------------
 class DoneStore:
     """Request ids this machine finished, kept until they expire.
@@ -737,6 +782,8 @@ class Delivery:
     job_ids: list = None               # None until admitted
     held_at: float = field(default_factory=time.time)
     retry_at: float = 0.0              # when a failed delete is tried again
+    receives: int = 1                  # how often the queue has handed this message out
+    first_failed: float = 0.0          # when its delete first failed
 
 
 class QueueConsumer:
@@ -765,6 +812,7 @@ class QueueConsumer:
         self._ops = queue.Queue()               # ("delete"|"release", Delivery, delay)
         self._held = collections.OrderedDict()  # message_id -> Delivery
         self._undeleted = {}                    # message_id -> Delivery: finished, delete failed
+        self._alerted = set()                   # (request_id, final) already told to the chat
         self._lock = threading.Lock()
         self._threads = []
         self.events = collections.deque(maxlen=20)
@@ -855,18 +903,30 @@ class QueueConsumer:
 
     def _admit(self, manager, d):
         made, ids = [], []
-        for spec in d.specs:
-            # Already being reviewed here: that review covers it, and the request is
-            # settled when that job finishes - not before, so a failure leaves no gap.
-            existing = manager.duplicate_of(spec)
-            if existing is None:
-                try:
-                    existing = manager.create(spec)
-                    made.append(existing.id)
-                except J.DuplicateJob:
-                    existing = manager.duplicate_of(spec)
-            if existing is not None:
-                ids.append(existing.id)
+        try:
+            for spec in d.specs:
+                # Already being reviewed here: that review covers it, and the request is
+                # settled when that job finishes - not before, so a failure leaves no gap.
+                existing = manager.duplicate_of(spec)
+                if existing is None:
+                    try:
+                        existing = manager.create(spec)
+                        made.append(existing.id)
+                    except J.DuplicateJob:
+                        existing = manager.duplicate_of(spec)
+                if existing is not None:
+                    ids.append(existing.id)
+        except Exception as e:  # noqa: BLE001 - e.g. the jobs folder is not writable
+            # Must never leave the request half-taken: a delivery that is neither running
+            # nor given back would be renewed for ever and stop this PRISM taking any
+            # other request.
+            self.note(f"Could not start {d.request.summary} "
+                      f"({d.request.request_id}): {str(e)[:200]}")
+            if not ids:
+                with self._lock:
+                    self._held.pop(d.message_id, None)
+                self._ops.put(("release", d, bounce_delay("admit", d.receives)))
+                return False
         with self._lock:
             d.job_ids = ids
         who = f" for {d.request.requested_by}" if d.request.requested_by else ""
@@ -930,11 +990,25 @@ class QueueConsumer:
 
     @staticmethod
     def _bare(m, url, region):
+        try:
+            receives = int((m.get("Attributes") or {}).get("ApproximateReceiveCount") or 1)
+        except (TypeError, ValueError):
+            receives = 1
         return Delivery(m.get("MessageId") or "", m.get("ReceiptHandle") or "", url,
-                        region, None, [])
+                        region, None, [], receives=receives)
 
     def _take(self, m, url, region, settings, key):
         d = self._bare(m, url, region)
+        with self._lock:
+            known = self._held.get(d.message_id) or self._undeleted.get(d.message_id)
+            if known is not None and known.request is not None:
+                # The same message again: this PRISM's hold lapsed (asleep, offline) and
+                # the queue handed it out anew. Only the newest receipt handle works, so
+                # keep working on the one request and use that - never a second copy.
+                known.receipt, known.url, known.region = d.receipt, d.url, d.region
+                known.held_at, known.retry_at = self.clock(), 0.0
+                return
+        payload = None
         try:
             payload = open_envelope(m.get("Body"), key)
             req = parse_payload(payload, now=self.clock())
@@ -946,19 +1020,47 @@ class QueueConsumer:
         except Rejected as r:
             if r.code != "not-accepted":     # routine on a shared queue: not worth a line
                 self.note(f"Skipped a request ({r.code}): {r.message}")
+            self._alert(d, payload, r)
             self._ops.put(("delete" if r.final else "release", d,
-                           0 if r.final else NOT_ACCEPTED_DELAY if r.code == "not-accepted"
-                           else RELEASE_DELAY))
+                           0 if r.final else bounce_delay(r.code, d.receives)))
             return
         except Exception as e:  # noqa: BLE001 - never lose a request to our own bug
             self.note(f"Could not take a request: {str(e)[:200]}")
-            self._ops.put(("release", d, RELEASE_DELAY))
+            self._ops.put(("release", d, bounce_delay("error", d.receives)))
             return
         d.held_at = self.clock()
         with self._lock:
             self._held[d.message_id] = d
         self.capacity.clear()             # one at a time: the UI re-opens it
         self.inbox.put(d)
+
+    def _alert(self, d, payload, r):
+        """Tell the requester, in their thread, that their request will not run.
+
+        Only for a request whose signature verified (so the thread in it is genuine),
+        and only when the requester would otherwise hear nothing: it was deleted unrun
+        (expired, malformed), or nobody could take it and the queue's dead-letter limit
+        is near. Once per request on this machine; best-effort, posted by the ops thread.
+        """
+        if not isinstance(payload, dict) or r.code == "replay":
+            return
+        final = r.final
+        if final and r.code not in ("expired", "bad-request"):
+            return
+        if not final and (r.code in POISON or r.code == "not-accepted"
+                          or d.receives < WARN_RECEIVES):
+            return
+        rid = payload.get("request_id")
+        thread = payload.get("chat_thread")
+        if not (isinstance(rid, str) and notifier.valid_thread(thread)):
+            return
+        if (rid, final) in self._alerted:
+            return
+        self._alerted.add((rid, final))
+        user = payload.get("requested_by_id")
+        user = user if notifier.valid_user(user) else ""
+        kind = TYPE_DOC if payload.get("type") == TYPE_DOC else TYPE_PR
+        self._ops.put(("alert", d, (kind, thread, alert_text(user, r.code, r.message, final))))
 
     def _ops_loop(self):
         while not self._stop.is_set():
@@ -977,6 +1079,8 @@ class QueueConsumer:
                 self._delete(d)
             elif op == "notice":
                 self._notice(d, *delay)
+            elif op == "alert":
+                self._send_alert(*delay)
             else:
                 self._release(d, delay)
 
@@ -990,12 +1094,24 @@ class QueueConsumer:
         try:
             self.sqs.delete(d.url, d.region, d.receipt)
         except Exception as e:  # noqa: BLE001
+            now = self.clock()
+            if _stale_handle(str(e)) or (d.first_failed
+                                         and now - d.first_failed > DELETE_GIVE_UP):
+                # The hold has lapsed (so the message may be with another client, which
+                # the done list here cannot stop) or the delete has failed for an hour:
+                # retrying for ever helps nobody and burns an AWS call every 15 seconds.
+                with self._lock:
+                    self._undeleted.pop(d.message_id, None)
+                self.note(f"Gave up removing a finished request from the queue "
+                          f"({str(e)[:160]}); it is recorded as done on this machine.")
+                return
             # Keep it reserved and keep trying, so a network blip after the review
             # does not let the hold lapse and hand the request to another PRISM.
+            d.first_failed = d.first_failed or now
             with self._lock:
                 first = d.message_id not in self._undeleted
                 self._undeleted[d.message_id] = d
-            d.retry_at = self.clock() + DELETE_RETRY
+            d.retry_at = now + DELETE_RETRY
             if first:
                 self.note(f"Could not remove a finished request from the queue yet "
                           f"(will retry): {str(e)[:200]}")
@@ -1027,6 +1143,16 @@ class QueueConsumer:
         if not ok:
             self.note("Could not tell the chat who took the request (see the webhook in Help).")
 
+    def _send_alert(self, kind, thread, text):
+        hook = (config.get_webhook_url() if kind == TYPE_PR else config.get_docs_webhook_url()) \
+            or config.get_webhook_url() or config.get_docs_webhook_url()
+        if not hook:
+            self.note("A request could not be run, but no Google Chat webhook is saved "
+                      "(Help), so the requester was not told.")
+            return
+        if not self._post(hook, {"text": text}, thread=thread, what="a request problem"):
+            self.note("Could not tell the chat about a request that did not run.")
+
     def _release(self, d, delay):
         try:
             self.sqs.change_visibility(d.url, d.region, d.receipt, delay)
@@ -1044,6 +1170,9 @@ class QueueConsumer:
                 d.held_at = now
             except Exception as e:  # noqa: BLE001
                 d.held_at = now           # retry at the next beat, not every second
+                if _stale_handle(str(e)):
+                    with self._lock:      # the hold is gone; nothing left to keep alive
+                        self._undeleted.pop(d.message_id, None)
                 self.note(f"Could not keep {d.message_id[:8]} reserved: {str(e)[:160]}")
 
     # ----- for Help -----
