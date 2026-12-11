@@ -4,6 +4,20 @@ What changed in each release, for people using PRISM - not a commit log.
 This file is what the in-app "check for updates" screen shows for a new
 release, so keep entries short and about what you'd actually notice.
 
+## v9.1
+
+- **A Google Docs link to one tab reads that tab.** A link with a tab in it
+  (`…/edit?tab=t.…`, what Google Docs gives you for a tab) reads that tab and the tabs
+  nested under it - nothing else in the document. A link without a tab reads the whole
+  document. PRISM keeps every link exactly as you pasted it. Note that the address bar
+  usually shows the first tab (`?tab=t.0`); for the whole document, use
+  *Share → Copy link*, or remove the `?tab=…` part yourself.
+- **A desktop notification when a pull request needs you.** When a PR waits for your
+  approval to merge (a protected branch, a high-impact change, a merge without review)
+  or for an answer (a merge conflict, a question from the reviewer), your system shows a
+  notification, and again every 10 minutes for the next hour until you answer. It
+  works the same from the command line.
+
 ## v9.0
 
 - **Requirements from Google Docs.** Paste Google Docs links next to the Jira ID on a

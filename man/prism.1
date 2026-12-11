@@ -391,8 +391,10 @@ for Jira Cloud).
 .TP
 .BI \-\-gdoc " LINK"
 Optional. A Google Docs document holding requirements the documents must satisfy (its
-docs.google.com/document/d/... link); repeat it, or separate several with commas. PRISM
-reads it (headings, lists, tables, every tab) before the review and gives it to the
+docs.google.com/document/d/... link); repeat it, or separate several with commas. The
+link is kept as given: one naming a tab (?tab=t....) reads that tab and the tabs under it,
+one without a tab the whole document. PRISM
+reads it (headings, lists, tables) before the review and gives it to the
 reviewer as a requirement, with its link and revision. Enough on its own, or with
 .B \-\-requirements
 and
@@ -765,5 +767,9 @@ A record (\fIid\fR.json), log (\fIid\fR.log) and stop request (\fIid\fR.stop) pe
 .TP
 .B NO_COLOR
 Turns off coloured output.
+.TP
+.B PRISM_DESKTOP_NOTIFY
+Set to 0 to stop the desktop notification shown when a job waits for an answer or
+for approval to merge.
 .SH SEE ALSO
 The README and docs/MANUAL.md in the PRISM repository.

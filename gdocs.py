@@ -16,6 +16,10 @@ Read-only by construction:
 * Only https://docs.google.com/document/… links (or bare document ids) are accepted, so
   a queued request cannot make this machine fetch any other address.
 
+What is read depends on the link, which PRISM keeps exactly as it was pasted (v9.1):
+a link naming a tab (…/edit?tab=t.abc12) is that tab and the tabs nested under it; a
+link without one, or a bare id, is the whole document, every tab.
+
 Signing in (Help → Google Docs, or `prism gdocs …`):
 
 * The sign-in app is a "Desktop app" OAuth client in a Google Cloud project of the
@@ -71,6 +75,9 @@ SIGN_IN_TIMEOUT = 300        # seconds the browser sign-in may take
 MAX_TEXT = 120_000           # characters of one document given to the reviewer
 
 _ID = r"[A-Za-z0-9_-]{25,100}"
+# A tab's id as Google writes it in a link: "t.0", "t.k2j4h5g6f7".
+_TAB_RE = re.compile(r"^[A-Za-z0-9._-]{1,100}$")
+MAX_LINK = 2000
 _DOC_PATH_RE = re.compile(r"^/document/(?:u/\d+/)?d/(" + _ID + r")(?:/.*)?$")
 _BARE_ID_RE = re.compile(r"^" + _ID + r"$")
 # Google Chat sends a labelled link as <url|label>; the label may hold spaces.
@@ -84,8 +91,12 @@ class GDocsError(RuntimeError):
 
 # ---- documents named in a request ---------------------------------------------------
 def parse_ids(text):
-    """("1AbC…",) from Google Docs links (or bare document ids), in order, duplicates
-    dropped. Accepts a list/tuple too.
+    """The Google Docs links (or bare document ids) in `text`, each exactly as given, in
+    order, duplicates dropped. Accepts a list/tuple too.
+
+    A link is never rewritten: what it names - a whole document, or one tab - is what is
+    read (see split_ref), and it is the link shown wherever the document is named. Two
+    links naming the same document and tab count as one (the first is kept).
 
     Raises ValueError naming the first entry that is not a Google Docs document: a Sheets,
     Slides or Drive link, or any other address, is refused rather than fetched.
@@ -99,22 +110,38 @@ def parse_ids(text):
         raw = _CHAT_LINK_RE.sub(r"\1", raw).strip().strip("`'\"<>()[]")
         if not raw:
             continue
-        doc_id = _doc_id(raw)
-        if doc_id not in out:
-            out.append(doc_id)
+        target = split_ref(raw)
+        if all(split_ref(r) != target for r in out):
+            out.append(raw)
     if len(out) > MAX_DOCS:
         raise ValueError(f"At most {MAX_DOCS} Google Docs per review.")
     return tuple(out)
 
 
-def _doc_id(raw):
+def split_ref(raw):
+    """(document id, tab id or "") for a link or bare id, as parse_ids accepts them.
+
+    The tab is the link's `tab=` query parameter, the one Google Docs puts in a tab's
+    link; without one the link means the whole document. Raises ValueError otherwise.
+    """
+    raw = str(raw or "").strip()
     if _BARE_ID_RE.match(raw):
-        return raw
-    parts = urllib.parse.urlsplit(raw if "://" in raw else "https://" + raw)
-    host = (parts.hostname or "").lower()
+        return raw, ""
+    if len(raw) > MAX_LINK:
+        raise ValueError(f"'{raw[:80]}…' is too long for a Google Docs link.")
+    try:
+        parts = urllib.parse.urlsplit(raw if "://" in raw else "https://" + raw)
+        host = (parts.hostname or "").lower()
+    except ValueError:
+        raise ValueError(f"'{raw}' is not a Google Docs link (like "
+                         f"https://docs.google.com/document/d/…).") from None
     m = _DOC_PATH_RE.match(parts.path or "")
     if parts.scheme in ("https", "http") and host == "docs.google.com" and m:
-        return m.group(1)
+        tabs = urllib.parse.parse_qs(parts.query).get("tab") or [""]
+        tab = tabs[0].strip()
+        if len(set(tabs)) > 1 or (tab and not _TAB_RE.match(tab)):
+            raise ValueError(f"'{raw}' names a tab PRISM cannot read (tab={tab!r}).")
+        return m.group(1), tab
     if host in ("docs.google.com", "drive.google.com"):
         raise ValueError(f"'{raw}' is not a Google Docs document - PRISM reads Google Docs "
                          f"(docs.google.com/document/…), not Sheets, Slides or Drive files.")
@@ -130,8 +157,13 @@ def valid_ids(value):
         return ()
 
 
-def link(doc_id):
-    return f"https://docs.google.com/document/d/{doc_id}/edit"
+def link(ref):
+    """The link to show for `ref`: a link exactly as it was given; a bare id as the
+    document's own link."""
+    ref = str(ref or "").strip()
+    if _BARE_ID_RE.match(ref):
+        return f"https://docs.google.com/document/d/{ref}/edit"
+    return ref
 
 
 # ---- files kept for this machine --------------------------------------------------
@@ -505,8 +537,10 @@ class GDocsClient:
             raise GDocsError("Google Docs answered with something that is not JSON.") \
                 from None
 
-    def document(self, doc_id):
-        doc_id = parse_ids(doc_id)[0] if doc_id else ""
+    def document(self, ref):
+        """The whole document (every tab) that `ref` is in; render() narrows it to the
+        tab the link names."""
+        doc_id = split_ref(ref)[0] if ref else ""
         if not doc_id:
             raise GDocsError("No Google Doc given.")
         return self._get(DOCS_API + urllib.parse.quote(doc_id)
@@ -599,18 +633,51 @@ def _tabs(tabs, out, depth=0):
         _tabs(tab.get("childTabs"), out, depth + 1)
 
 
-def render(doc, doc_id=""):
-    """The document as Markdown for the reviewer, with where it came from."""
-    doc_id = doc_id or doc.get("documentId") or ""
+def _find_tab(tabs, tab_id):
+    for tab in tabs or []:
+        if not isinstance(tab, dict):
+            continue
+        if (tab.get("tabProperties") or {}).get("tabId") == tab_id:
+            return tab
+        found = _find_tab(tab.get("childTabs"), tab_id)
+        if found is not None:
+            return found
+    return None
+
+
+def render(doc, ref=""):
+    """The document - or the one tab `ref` names, with the tabs under it - as Markdown
+    for the reviewer, with where it came from.
+
+    Raises GDocsError when the link names a tab the document does not have (deleted, or
+    a link from another document): reading the whole document instead would review
+    against requirements nobody pointed at.
+    """
+    ref = ref or doc.get("documentId") or ""
+    doc_id, tab_id = split_ref(ref) if ref else ("", "")
     title = doc.get("title") or doc_id or "?"
+    tabs = [t for t in doc.get("tabs") or [] if isinstance(t, dict)]
+    tab = None
+    if tab_id:
+        tab = _find_tab(tabs, tab_id)
+        if tab is None:
+            raise GDocsError(f"the document has no tab '{tab_id}' (it may have been deleted "
+                             f"or renamed into another document) - check the link.")
+        title += " › " + ((tab.get("tabProperties") or {}).get("title") or tab_id)
     read_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
-    lines = [f"# Google Doc: {title}", "", f"- **Link:** {link(doc_id)}"]
+    lines = [f"# Google Doc: {title}", "", f"- **Link:** {link(ref)}"]
+    if tab is not None:
+        lines.append("- **Scope:** this tab only"
+                     + (" (with the tabs under it)" if tab.get("childTabs") else "")
+                     + " - the document's other tabs were not read")
     if doc.get("revisionId"):
         lines.append(f"- **Revision:** {doc['revisionId']}")
     lines += [f"- **Read:** {read_at}", ""]
     body = []
-    tabs = [t for t in doc.get("tabs") or [] if isinstance(t, dict)]
-    if len(tabs) == 1 and not tabs[0].get("childTabs"):
+    if tab is not None:
+        _body(((tab.get("documentTab") or {}).get("body") or {}).get("content"), body)
+        _tabs(tab.get("childTabs"), body)
+    elif len(tabs) == 1 and not tabs[0].get("childTabs"):
         _body(((tabs[0].get("documentTab") or {}).get("body") or {}).get("content"), body)
     elif tabs:
         _tabs(tabs, body)
@@ -624,12 +691,14 @@ def render(doc, doc_id=""):
     return text
 
 
-def file_name(doc_id):
-    return f"gdoc-{doc_id}.md"
+def file_name(ref):
+    doc_id, tab_id = split_ref(ref)
+    return f"gdoc-{doc_id}" + (f".tab-{tab_id}" if tab_id else "") + ".md"
 
 
 def fetch(ids, dest, client=None, emit=None):
-    """Read every document into `dest` as gdoc-<id>.md. Returns the paths written.
+    """Read every document (or tab) into `dest` as gdoc-<id>[.tab-<tab>].md. Returns
+    the paths written.
 
     All documents are tried; if any cannot be read, GDocsError lists them all (a review
     asked to check against a document must not quietly run without it).
@@ -641,44 +710,49 @@ def fetch(ids, dest, client=None, emit=None):
     dest = Path(dest)
     dest.mkdir(parents=True, exist_ok=True)
     out, failed = [], []
-    for doc_id in ids:
+    for ref in ids:
         try:
-            doc = client.document(doc_id)
-            text = render(doc, doc_id)
+            doc = client.document(ref)
+            text = render(doc, ref)
         except GDocsError as e:
-            failed.append(f"{link(doc_id)}: {e}")
+            failed.append(f"{link(ref)}: {e}")
             continue
-        path = dest / file_name(doc_id)
+        path = dest / file_name(ref)
         path.write_text(text, encoding="utf-8")
         out.append(path)
-        _cache(doc_id, text)
+        _cache(ref, text)
         if emit:
-            emit(f"▸ Google Doc '{doc.get('title') or doc_id}': read "
-                 f"({len(text):,} characters).")
+            what = _title_in(text) or doc.get("title") or ref
+            scope = "tab" if split_ref(ref)[1] else "whole document"
+            emit(f"▸ Google Doc '{what}': {scope} read ({len(text):,} characters).")
     if failed:
         raise GDocsError("Could not read the Google Doc(s) - nothing was reviewed:\n  - "
                          + "\n  - ".join(failed))
     return out
 
 
-def _cache(doc_id, text):
+def _cache(ref, text):
     try:
         CACHE_DIR.mkdir(parents=True, exist_ok=True)
-        (CACHE_DIR / file_name(doc_id)).write_text(text, encoding="utf-8")
-    except OSError:
+        (CACHE_DIR / file_name(ref)).write_text(text, encoding="utf-8")
+    except (OSError, ValueError):
         pass
 
 
-def cached(doc_id):
-    """The text of `doc_id` as PRISM last read it, or None."""
+def cached(ref):
+    """The text of the document (or tab) `ref` names, as PRISM last read it, or None."""
     try:
-        return (CACHE_DIR / file_name(parse_ids(doc_id)[0])).read_text(encoding="utf-8")
-    except (OSError, ValueError, IndexError):
+        return (CACHE_DIR / file_name(ref)).read_text(encoding="utf-8")
+    except (OSError, ValueError):
         return None
 
 
-def title_of(doc_id):
-    """The document's title as PRISM last read it, else its id."""
-    text = cached(doc_id) or ""
-    m = re.match(r"# Google Doc: (.+)", text)
-    return m.group(1).strip() if m else doc_id
+def _title_in(text):
+    m = re.match(r"# Google Doc: (.+)", text or "")
+    return m.group(1).strip() if m else ""
+
+
+def title_of(ref):
+    """The document's title ("Title › Tab" for a tab) as PRISM last read it, else the
+    link."""
+    return _title_in(cached(ref)) or link(ref)

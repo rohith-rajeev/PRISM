@@ -125,9 +125,17 @@ class Links(unittest.TestCase):
         text = (f"https://docs.google.com/document/d/{DOC}/edit?tab=t.0#heading=h.1, "
                 f"<https://docs.google.com/document/u/0/d/{DOC2}/view|PRD v2 (final)> "
                 f"{DOC} docs.google.com/document/d/{DOC2}")
-        self.assertEqual(G.parse_ids(text), (DOC, DOC2))
-        self.assertEqual(G.parse_ids([f"https://docs.google.com/document/d/{DOC}/"]), (DOC,))
+        # v9.1: every link is kept exactly as given; what it names decides what is read.
+        self.assertEqual(G.parse_ids(text), (
+            f"https://docs.google.com/document/d/{DOC}/edit?tab=t.0#heading=h.1",
+            f"https://docs.google.com/document/u/0/d/{DOC2}/view", DOC))
+        self.assertEqual([G.split_ref(r) for r in G.parse_ids(text)],
+                         [(DOC, "t.0"), (DOC2, ""), (DOC, "")])
+        self.assertEqual(G.parse_ids([f"https://docs.google.com/document/d/{DOC}/"]),
+                         (f"https://docs.google.com/document/d/{DOC}/",))
         self.assertEqual(G.link(DOC), f"https://docs.google.com/document/d/{DOC}/edit")
+        self.assertEqual(G.link("docs.google.com/document/d/" + DOC + "/edit?tab=t.9"),
+                         "docs.google.com/document/d/" + DOC + "/edit?tab=t.9")
 
     def test_anything_else_is_refused_not_fetched(self):
         for bad, why in ((f"https://docs.google.com/spreadsheets/d/{DOC}/edit", "not Sheets"),
@@ -350,11 +358,11 @@ class Carried(GHome):
     def test_spec_record_and_chat(self):
         self.assertEqual(self.spec(gdoc_ids=(DOC, "bad")).gdoc_ids, ())
         spec = self.spec(gdoc_ids=(G.link(DOC),))
-        self.assertEqual(spec.gdoc_ids, (DOC,))
+        self.assertEqual(spec.gdoc_ids, (G.link(DOC),))
         self.assertTrue(spec.has_requirements, "a Google Doc alone is a requirement")
         self.assertIn("1 Google Doc", spec.summary_bits())
-        self.assertEqual(spec.pipeline_kwargs()["gdoc_ids"], (DOC,))
-        self.assertEqual(CJ.spec_from_dict(CJ.spec_to_dict(spec)).gdoc_ids, (DOC,))
+        self.assertEqual(spec.pipeline_kwargs()["gdoc_ids"], (G.link(DOC),))
+        self.assertEqual(CJ.spec_from_dict(CJ.spec_to_dict(spec)).gdoc_ids, (G.link(DOC),))
         (missing,) = CS._gdocs(spec)
         self.assertIn("not been read", missing.problem)
         G._cache(DOC, "# Google Doc: PRD\n\nbody")
@@ -377,7 +385,8 @@ class Queued(Home):
         req = RQ.parse_payload(self.doc_payload(
             google_docs=[G.link(DOC), f"https://docs.google.com/document/d/{DOC}/view"],
             jira_ids=["ABC-1"]), now=NOW)
-        self.assertEqual((req.gdoc_ids, req.jira_ids), ((DOC,), ("ABC-1",)))
+        self.assertEqual((req.gdoc_ids, req.jira_ids), ((G.link(DOC),), ("ABC-1",)),
+                         "the same document twice is read once, under the first link")
         with self.assertRaises(RQ.Rejected) as cm:
             RQ.parse_payload(self.doc_payload(google_docs=["https://evil.example/x"]), now=NOW)
         self.assertTrue(cm.exception.final, "every client would refuse it")
@@ -417,7 +426,7 @@ class ReviewedAgainst(unittest.TestCase):
         self.assertIn(G.file_name(DOC), brief)
         self.assertIn("Google Docs (gdoc-*.md)", brief)
         self.assertIn("ticket's latest comments and description win", brief)
-        self.assertTrue(any("Google Doc 'Checkout PRD': read" in m for m in self.log
+        self.assertTrue(any("Google Doc 'Checkout PRD': whole document read" in m for m in self.log
                             if isinstance(m, str)))
 
     def test_an_unreadable_document_means_no_review(self):
@@ -432,3 +441,61 @@ class ReviewedAgainst(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ---- 6. v9.1: a link to one tab reads that tab, exactly as the link was given ------------------
+TABBED = {"title": "Spec", "documentId": DOC, "revisionId": "r9", "tabs": [
+    {"tabProperties": {"tabId": "t.0", "title": "Overview"}, "documentTab": {"body": {
+        "content": [{"paragraph": {"elements": [{"textRun": {"content": "OVERVIEW TEXT\n"}}]}}]}}},
+    {"tabProperties": {"tabId": "t.api", "title": "API"}, "documentTab": {"body": {
+        "content": [{"paragraph": {"elements": [{"textRun": {"content": "API TEXT\n"}}]}}]}},
+     "childTabs": [{"tabProperties": {"tabId": "t.err", "title": "Errors"},
+                    "documentTab": {"body": {"content": [{"paragraph": {"elements": [
+                        {"textRun": {"content": "ERROR CODES\n"}}]}}]}}}]},
+]}
+
+
+class TabLinks(GHome):
+    TAB = f"https://docs.google.com/document/d/{DOC}/edit?tab=t.api"
+
+    def test_a_tab_link_reads_that_tab_and_its_sub_tabs_only(self):
+        text = G.render(TABBED, self.TAB)
+        self.assertIn("# Google Doc: Spec › API", text)
+        self.assertIn(f"**Link:** {self.TAB}", text, "the link exactly as given")
+        self.assertIn("this tab only", text)
+        self.assertIn("API TEXT", text)
+        self.assertIn("ERROR CODES", text, "a tab nested under it is part of it")
+        self.assertNotIn("OVERVIEW TEXT", text)
+        nested = G.render(TABBED, f"https://docs.google.com/document/d/{DOC}/edit?tab=t.err")
+        self.assertIn("ERROR CODES", nested)
+        self.assertNotIn("API TEXT", nested)
+
+    def test_a_link_without_a_tab_reads_the_whole_document(self):
+        for ref in (DOC, f"https://docs.google.com/document/d/{DOC}/edit"):
+            text = G.render(TABBED, ref)
+            self.assertIn("# Google Doc: Spec\n", text)
+            for part in ("OVERVIEW TEXT", "API TEXT", "ERROR CODES"):
+                self.assertIn(part, text)
+            self.assertNotIn("this tab only", text)
+
+    def test_a_missing_tab_fails_rather_than_reading_everything(self):
+        fake = mock.Mock()
+        fake.document.return_value = TABBED
+        gone = f"https://docs.google.com/document/d/{DOC}/edit?tab=t.gone"
+        with mock.patch.object(G, "CACHE_DIR", self.home / "cache"):
+            with self.assertRaises(G.GDocsError) as cm:
+                G.fetch([gone], self.home / "out", client=fake)
+        self.assertIn("no tab 't.gone'", str(cm.exception))
+        self.assertIn(gone, str(cm.exception))
+
+    def test_tab_and_whole_document_are_separate_files_and_chat_sources(self):
+        fake = mock.Mock()
+        fake.document.return_value = TABBED
+        whole = f"https://docs.google.com/document/d/{DOC}/edit"
+        with mock.patch.object(G, "CACHE_DIR", self.home / "cache"):
+            paths = G.fetch([self.TAB, whole], self.home / "out", client=fake)
+            self.assertEqual([p.name for p in paths],
+                             [f"gdoc-{DOC}.tab-t.api.md", f"gdoc-{DOC}.md"])
+            fake.document.assert_any_call(self.TAB)
+            self.assertEqual(G.title_of(self.TAB), "Spec › API")
+            self.assertEqual(G.title_of(whole), "Spec")
