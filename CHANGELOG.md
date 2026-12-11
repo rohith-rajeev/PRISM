@@ -4,6 +4,27 @@ What changed in each release, for people using PRISM - not a commit log.
 This file is what the in-app "check for updates" screen shows for a new
 release, so keep entries short and about what you'd actually notice.
 
+## v9.3
+
+- **Scrutiny level for document reviews.** Each reviewer role (Business Analyst,
+  Architect, QA) has its own level, set on the New document review form (click a role's
+  button to step **Shallow → Medium → Deep**; Medium is the default). *Shallow* asks "is it
+  safe and buildable?", *Medium* "is it correct, complete and consistent for the stated
+  scope?", *Deep* "leave nothing unexamined". The level only changes how much detail is
+  pursued: security, scalability, stability and the project's documented standards are
+  reported as blockers at every level, and timelines, owners and sign-offs are never
+  raised. Findings now also say what they fail against. Also `prism docs --scrutiny deep`
+  (or `ba=deep,qa=shallow`), `prism retry <id> --scrutiny …`, `prism config set scrutiny …`,
+  and an optional `scrutiny` in a queued request. Pull-request reviews are unchanged.
+- **The conversation names the model that is running.** A line such as
+  `Model running: github-copilot/claude-sonnet-5.5` appears in a job's output and in
+  `prism logs`, also when you did not pick a model and the engine's default is used. It is
+  not added to the Google Chat cards.
+- **When a job last ran.** Every job in the lists (pull-request, document and command-line
+  jobs) and on its details page shows, in faint type, when it last ran: "27 mins ago",
+  "2 days ago", "1 week ago". A running job says "started 3 mins ago"; a retry starts the
+  clock again.
+
 ## v9.2
 
 Stability updates for reviews from the queue.

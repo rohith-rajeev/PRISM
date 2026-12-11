@@ -222,6 +222,124 @@ def persona_label(key):
     return PERSONAS.get(key, PERSONAS["ba"])["label"]
 
 
+# ---- scrutiny levels (v9.3) ----------------------------------------------------------
+# How much detail a document review pursues, set for each reviewer role on its own
+# (BA / Architect / QA). It never changes the bar for security, scalability, stability and
+# the project's documented standards: those are reported at every level. Document reviews
+# only - a pull-request review has no scrutiny level and is unchanged.
+SCRUTINY_LEVELS = ("shallow", "medium", "deep")
+DEFAULT_SCRUTINY = "medium"
+SCRUTINY_LABELS = {"shallow": "Shallow", "medium": "Medium", "deep": "Deep"}
+SCRUTINY_HINTS = {
+    "shallow": "Is it safe and buildable? Only security, scalability, stability and standards "
+               "findings, and what makes the document unbuildable or self-contradictory.",
+    "medium": "Is it correct, complete and consistent for the stated scope?",
+    "deep": "Leave nothing unexamined: rare edge cases, undefined limits, error and empty "
+            "states, wording and testability gaps.",
+}
+_SCRUTINY_ALIASES = {"shallow": "shallow", "light": "shallow", "quick": "shallow",
+                     "medium": "medium", "standard": "medium", "default": "medium",
+                     "deep": "deep", "thorough": "deep"}
+
+# What the reviewer is told, for its own level only. The rules every level shares
+# (non-negotiables, what is never raised, severities, the finding fields, the self-check)
+# are in agents/doc-reviewer.md under "Scrutiny levels".
+SCRUTINY_TEXT = {
+    "shallow": (
+        "SCRUTINY LEVEL: SHALLOW - \"Is it safe and buildable?\" Report only the "
+        "non-negotiables (security, scalability, stability, project and platform standards), "
+        "and anything that makes the document impossible to build or that contradicts itself "
+        "or another referenced requirement in a way that changes behaviour. Do not report "
+        "wording, formatting, missing examples, unlikely edge cases, missing numeric "
+        "thresholds, optional improvements or 'could be clearer' points. Anything else is at "
+        "most Minor, and only if it would otherwise cause rework: prefer to omit. Write no "
+        "Suggestions. The output is short: a handful of comments, or none."),
+    "medium": (
+        "SCRUTINY LEVEL: MEDIUM - \"Is it correct, complete and consistent for the stated "
+        "scope?\" Report the non-negotiables (security, scalability, stability, project and "
+        "platform standards); functional gaps or contradictions that would change what gets "
+        "built or tested; missing acceptance criteria for in-scope behaviour; realistic edge "
+        "cases that affect correctness; ambiguity two reasonable engineers would implement "
+        "differently. Do not report hypothetical or very rare scenarios the document does "
+        "not claim to cover, limit or performance numbers it does not define (unless the "
+        "absence is itself a scalability or stability risk), style preferences or "
+        "nice-to-haves. Major only for wrong behaviour, rework of the design or a failed "
+        "review of the built feature; everything else is Minor. Report one underlying issue "
+        "once and list its locations. Write no Suggestions."),
+    "deep": (
+        "SCRUTINY LEVEL: DEEP - \"Leave nothing unexamined.\" Report everything a Medium "
+        "review would, plus rare but plausible edge cases, undefined thresholds and limits, "
+        "error and empty-state behaviour, cross-module and cross-report consistency, wording "
+        "ambiguity, testability gaps and missing non-functional detail. Depth means more "
+        "comments, not higher severity: a missing number or an unlikely scenario is Minor "
+        "or a Suggestion, never Major on that basis alone. A point only a human decision "
+        "outside the document can settle is a Suggestion with a sensible default proposed."),
+}
+
+
+def normalise_scrutiny(value, strict=False):
+    """The stored text for a scrutiny setting: "" when every role is Medium (the default),
+    else "ba=deep,architect=medium,qa=shallow" (all three, in that order).
+
+    Accepts a dict ({"ba": "deep"}), text with a level per role ("ba=deep, qa=shallow"; a
+    role left out stays Medium) or one level for every role ("deep"). A level that is
+    missing or not recognised is Medium; with `strict` it is a ValueError naming the
+    choices instead (for what a person typed, as opposed to a stored record).
+    """
+    levels = {k: DEFAULT_SCRUTINY for k in COMPREHENSIVE_ORDER}
+    if isinstance(value, dict):
+        pairs = list(value.items())
+    else:
+        pairs = []
+        for part in re.split(r"[,;\s]+", str(value or "").strip()):
+            if not part:
+                continue
+            key, sep, lvl = part.partition("=")
+            pairs.append((key, lvl) if sep else ("*", key))
+    for key, lvl in pairs:
+        norm = _SCRUTINY_ALIASES.get(str(lvl or "").strip().lower())
+        if norm is None:
+            if strict:
+                raise ValueError(f"Unknown scrutiny level {str(lvl).strip()!r}. Choose "
+                                 + ", ".join(SCRUTINY_LEVELS) + ".")
+            continue
+        key = str(key or "").strip().lower().replace("_scrutiny", "")
+        if key == "*":
+            levels = {k: norm for k in COMPREHENSIVE_ORDER}
+            continue
+        for role, info in PERSONAS.items():
+            if key == role or key in info["aliases"]:
+                levels[role] = norm
+                break
+        else:
+            if strict:
+                raise ValueError(f"Unknown reviewer role {str(key)!r} in the scrutiny "
+                                 f"setting. Use ba, architect or qa, e.g. ba=deep,qa=shallow.")
+    if all(v == DEFAULT_SCRUTINY for v in levels.values()):
+        return ""
+    return ",".join(f"{k}={levels[k]}" for k in COMPREHENSIVE_ORDER)
+
+
+def scrutiny_of(scrutiny, lens):
+    """The level (shallow / medium / deep) of one reviewer role. Each role reads only its
+    own; a missing or unrecognised one is Medium."""
+    for part in str(scrutiny or "").split(","):
+        key, _, lvl = part.partition("=")
+        if key == lens and lvl in SCRUTINY_LEVELS:
+            return lvl
+    return DEFAULT_SCRUTINY
+
+
+def scrutiny_label(scrutiny, persona):
+    """"Medium" when the roles all use one level, else "BA Deep · QA Shallow"."""
+    lenses = lenses_of(persona)
+    levels = [scrutiny_of(scrutiny, k) for k in lenses]
+    if len(set(levels)) == 1:
+        return SCRUTINY_LABELS[levels[0]]
+    return " · ".join(f"{PERSONAS[k]['label']} {SCRUTINY_LABELS[v]}"
+                      for k, v in zip(lenses, levels))
+
+
 def missing_always_checks(body):
     """Which of security / stability / scalability the review never mentions.
 
@@ -403,9 +521,12 @@ class DocJobSpec:
     # The Google Chat thread a queued request came from ("spaces/…/threads/…"), so
     # the finished-review card can answer there. "" posts as before.
     chat_thread: str = ""
+    # How deep each reviewer role looks (see normalise_scrutiny): "" = Medium for all.
+    scrutiny: str = ""
     kind = "docs"
 
     def __post_init__(self):
+        object.__setattr__(self, "scrutiny", normalise_scrutiny(self.scrutiny))
         object.__setattr__(self, "project_dir", native_path(self.project_dir))
         object.__setattr__(self, "requirements_path", native_any(self.requirements_path))
         object.__setattr__(self, "owner", config.clean_username(self.owner))
@@ -449,6 +570,8 @@ class DocJobSpec:
 
     def summary_bits(self):
         bits = [f"{persona_label(self.persona)} review"]
+        if self.scrutiny:
+            bits.append(f"{scrutiny_label(self.scrutiny, self.persona)} scrutiny")
         if self.origin == "queue":
             bits.insert(0, "via queue")
         if self.owner:
@@ -472,7 +595,7 @@ class DocJobSpec:
         return dict(project_dir=self.project_dir, targets=self.targets,
                     requirements_path=self.requirements_path, persona=self.persona,
                     model=self.model, jira_ids=self.jira_ids, gdoc_ids=self.gdoc_ids,
-                    chat_thread=self.chat_thread,
+                    chat_thread=self.chat_thread, scrutiny=self.scrutiny,
                     do_commit=self.do_commit, do_push=self.do_push,
                     dry_run=self.dry_run, custom_instructions=self.custom_instructions,
                     webhook_url=self.webhook_url, reviewer=self.reviewer, owner=self.owner)
@@ -1235,7 +1358,7 @@ NO_CODEBASE_LINE = "- **Codebase:** No codebase was available for this review."
 
 def build_prompt(target, doc_rel, doc_path, req_folder, req_files, req_truncated,
                  other_docs, worktree, other_worktrees, custom, previous, first_id,
-                 persona="ba", req_note="", uploaded=None):
+                 persona="ba", req_note="", uploaded=None, scrutiny=""):
     """The agent's brief for one document. Pure text, so it can be tested.
 
     `req_folder` None means no requirements were provided: the review is of the
@@ -1248,6 +1371,8 @@ def build_prompt(target, doc_rel, doc_path, req_folder, req_files, req_truncated
     lines = [
         f"PERSONA: {info['label']}.",
         info["lens"],
+        # Only this role's own level: one role's level never changes another's review.
+        SCRUTINY_TEXT[scrutiny_of(scrutiny, persona)],
     ]
     if incremental:
         lines.append(INCREMENTAL_MODE)
@@ -1807,7 +1932,7 @@ def _pipeline(project_dir, targets, requirements_path="", model=None,
               do_commit=True, do_push=True, dry_run=False, custom_instructions="",
               progress=None, emit=_emit_plain, control=None, ask=None, get_note=None,
               persona="ba", reviewer="", webhook_url=None, owner="",
-              job_id=None, jira_ids=(), gdoc_ids=(), chat_thread=""):
+              job_id=None, jira_ids=(), gdoc_ids=(), chat_thread="", scrutiny=""):
     """Review -> write -> commit -> push, for every document of every target.
 
     A document is a path on a branch (written into a temporary worktree, committed and
@@ -1830,7 +1955,8 @@ def _pipeline(project_dir, targets, requirements_path="", model=None,
                          progress=progress, emit=emit, control=control, ask=ask,
                          get_note=get_note, persona=persona, reviewer=reviewer,
                          webhook_url=webhook_url, owner=owner, job_id=job_id,
-                         jira_ids=jira_ids, gdoc_ids=gdoc_ids, chat_thread=chat_thread)
+                         jira_ids=jira_ids, gdoc_ids=gdoc_ids, chat_thread=chat_thread,
+                         scrutiny=scrutiny)
     except Exception as exc:
         if webhook_url and not dry_run and not (control and control.cancelled()):
             targets = tuple(targets)
@@ -1848,10 +1974,11 @@ def _run_docs(project_dir, targets, requirements_path="", model=None,
               do_commit=True, do_push=True, dry_run=False, custom_instructions="",
               progress=None, emit=_emit_plain, control=None, ask=None, get_note=None,
               persona="ba", reviewer="", webhook_url=None, owner="",
-              job_id=None, jira_ids=(), gdoc_ids=(), chat_thread=""):
+              job_id=None, jira_ids=(), gdoc_ids=(), chat_thread="", scrutiny=""):
     """The document pipeline itself (see _pipeline, which tells the chat of a failure)."""
     targets = tuple(targets)
     persona = normalise_persona(persona)
+    scrutiny = normalise_scrutiny(scrutiny)
     reviewer = config.clean_username(reviewer)
     owner = config.clean_username(owner)
     spec = DocJobSpec(project_dir=project_dir, targets=targets, owner=owner)
@@ -1885,7 +2012,7 @@ def _run_docs(project_dir, targets, requirements_path="", model=None,
     job_id = job_id if jobid.valid(job_id) else new_job_id()
     work_id = _work_id(job_id)
     emit(f"▸ Documentation review  |  job ID {job_id}  |  {persona_label(persona)}  |  "
-         f"owner {owner}  |  "
+         f"{scrutiny_label(scrutiny, persona)} scrutiny  |  owner {owner}  |  "
          + (f"reviewer {reviewer}  |  " if reviewer else "")
          + "  |  ".join(_what(t) for t in targets)
          + (f"  |  model {model}" if model else "  |  model (default)"))
@@ -2147,7 +2274,7 @@ def _run_docs(project_dir, targets, requirements_path="", model=None,
                     t, rel, d.path, req_folder, req_files, req_trunc,
                     [x for x in all_docs if x != d.key], wt.path if wt else None, others,
                     custom_instructions, previous, first_id, persona=lens,
-                    req_note=req_note, uploaded=uploaded)
+                    req_note=req_note, uploaded=uploaded, scrutiny=scrutiny)
                 briefs[lens] = (prompt, previous, open_list)
             emit(f"═══ {d.key.replace(': ', ' · ', 1)} ═══")
             if len(lenses) > 1:
