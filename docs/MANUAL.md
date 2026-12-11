@@ -179,6 +179,14 @@ on with your answer.
 
 Click **`Skip`** if you'd rather not answer - the job finishes with what it has.
 
+So that a waiting PR is not missed while PRISM is behind other windows, your system
+shows a **desktop notification** whenever a job needs you - *PR … needs your approval*
+for a merge waiting on you (a protected branch, a high-impact change, a merge without
+review), *PR … needs your input* for a question or a merge conflict - and repeats it
+every 10 minutes for the next hour while nobody has answered. `prism` from a terminal
+does the same. (Linux uses `notify-send`; macOS and Windows their own notifications.
+Set `PRISM_DESKTOP_NOTIFY=0` to turn them off.)
+
 **Steering a review while it runs.** You don't have to wait for the reviewer
 to ask you something - the detail screen always has an **"Add an
 instruction…"** box above the conversation panel, enabled for as long as the
@@ -305,8 +313,12 @@ can't be read stops the review before any model time is spent, and says which.
 From a terminal: `prism docs … --jira ABC-123`.
 
 Requirements in Google Docs? Paste the document's link into **Google Docs** under the
-Jira ID - several separated by commas. PRISM reads each document (headings, lists,
-tables and every tab) just before the review, with its link and revision, and reviews
+Jira ID - several separated by commas. What is read follows the link, which PRISM keeps
+exactly as pasted: a link to one tab (`…/edit?tab=t.…`) reads that tab and the tabs
+nested under it; a link without a tab reads the whole document, every tab. (The address
+bar usually shows `?tab=t.0`, the first tab - for the whole document use *Share → Copy
+link*.) A tab that no longer exists fails the review rather than reading everything.
+PRISM reads each document (headings, lists, tables) just before the review, with its link and revision, and reviews
 against it together with any folder and Jira tickets; any one of them is enough. Where
 a Google Doc and a Jira ticket disagree, the ticket's latest comments win and the review
 reports the conflict. Only Google Docs documents are read - not Sheets, Slides or Drive
