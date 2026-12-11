@@ -6,14 +6,7 @@ release, so keep entries short and about what you'd actually notice.
 
 ## v9.6
 
-- **Chat requests no longer have to follow the template.** The Google Chat bot now
-  understands requests written in the person's own words - "pls review PR 214 for backend
-  and 88 in the frontend", a pasted pull-request link, "review docs/login.md on
-  feature/login in BE, ticket LPMS-12" - for both pull-request and document reviews. It
-  finds the repository, numbers, branch, documents, Jira keys and Google Docs links itself,
-  and when something is missing it says exactly what (for example "which branch?") instead
-  of repeating the template. Free, instant and offline: a small built-in reader
-  (`requestparse.py`), no AI service.
+- Stability updates.
 
 ## v9.5
 
