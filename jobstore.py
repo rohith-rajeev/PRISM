@@ -205,7 +205,8 @@ def record_of(job, now=None):
     spec = job.spec
     return {
         "job_id": job.job_id, "kind": getattr(spec, "kind", "pr"),
-        "created": job.created, "finished": job.finished, "saved": now or time.time(),
+        "created": job.created, "last_run": job.last_run, "finished": job.finished,
+        "saved": now or time.time(),
         "status": job.status, "label": job.label, "spec": spec_to_dict(spec),
         "stages": dict(job.stages), "verdict_raw": job.verdict_raw,
         "verdict_key": job.verdict_key, "impact": job.impact, "source": job.source,
@@ -221,6 +222,7 @@ def apply_record(job, record):
     """Fill a fresh jobs.Job from a record (the spec is already set)."""
     job.job_id = record["job_id"]
     job.created = float(record.get("created") or 0) or job.created
+    job.last_run = float(record.get("last_run") or 0) or job.created
     job.finished = record.get("finished")
     job.stages = {str(k): str(v) for k, v in (record.get("stages") or {}).items()}
     for key in ("verdict_raw", "verdict_key", "impact", "source", "dest", "author",

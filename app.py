@@ -383,6 +383,15 @@ def saved_persona():
         return DR.DEFAULT_PERSONA
 
 
+def saved_scrutiny():
+    """The scrutiny a new document review starts with: the `scrutiny` setting in
+    ~/.prism/config.json (e.g. "ba=deep,qa=shallow"), else Medium for every role."""
+    try:
+        return DR.normalise_scrutiny(CFG.get_cli().get("scrutiny"))
+    except (ValueError, OSError):
+        return ""
+
+
 class RoundedButton(tk.Canvas):
     """Rounded clickable button. Styles: primary | outline | ghost | field."""
 
@@ -2062,7 +2071,8 @@ class JobRow(RoundedCard):
         self.title.config(text=job.label)
         self.sub.config(text="  ·  ".join(filter(None, [
             label, f"job ID {job.job_id}", job.branches,
-            f"by {job.author}" if job.author else "", job.spec.summary_bits()])))
+            f"by {job.author}" if job.author else "", job.spec.summary_bits(),
+            job.executed_ago()])))
         if job.verdict_raw:
             self.verdict.config(text=job.verdict_raw[:26],
                                 fg=PAL[_verdict_colour(job.verdict_key)])
@@ -2237,13 +2247,17 @@ class CliJobRow(RoundedCard):
         if started:
             bits.append(_since(time.time() - started))
         bits += [record.get("branches") or "", where or ""]
+        # When it last ran, faint at the end of the line (its end once finished).
+        ran = J.time_ago(record.get("finished") if not active and record.get("finished")
+                         else started)
+        late = f"started {ran}" if active and ran else ran
         spec = record.get("spec") or {}
         if spec.get("kind") == "docs":
             bits.append(f"owner {spec['owner']}" if spec.get("owner") else "")
         else:
             bits.append("GitLab" if spec.get("host") == "gitlab" else (spec.get("region") or ""))
         self.title.config(text=CJ.label(record))
-        self.sub.config(text="  ·  ".join(b for b in bits if b))
+        self.sub.config(text="  ·  ".join(b for b in [*bits, late] if b))
         if record.get("verdict") and not active:
             shown = _record_verdict_text(record)
             key = _verdict_key_of(shown)
@@ -3183,7 +3197,21 @@ class DocReviewForm(tk.Frame):
                                 font=FONT_S, command=lambda k=key: self._toggle_persona(k))
             btn.pack(side="left", padx=(0, 6))
             self.persona_btns[key] = btn
-        self.persona_hint = self._hint_label(mi, "", pady=(4, 6))
+        self.persona_hint = self._hint_label(mi, "", pady=(4, 4))
+        # How deep each role looks: click a role's button to step Shallow > Medium > Deep.
+        # Only the picked roles' levels apply; security, scalability, stability and the
+        # project's standards are reported at every level.
+        self.scrutiny = {k: DR.scrutiny_of(saved_scrutiny(), k) for k in DR.COMPREHENSIVE_ORDER}
+        srow = tk.Frame(mi, bg=PAL["card"])
+        srow.pack(fill="x")
+        lab(srow, "Scrutiny", font=FONT_B, fg="text").pack(side="left", padx=(0, 8))
+        self.scrutiny_btns = {}
+        for key, width in (("ba", 120), ("architect", 150), ("qa", 110)):
+            btn = RoundedButton(srow, text="", height=26, width=width, font=FONT_XS,
+                                command=lambda k=key: self._cycle_scrutiny(k))
+            btn.pack(side="left", padx=(0, 6))
+            self.scrutiny_btns[key] = btn
+        self.scrutiny_hint = self._hint_label(mi, "", pady=(4, 6))
         self._set_persona(saved_persona())
         self.model_picker = Picker(mi, title="SELECT MODEL", empty_label="Default model",
                                    group_key=None, empty_hint="Loading models…")
@@ -3320,6 +3348,27 @@ class DocReviewForm(tk.Frame):
                     + " review side by side, each written to the document as its own section.")
         self.persona_hint.config(text=what + "  Security, stability and "
                                  "scalability are always checked.")
+        self._refresh_scrutiny()
+
+    SCRUTINY_SHORT = {"ba": "BA", "architect": "Architect", "qa": "QA"}
+
+    def _cycle_scrutiny(self, key):
+        """Step one role's level: Shallow, Medium, Deep, and round again."""
+        levels = DR.SCRUTINY_LEVELS
+        self.scrutiny[key] = levels[(levels.index(self.scrutiny[key]) + 1) % len(levels)]
+        self._refresh_scrutiny()
+
+    def _refresh_scrutiny(self):
+        lenses = DR.lenses_of(self.persona_var.get())
+        for k, btn in self.scrutiny_btns.items():
+            btn.set_text(f"{self.SCRUTINY_SHORT[k]} · {DR.SCRUTINY_LABELS[self.scrutiny[k]]}")
+            btn.set_enabled(k in lenses)
+        levels = {self.scrutiny[k] for k in lenses}
+        what = (DR.SCRUTINY_HINTS[next(iter(levels))] if len(levels) == 1 else
+                "Each role looks as deep as its own level says.")
+        self.scrutiny_hint.config(text=what + "  Click a role to change its level; security, "
+                                  "scalability, stability and standards are reported at "
+                                  "every level.")
 
     def _sync_stages(self):
         """Push needs a commit, and neither means anything in a dry run."""
@@ -3679,6 +3728,7 @@ class DocReviewForm(tk.Frame):
             owner=self.owner_var.get(),
             project_dir=proj if Path(proj).is_dir() else "", targets=tuple(targets),
             requirements_path=self.req_var.get().strip(), persona=self.persona_var.get(),
+            scrutiny=DR.normalise_scrutiny(self.scrutiny),
             jira_ids=JIRA.valid_ids(self.jira_var.get()),
             gdoc_ids=GDOCS.valid_ids(self.gdocs_var.get()),
             model=self.model_picker.get() or None,
@@ -4705,6 +4755,26 @@ class App(tk.Tk):
         if dialog is not None and dialog.winfo_exists():
             dialog.refresh()
 
+    AGO_EVERY = 30          # seconds between refreshes of the "27 mins ago" texts
+
+    def _tick_ago(self):
+        """Keep the "last run" texts true while the window stays open."""
+        now = time.time()
+        if now - getattr(self, "_ago_at", 0.0) < self.AGO_EVERY:
+            return
+        self._ago_at = now
+        # Only the list on screen: refresh() repaints a whole row.
+        if self.screen is self.jobs_screen:
+            for row in self.rows.values():
+                row.refresh()
+        elif self.screen is self.cli_screen:
+            for row in self.cli_rows.values():
+                if row.record:
+                    row.refresh(row.record, row.starting)
+        job = self.manager.jobs.get(self.selected_job_id)
+        if job is not None and self.screen is getattr(self, "detail_screen", None):
+            self.detail_ago.config(text=job.executed_ago())
+
     def _drain_queue(self):
         """Admit requests taken from the queue and settle finished ones. UI thread."""
         if self.review_queue.pump(self.manager):
@@ -4920,6 +4990,10 @@ class App(tk.Tk):
                                      fg=PAL["text"], anchor="w", justify="left")
         self.detail_title.grid(row=0, column=0, sticky="ew")
         _wrap_to_width(self.detail_title)
+        # When the job last ran, in faint type: "27 mins ago", "2 days ago".
+        self.detail_ago = tk.Label(ti, text="", font=FONT_XS, bg=PAL["card"],
+                                   fg=PAL["muted"], anchor="w")
+        self.detail_ago.grid(row=2, column=0, sticky="w")
         actions = tk.Frame(ti, bg=PAL["card"])
         actions.grid(row=1, column=0, sticky="w", pady=(6, 0))
         self.stop_btn = RoundedButton(actions, text="■  Stop", command=self._stop,
@@ -6406,6 +6480,7 @@ class App(tk.Tk):
         that ran entirely while another was on screen shows up correctly.
         """
         self.detail_title.config(text=job.summary_line())
+        self.detail_ago.config(text=job.executed_ago())
         self.stage_state = dict(job.stages)
         self.seg.reset(stages=_relevant_stages(job.spec))
         for sid, state in job.stages.items():
@@ -6622,6 +6697,7 @@ class App(tk.Tk):
             self._flush_jobs()
             self._drain_codegen()
             self._drain_queue()
+            self._tick_ago()
             self._poll_cli()
             self._poll_cli_log()
             self._tick_animation()

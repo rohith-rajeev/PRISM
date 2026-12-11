@@ -213,6 +213,8 @@ class Job:
         self._unwritten = []            # transcript lines not yet on disk (flush_log)
         self._saved = None              # what the store last saved (see JobManager.flush)
         self.created = time.time()
+        # When it last started running: the creation time, then again on every retry.
+        self.last_run = self.created
         self.finished = None
         self.control = RunControl()
         self.ask = AskBridge(self)
@@ -373,6 +375,17 @@ class Job:
             return self.spec.branches_text
         return f"{self.source} → {self.dest}" if self.source and self.dest else ""
 
+    @property
+    def last_executed(self):
+        """When this job last ran: its end if it has finished, else when it started."""
+        return (self.finished if self.is_terminal and self.finished else None) \
+            or self.last_run
+
+    def executed_ago(self, now=None):
+        """"27 mins ago", "2 days ago"; "started 3 mins ago" while it is still running."""
+        words = time_ago(self.last_executed, now)
+        return words if self.is_terminal else f"started {words}"
+
     def summary_line(self):
         """One-line description for the detail screen header."""
         if getattr(self.spec, "kind", "pr") == "docs":
@@ -437,6 +450,28 @@ KEEP_MODEL = object()
 def find_jobs(jobs, query):
     """The jobs a job-list search for `query` finds, in the order given."""
     return [j for j in jobs if j.matches(query)]
+
+
+def time_ago(when, now=None):
+    """A Unix time as words for a list: "just now", "27 mins ago", "3 hrs ago",
+    "2 days ago", "1 week ago", "4 months ago", "1 year ago". "" when unknown."""
+    try:
+        when = float(when)
+    except (TypeError, ValueError):
+        return ""
+    if when <= 0:
+        return ""
+    seconds = max(0, int((time.time() if now is None else now) - when))
+    for limit, size, unit in ((3600, 60, "min"), (86400, 3600, "hr"),
+                              (7 * 86400, 86400, "day"), (30 * 86400, 7 * 86400, "week"),
+                              (365 * 86400, 30 * 86400, "month")):
+        if seconds < limit:
+            if seconds < 60:
+                return "just now"
+            n = seconds // size
+            return f"{n} {unit}{'' if n == 1 else 's'} ago"
+    n = seconds // (365 * 86400)
+    return f"{n} year{'' if n == 1 else 's'} ago"
 
 
 class DuplicateJob(Exception):
@@ -580,6 +615,7 @@ class JobManager:
         job._log = collections.deque(maxlen=LOG_LINES_PER_JOB)
         job.flush_log(fresh=True)
         job.finished = None
+        job.last_run = time.time()
         job.control = RunControl()
         job.ask = AskBridge(job)
         job.thread = None
