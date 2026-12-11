@@ -386,6 +386,12 @@ On top of that, every review (pull request or document) is also validated agains
 OWASP ASVS and the OWASP Top 10 (application code), the CIS AWS Foundations Benchmark /
 AWS Foundational Security Best Practices (infrastructure) and NIST SSDF (the SDLC), and
 states one conclusion per standard on a Standards line.
+Every review also reads the project's own instruction files in the selected
+repositories (CLAUDE.md, AGENTS.md, project.md, projects.md, Copilot, Cursor or Amazon Q
+rules, CONTRIBUTING.md, coding guidelines) and flags anything that does not follow them as
+a non\-compliance (High on a pull request, Major on a document), and flags critical
+security and scalability hazards, such as a DynamoDB Scan on a request path, whether the
+project documents them or not.
 .TP
 .BI \-\-jira " ID"
 Optional. A Jira ticket the documents must satisfy, such as

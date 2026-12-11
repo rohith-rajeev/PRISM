@@ -42,6 +42,8 @@ import officewrite
 import orchestrator as O
 import jobid
 import security
+import projectrules
+import hazards
 from pathutil import native_any, native_path, native_rel, posix_rel
 from orchestrator import Cancelled, _emit_plain
 
@@ -1378,6 +1380,7 @@ def build_prompt(target, doc_rel, doc_path, req_folder, req_files, req_truncated
         lines.append(INCREMENTAL_MODE)
         lines.append(security.DOC_TEXT + "\nIn an incremental review, judge the changed "
                      "parts and say 'unchanged since the last review' for the rest.")
+        lines.append(hazards.DOC_TEXT)
     else:
         if worktree is None:
             lines.append(NO_CODEBASE.format(
@@ -1389,6 +1392,7 @@ def build_prompt(target, doc_rel, doc_path, req_folder, req_files, req_truncated
             lines.append(REQUIREMENTS_GIVEN if req_folder else REQUIREMENTS_ABSENT)
         lines.append(ALWAYS_TEXT)
         lines.append(security.DOC_TEXT)
+        lines.append(hazards.DOC_TEXT)
     if worktree is None:
         lines += [f"Review the uploaded document `{doc_rel}` ({uploaded or 'a file'}).",
                   f"Read it from: {doc_path}"]
@@ -1426,6 +1430,14 @@ def build_prompt(target, doc_rel, doc_path, req_folder, req_files, req_truncated
         if req_truncated and not incremental:
             lines.append(f"(Only the first {MAX_REQ_FILES} files are listed; look in the "
                          f"folder for the rest.)")
+    # The project's own instruction files (CLAUDE.md, AGENTS.md, coding guidelines) in
+    # every repository selected - backend, frontend or both: not following them is a
+    # Major Compliance comment (projectrules.py).
+    if worktree is not None:
+        rules = projectrules.doc_block(
+            [(target.label, worktree)] + list(other_worktrees or ()))
+        if rules:
+            lines.append(rules)
     if other_docs:
         lines.append("Other documents under review in this same run (check this one against "
                      "them for contradictions): " + "; ".join(other_docs))
