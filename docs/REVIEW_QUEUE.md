@@ -180,16 +180,6 @@ Google Docs: <Google Docs link(s), optional, comma separated>
 `Jira:` and `Google Docs:` are optional; both may be given. The documents are
 then reviewed against those tickets and Google Docs as requirements.
 
-**People will not always follow the template, and the bot does not need them to.** It reads
-the template first; when that does not work, or finds less than the message says, it reads
-the words (`requestparse.py` in this repository, plain Python, no model and no network, well
-under a millisecond): "pls review PR 214 for backend and 88 in the frontend", a pasted
-pull-request link, "review docs/login.md on feature/login in BE". It finds the kind of
-review, the repository (BE / FE, also "backend", "front-end" and common typos), pull-request
-numbers, branches, document paths, Jira keys and Google Docs links. It never guesses
-what the words do not contain: when a repository, branch or document is missing it replies
-in the thread saying which one. What it reads is signed and checked like any other request.
-
 For the bot (any language), the essentials are:
 
 1. Parse the template. On a template problem, reply in the thread with what to
