@@ -4,6 +4,22 @@ What changed in each release, for people using PRISM - not a commit log.
 This file is what the in-app "check for updates" screen shows for a new
 release, so keep entries short and about what you'd actually notice.
 
+## v9.5
+
+- **A review that fails goes back to the queue.** When a queued pull request fails on your
+  machine for a reason of its own (the engine, the clone, the network), PRISM puts the
+  request back for another colleague's PRISM and tells the requester in the thread. Your
+  PRISM does not run it again. If nobody else is online it waits in the queue for the next
+  PRISM that comes up. A failure caused by the request itself (a pull request or branch
+  that is not there, access refused) still ends it, as before.
+- **Far fewer requests reach the dead-letter queue.** Requests this PRISM cannot take are
+  handed back for longer each time (up to 15 minutes), and the receive limit is meant to
+  be set to the maximum (1000): see *When a request reaches the dead-letter queue* in
+  `docs/REVIEW_QUEUE.md`, which lists every case.
+- **A chat request no longer chooses the scrutiny.** Queued document reviews use your own
+  default: `queue.scrutiny` in `config.json` (`prism config set queue.scrutiny deep`), else
+  the `scrutiny` default.
+
 ## v9.4
 
 - **Scrutiny level for document reviews.** Each reviewer role (Business Analyst,

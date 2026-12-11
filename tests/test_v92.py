@@ -88,11 +88,11 @@ class Stability(Consumer):
         self.rq._drain_ops()
         self.assertEqual(self.sqs.calls, [("delete", "r2")], "the newest receipt handle")
 
-    def test_bounce_delay_grows_with_receives_but_poison_stays_flat(self):
+    def test_bounce_delay_grows_with_receives_up_to_a_cap(self):
         self.assertEqual(RQ.bounce_delay("not-set-up", 1), RQ.RELEASE_DELAY)
         self.assertGreater(RQ.bounce_delay("not-set-up", 3), RQ.bounce_delay("not-set-up", 1))
         self.assertEqual(RQ.bounce_delay("not-set-up", 99), RQ.RELEASE_CAP)
-        self.assertEqual(RQ.bounce_delay("bad-signature", 4), RQ.RELEASE_DELAY)
+        self.assertEqual(RQ.bounce_delay("bad-signature", 99), RQ.RELEASE_CAP)
         self.assertLessEqual(RQ.bounce_delay("not-accepted", 99), RQ.NOT_ACCEPTED_CAP)
 
     def test_an_unsettable_request_is_released_with_the_growing_delay(self):
@@ -128,6 +128,62 @@ class Stability(Consumer):
         m = self.message(self.pr_payload(chat_thread=THREAD, expires_at=NOW + 1), key="x" * 40)
         self.take(m)
         self.assertEqual(self.posted, [])
+
+    # ---- v9.5: a request that failed here goes back to the queue, never to the DLQ ----
+    def finish(self, status, error=None, only=None):
+        self.take(self.msg(self.pr_payload(chat_thread=THREAD, requested_by_id=USER)))
+        self.rq.pump(self.manager)
+        for i, j in enumerate(self.manager.jobs.values()):
+            j.status = status if only is None or i == only else J.DONE
+            j.error = error
+        self.rq.pump(self.manager)
+        self.rq._drain_ops()
+
+    def test_a_failed_review_goes_back_to_the_queue_for_another_prism(self):
+        self.finish(J.ERROR, "the review engine crashed")
+        self.assertEqual(self.sqs.calls, [("visibility", "r1", RQ.REQUEUE_DELAY)],
+                         "handed back, not deleted")
+        self.assertNotIn("req-1", self.rq.done)
+        self.assertIn("req-1", self.rq.failed)
+        self.assertEqual(self.rq.held_count, 0)
+        self.assertIn("back in the queue", self.posted[-1][0]["text"])   # after "picked up"
+        self.assertEqual(self.posted[-1][1], THREAD)
+
+    def test_it_is_not_run_again_on_the_machine_that_failed_it(self):
+        self.finish(J.ERROR, "the review engine crashed")
+        n = len(self.manager.jobs)
+        self.sqs.calls.clear()
+        self.take(self.msg(self.pr_payload(chat_thread=THREAD), receipt="r2", receives=2))
+        self.assertEqual(len(self.manager.jobs), n, "no new job")
+        self.assertEqual(self.sqs.calls, [("visibility", "r2", RQ.bounce_delay("failed-here", 2))])
+        self.assertEqual(self.rq.held_count, 0)
+
+    def test_a_failure_that_is_the_requests_own_is_settled_not_requeued(self):
+        self.finish(J.ERROR, "PullRequestDoesNotExistException: pull request 214 not found")
+        self.assertEqual(self.sqs.calls, [("delete", "r1")])
+        self.assertIn("req-1", self.rq.done)
+
+    def test_stopped_by_a_person_or_partly_reviewed_is_settled(self):
+        self.finish(J.STOPPED)
+        self.assertEqual(self.sqs.calls, [("delete", "r1")])
+
+    def test_one_half_reviewed_is_settled(self):
+        self.finish(J.ERROR, "the review engine crashed", only=1)
+        self.assertEqual(self.sqs.calls, [("delete", "r1")])
+
+    def test_a_queue_job_uses_this_machines_scrutiny_default(self):
+        import config
+        spec = RQ.build_specs(RQ.parse_payload(
+            self.doc_payload(), now=NOW + 10), dict(self.settings, scrutiny="ba=deep"))[0]
+        self.assertEqual(DR_scrutiny(spec, "ba"), "deep")
+        spec = RQ.build_specs(RQ.parse_payload(
+            self.doc_payload(), now=NOW + 10), dict(self.settings))[0]
+        self.assertEqual(spec.scrutiny, config.get_cli().get("scrutiny") or "")
+
+
+def DR_scrutiny(spec, role):
+    import docreview
+    return docreview.scrutiny_of(spec.scrutiny, role)
 
 
 if __name__ == "__main__":
