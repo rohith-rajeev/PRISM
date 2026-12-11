@@ -35,6 +35,8 @@ import gitlab
 import notifier
 import jobid
 import security
+import projectrules
+import hazards
 import winproc
 from pathutil import native_path
 
@@ -2882,6 +2884,16 @@ def run_opencode_review(pr_id, repo_name, local_repo, project_dir,
         )
     # Every review is validated against the security standards (security.py).
     prompt += "\n\n" + security.PR_TEXT + "\n\n"
+    # Critical security and scalability hazards (a DynamoDB Scan on a request path,
+    # injection, wildcard IAM...) are flagged whatever the project documents (hazards.py).
+    prompt += hazards.PR_TEXT + "\n\n"
+    # ...and against the project's own instruction files (CLAUDE.md, AGENTS.md,
+    # coding guidelines; see projectrules.py): not following them is a finding.
+    rules = projectrules.pr_block(local_repo, dest_ref, source_ref) if dest_ref else ""
+    if rules:
+        prompt += rules + "\n\n"
+        emit(f"▸ Project instruction files the reviewer enforces: "
+             f"{projectrules.summary(rules)}")
     # The PR's facts and diff, gathered once by PRISM (see "Preparing the PR"),
     # sized to whatever room the prompt has left under the OS's argument limit.
     prompt += _prepare_pr_block(

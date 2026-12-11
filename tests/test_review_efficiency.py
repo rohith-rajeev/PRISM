@@ -421,7 +421,9 @@ class PromptStaysUnderTheOsLimit(RealRepo):
 
     def test_a_pr_that_does_not_fit_is_described_not_embedded_and_the_prompt_stays_in_budget(self):
         self.add_big_change()
-        o.PROMPT_BUDGET = 9000                       # a stand-in for a small OS limit
+        # A stand-in for a small OS limit; the fixed text (security standards, critical
+        # hazards) takes ~9 KB, so the stand-in leaves room for the PR block's note.
+        o.PROMPT_BUDGET = 14000
         p = self.prompt()
         self.assertLessEqual(len(p.encode("utf-8")), o.PROMPT_BUDGET)
         self.assertIn("too large to include", p)
