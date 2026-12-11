@@ -669,6 +669,11 @@ are the default models of the desktop's New\-job forms and of jobs taken from th
 queue
 .RB ( model
 above is the command line's own); empty keeps the built\-in default.
+.B queue.scrutiny
+is the scrutiny level of document reviews taken from the queue (for example
+.BR deep " or " ba=deep,qa=shallow );
+a request cannot choose it, and empty follows
+.BR scrutiny .
 .B jira_url
 (for example https://your\-team.atlassian.net),
 .B jira_email

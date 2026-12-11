@@ -280,6 +280,10 @@ QUEUE_DEFAULTS = {
     "auto_merge": False,
     # The model queue jobs run on ("provider/model"); "" = the engine's default.
     "model": "",
+    # How deep each reviewer role looks in a queued document review ("ba=deep,qa=shallow",
+    # or one level for all); "" = the `scrutiny` default of the New-job form and the CLI.
+    # A request cannot choose it.
+    "scrutiny": "",
     # Which kinds of request this PRISM takes: some colleagues review only pull
     # requests, some only documents, some both (the default).
     "accept_pr": True,
@@ -303,7 +307,7 @@ def get_queue():
     out["auto_merge"] = raw.get("auto_merge") is True
     out["accept_pr"] = raw.get("accept_pr") is not False
     out["accept_doc"] = raw.get("accept_doc") is not False
-    for key in ("queue_arn", "project_dir", "region", "model", "doc_queue_arn"):
+    for key in ("queue_arn", "project_dir", "region", "model", "doc_queue_arn", "scrutiny"):
         value = raw.get(key)
         out[key] = value.strip() if isinstance(value, str) else ""
     out["contact"] = clean_username(raw.get("contact")) if isinstance(raw.get("contact"),

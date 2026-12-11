@@ -748,7 +748,9 @@ A flag on the command always wins over a saved default.
 
 **The model** each kind of job starts with is a saved default too: `prism config set
 model <id>` for the command line, `prism config set gui.model <id>` for jobs you start
-in the window, and `prism config set queue.model <id>` for requests from the queue.
+in the window, and `prism config set queue.model <id>` for requests from the queue. A queued document
+review uses your own scrutiny default (`queue.scrutiny`, else `scrutiny`); a chat request
+cannot choose it.
 Unset, the engine's default is used; picking a model on a job still wins.
 `prism config set username "Alex"` sets the name reviews are signed with, and
 `prism config set docs-webhook <url>` the document-review alert webhook (`webhook` is
