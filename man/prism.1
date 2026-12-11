@@ -338,6 +338,19 @@ The frontend clone; found the same way as the backend one.
 .BI \-\-fe\-branch " NAME"
 Frontend branch. Default: the one checked out.
 .TP
+.BI \-\-scrutiny " LEVEL"
+How deep each reviewer role looks:
+.BR shallow ,
+.B medium
+(the default) or
+.B deep
+for every role, or one level per role, for example
+.BR ba=deep,qa=shallow .
+Security, scalability, stability and documented standards are reported at every level.
+Default: saved
+.BR scrutiny ,
+else medium.
+.TP
 .BI \-\-persona " NAME"
 Who reviews: one or more of the roles below, joined with
 .B +
@@ -502,6 +515,12 @@ Rerun with another model
 .RB ( default
 for the engine's default).
 .TP
+.B retry \-\-scrutiny \fILEVEL\fR
+A document review only: rerun it at another scrutiny level
+.RB ( shallow ", " medium " or " deep ,
+or per role, for example
+.BR ba=deep,qa=shallow ).
+.TP
 .B retry \-\-persona \fINAME\fR
 A document review only: rerun it as another reviewer role
 .RB ( ba ", " architect " or " qa ).
@@ -579,9 +598,10 @@ Text keys are
 .BR region ,
 .BR model ,
 .BR instructions ,
-.B requirements
+.BR requirements ,
+.B persona
 and
-.BR persona ;
+.BR scrutiny ;
 an empty value means "not set". Yes/no keys are
 .BR review ,
 .BR describe ,
@@ -604,6 +624,8 @@ and
 .B dry_run
 apply to both commands, and
 .BR requirements ,
+.B scrutiny
+(\fBshallow\fR, \fBmedium\fR, \fBdeep\fR or per role such as \fBba=deep,qa=shallow\fR),
 .B persona
 (\fBba\fR, \fBarchitect\fR, \fBqa\fR or a combination such as \fBba+qa\fR),
 .B commit

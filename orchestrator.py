@@ -1013,6 +1013,44 @@ def _session_usage(db_path, session_id):
     return usage
 
 
+def _session_model(db_path, session_id):
+    """The "provider/model" a session is actually answering with, or None.
+
+    Read from the engine's own record of the session's latest answer, so it names the
+    model that is running even when none was chosen (the engine's default). Best-effort
+    and read-only, like _session_usage: None until the first answer exists.
+    """
+    if not db_path or not session_id:
+        return None
+    try:
+        conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=1)
+    except Exception:  # noqa: BLE001
+        return None
+    try:
+        rows = conn.execute("SELECT data FROM message WHERE session_id = ? "
+                            "ORDER BY time_created DESC LIMIT 5", (session_id,)).fetchall()
+    except Exception:  # noqa: BLE001
+        return None
+    finally:
+        conn.close()
+    for (raw,) in rows:
+        try:
+            data = json.loads(raw)
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(data, dict):
+            continue
+        model = data.get("modelID")
+        provider = data.get("providerID")
+        if not (model and provider):          # older records keep it under "model"
+            nested = data.get("model") if isinstance(data.get("model"), dict) else {}
+            model = model or nested.get("modelID") or nested.get("model")
+            provider = provider or nested.get("providerID")
+        if isinstance(model, str) and model.strip():
+            return f"{provider}/{model}" if provider else model
+    return None
+
+
 class TokenMeter:
     """Running token/cost total across every agent session in one pipeline
     run (review, description-poster, merge-checker, …).
@@ -1495,6 +1533,7 @@ def _run_stream_once(cmd, cwd, emit, timeout=None, control=None, json_mode=False
     malformed = False
     db_path = _engine_db_path() if json_mode else None
     last_poll = 0.0
+    model_said = False
 
     def emit_block(block):
         """Release one completed part, line by line."""
@@ -1535,6 +1574,14 @@ def _run_stream_once(cmd, cwd, emit, timeout=None, control=None, json_mode=False
                     usage = _session_usage(db_path, session_id)
                     if usage is not None:
                         emit(json.dumps({"session": session_id, **usage}), "tokens")
+                    if not model_said:
+                        # Name the model that is really running - the engine's default
+                        # too, which the header only calls "(default)". Once per session,
+                        # in the conversation only: never on a chat card.
+                        running = _session_model(db_path, session_id)
+                        if running:
+                            model_said = True
+                            emit(f"▸ Model running: {running}")
             tool = _event_tool(evt)
             if tool is not None:
                 emit(tool, "tool")

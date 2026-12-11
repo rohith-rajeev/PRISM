@@ -92,6 +92,7 @@ def spec_to_dict(spec):
                              "uploads": [{"path": u.path, "dest": u.dest}
                                          for u in t.uploads]} for t in spec.targets],
                 "requirements_path": spec.requirements_path, "persona": spec.persona,
+                "scrutiny": spec.scrutiny,
                 "jira_ids": list(spec.jira_ids),
                 "gdoc_ids": list(spec.gdoc_ids),
                 "model": spec.model,
@@ -135,6 +136,7 @@ def _docs_spec_from_dict(data):
     return docreview.DocJobSpec(
         project_dir=str(data.get("project_dir") or ""), targets=tuple(targets),
         requirements_path=str(data.get("requirements_path") or ""), persona=persona,
+        scrutiny=docreview.normalise_scrutiny(data.get("scrutiny")),
         jira_ids=JIRA.valid_ids(data.get("jira_ids") or ()),
         gdoc_ids=GDOCS.valid_ids(data.get("gdoc_ids") or ()),
         model=data.get("model") or None,

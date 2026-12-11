@@ -131,6 +131,8 @@ separately; the job's decision is the worst of them. All three is called
 **Comprehensive** on the chat card, which lists each role's outcome. Change the default
 with `prism config set persona ba+architect` (the `persona` key in `~/.prism/config.json`).
 
+**Scrutiny level.** Each role has its own level - Shallow, Medium (default) or Deep - set under the role buttons (`prism docs --scrutiny deep` or `ba=deep,qa=shallow`; `prism config set scrutiny ...`). It decides how much detail is pursued, never the bar for security, scalability, stability and documented standards, which are reported at every level. Document reviews only.
+
 **Security, stability and scalability are always checked**, whichever persona is
 chosen, and the review states its conclusion on each (PRISM warns if one is
 missing). Each persona's reviews are tracked separately in the document, so running
