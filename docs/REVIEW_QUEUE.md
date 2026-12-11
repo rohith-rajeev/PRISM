@@ -28,10 +28,9 @@ webhooks that machine has set in Help.
 
 - An **SQS FIFO queue**. PRISM keeps a message hidden while it works on it and
   renews the hold every 5 minutes, so a visibility timeout of at least 15
-  minutes (900 s) is right. A dead-letter queue catches requests no PRISM can take. Set its receive limit
-  (`maxReceiveCount`) to at least 10: every time a PRISM that cannot take a request
-  hands it back counts as a receive, and a request waiting for a busy colleague must
-  outlast that. PRISM lengthens the hand-back each time (2, 4, 6… minutes, up to 10).
+  minutes (900 s) is right. A dead-letter queue is the last resort, not a way of
+  handling requests nobody can take now: set its receive limit (`maxReceiveCount`) to
+  **1000**, SQS's maximum (see *When a request reaches the dead-letter queue* below).
 - **Reading locked to the designated PRISM users.** Only their IAM identities
   should be allowed `ReceiveMessage`, `DeleteMessage` and
   `ChangeMessageVisibility` (an explicit deny for everyone else in the queue
@@ -141,7 +140,6 @@ Each message body is one signed **envelope** (below), sent with
 | `documents` | `doc-review`: 1-2 entries, one per `target`; `branch` is a valid git branch name; `files` lists 1-40 paths **inside the repository** (no absolute paths, `..` or `.git`). One job covers all of them. |
 | `owner` | `doc-review`: the person responsible for the document; defaults to `requested_by`. One of the two is required. |
 | `persona` | `doc-review`, optional: the reviewer roles, as in `prism docs --persona` (`ba`, `architect`, `qa`, combined with `+`). Default: all three. |
-| `scrutiny` | `doc-review`, optional: how deep each reviewer looks - `shallow`, `medium` (default) or `deep` for every role, or per role as an object (`{"ba": "deep", "qa": "shallow"}`) or text (`ba=deep,qa=shallow`). A role left out is Medium. An unknown level or role deletes the request. |
 | `jira_ids` | `doc-review`, optional: up to 10 Jira keys (`ABC-123`) read as the requirements. The taking PRISM reads them with its own read-only Jira token; a client without Jira set up hands the request back for one that has it. An invalid key deletes the request. |
 | `google_docs` | `doc-review`, optional: up to 10 Google Docs links (`https://docs.google.com/document/d/<id>/…`) or bare document ids, read as requirements next to any Jira tickets. Only Google Docs documents are accepted (no Sheets, Slides, Drive files or other addresses), and PRISM sends only the document id to the Google Docs API, never the link itself. Each link is kept exactly as given: one naming a tab (`?tab=t.…`) is read as that tab and the tabs under it, one without a tab as the whole document. The taking PRISM reads them read-only with its own Google sign-in (Help → Google Docs); a client that is not signed in hands the request back for one that is. A document it cannot open (not shared with that reviewer) fails the review with the reason. An invalid link deletes the request. |
 | `chat_thread` | optional: the Chat thread the request came from (`spaces/<id>/threads/<id>`). The taking PRISM replies there with who picked it up, and posts the finished cards there. Anything else is ignored. |
@@ -205,8 +203,10 @@ For the bot (any language), the essentials are:
 | Finished, but the delete fails (network blip, expired credentials) | The request is recorded as done on this machine and kept hidden (renewed every 5 minutes) while PRISM retries the delete every 15 seconds. It reaches another PRISM only if this one closes or loses the network until the hold lapses. |
 | PRISM closes while the jobs are unfinished | **Handed straight back** to the queue for another client. |
 | PRISM crashes or the machine sleeps | Comes back by itself once the hold lapses (the queue's visibility timeout, 15 minutes by default). |
-| Signature does not verify, wrong key, or not a PRISM request | Not run. Handed back after 2 minutes; after the queue's maximum receives it moves to the dead-letter queue, if the queue has one. |
-| This PRISM has no clone for a requested target, or a clone is missing | Not run here; handed back (2 minutes, then longer each time it comes round, up to 10) so a client that is set up can take it. From the 4th receive on, PRISM tells the requester in the chat thread that nobody could take it yet. |
+| Signature does not verify, wrong key, or not a PRISM request | Not run. Handed back (2 minutes, doubling up to 15) - another PRISM may hold the right key - and never deleted. It reaches the dead-letter queue only after the queue's maximum receives (see below). |
+| This PRISM has no clone for a requested target, or a clone is missing | Not run here; handed back (2 minutes, doubling each time it comes round, up to 15) so a client that is set up can take it, now or when it comes online. From the 4th receive on, PRISM tells the requester in the chat thread that nobody could take it yet - it stays queued. |
+| The review **failed here** (the engine, the clone, the network - not a request problem) and nothing was reviewed | **Put back in the queue** at once for another PRISM, and the requester is told in the thread. This PRISM never runs that request again (it hands it on if it comes back). With nobody else online it waits in the queue for the next PRISM that comes up; it is not moved to the dead-letter queue. |
+| The review failed because of the request itself (pull request, branch or repository not there, access refused), or one of its jobs finished or was stopped by the person | Settled: deleted. Every PRISM would fail the same way, and the requester has the *Not reviewed* card. |
 | Signed but invalid (bad branch or path, unknown persona), or expired | Deleted, and the requester is told why in the chat thread (when the request carries `chat_thread`). Every client would refuse it the same way. (An ingest endpoint can catch most of this before it is queued.) |
 | Already finished on this machine (a replay) | Deleted, not reviewed again. |
 | This PRISM does not take this kind (Set up → Take) | Not run here; handed back after 20 seconds, silently, for a client that does. |
@@ -242,6 +242,34 @@ only documents. On one shared queue a request of the wrong kind is handed back
 single-kind clients use two queues: the ingest sends `doc-review` to the document
 queue and everything else to the main one, and each client enters the document
 queue's ARN in Set up. A client then polls only the queues for the kinds it takes.
+
+## When a request reaches the dead-letter queue
+
+PRISM never sends anything to the dead-letter queue (DLQ) itself, and the queue policy
+forbids anyone sending to it. There is exactly **one** way in: the queue's redrive policy
+moves a message when it would be received more than `maxReceiveCount` times without being
+deleted. Nothing else does it - not an expired request (a PRISM deletes it and tells the
+requester), not the queue's retention period (the message is dropped), not a failed review
+(it goes back to the queue, above). With the limit at 1000 a request needs 1000 receives,
+so the question is what makes a receive that does not end in a delete:
+
+| What happens | Receives it costs | How PRISM keeps it rare |
+|---|---|---|
+| A PRISM that does not take this kind (Set up → Take) hands it back | one each time | back for 20 s, doubling to 5 min |
+| No clone / working folder / GitLab token / Jira or Google sign-in for it | one each time | back for 2 min, doubling to 15 min |
+| Signature, key, version or envelope this PRISM cannot read | one each time | the same doubling; never deleted, as another PRISM may hold the right key |
+| An unexpected error while taking it, or a job that could not be started | one each time | the same doubling |
+| A review failed here and the request was put back | one, then one for each PRISM that hands it on | requeued after 30 s; this machine then hands it on with the doubling |
+| The hold lapsed: PRISM crashed, the machine slept or lost the network for more than 15 minutes, a renewal failed, or the 12-hour SQS limit passed | one each time | the hold is renewed every 5 minutes |
+| PRISM was closed or the setting switched off while it held the request | one, then back at once | - |
+| Its delete failed and the hold then lapsed | one | the delete is retried every 15 s, and the hold kept |
+
+With every PRISM backing off to 15 minutes, N PRISMs that cannot take a request cost it
+about 4 x N receives an hour: 1000 takes more than 10 hours with 25 PRISMs, and about 50
+hours with 5. A request is deleted when it expires (24 hours unless the producer asks
+for more, at most 7 days), so in practice it reaches the DLQ only if the limit is left low,
+or a very large team of PRISMs all cannot take it for days. If you find messages in the
+DLQ, the limit was not raised, or the redrive policy was set by something else.
 
 Limits worth knowing:
 

@@ -104,13 +104,17 @@ AWS_TIMEOUT = 60
 # (delay x the receive count, up to the cap). Every receive counts toward the queue's
 # dead-letter limit, so a request waiting for a colleague who is busy must not be
 # bounced every two minutes until it is dropped.
-RELEASE_CAP = 600
-NOT_ACCEPTED_CAP = 120
-# Reasons that never improve with time (bad signature, a different key, a version this
-# PRISM cannot read): handed back at the flat delay, so they reach the dead-letter queue.
+RELEASE_CAP = 900
+NOT_ACCEPTED_CAP = 300
+# A request this PRISM ran and failed on goes back at once, for another PRISM; should it
+# come back here it is not run again but handed on (see QueueConsumer._take).
+REQUEUE_DELAY = 30
+# Reasons this PRISM can never act on whatever the wait (bad signature, a different key, a
+# version it cannot read). Another PRISM may still be able to, so they too are handed back,
+# never deleted; they are not announced in the chat either (nothing the requester can do).
 POISON = ("bad-signature", "other-key", "bad-envelope", "unsupported")
-# From this receive on, a request nobody could take is announced in its chat thread: the
-# queue's dead-letter limit is close and the requester would otherwise hear nothing.
+# From this receive on, a request nobody could take is announced in its chat thread, once:
+# it stays queued for a reviewer who is set up for it, but the requester should know.
 WARN_RECEIVES = 4
 DELETE_GIVE_UP = 3600              # stop retrying a delete after this long
 SEEN_PATH = config.CONFIG_DIR / "queue-done.json"
@@ -277,7 +281,6 @@ class Request:
     requested_by_id: str = ""
     jira_ids: tuple = ()
     gdoc_ids: tuple = ()
-    scrutiny: str = ""                 # doc review: "ba=deep,qa=shallow"; "" = Medium for all
 
     @property
     def summary(self):
@@ -389,10 +392,6 @@ def parse_payload(data, now=None):
             persona = DR.normalise_persona(persona)
         except ValueError as e:
             raise _bad(str(e)) from None
-    try:
-        scrutiny = DR.normalise_scrutiny(data.get("scrutiny"), strict=True)
-    except ValueError as e:
-        raise _bad(str(e)) from None
     jira = data.get("jira_ids") or ()
     if isinstance(jira, str):
         jira = [jira]
@@ -413,7 +412,7 @@ def parse_payload(data, now=None):
         raise _bad(str(e)) from None
     return Request(request_id, kind, issued, expires, requested_by,
                    documents=tuple(docs), owner=owner, persona=persona, jira_ids=jira,
-                   gdoc_ids=gdocs, scrutiny=scrutiny, **extra)
+                   gdoc_ids=gdocs, **extra)
 
 
 # ---- this machine's setup -----------------------------------------------------------
@@ -552,7 +551,11 @@ def build_specs(req, settings, remote=_remote):
     spec = DR.DocJobSpec(
         owner=req.owner, project_dir=project, targets=tuple(targets),
         jira_ids=req.jira_ids, gdoc_ids=req.gdoc_ids, chat_thread=req.chat_thread,
-        persona=req.persona or DR.DEFAULT_PERSONA, scrutiny=req.scrutiny,
+        persona=req.persona or DR.DEFAULT_PERSONA,
+        # Never from the request: this machine's own default (`queue.scrutiny` in
+        # config.json, else the `scrutiny` default the New-job form and the CLI use).
+        scrutiny=DR.normalise_scrutiny(settings.get("scrutiny")
+                                       or config.get_cli().get("scrutiny")),
         do_commit=True, do_push=True,
         dry_run=False, model=model, webhook_url=config.get_docs_webhook_url() or None,
         reviewer=reviewer, origin="queue", origin_ref=req.request_id)
@@ -667,12 +670,12 @@ def _stale_handle(text):
 
 def bounce_delay(code, receives):
     """How long a request this client cannot take stays hidden before it is offered again."""
-    n = max(1, int(receives or 1))
+    # Doubles with every receive, up to a cap: each receive counts toward the queue's
+    # dead-letter limit, so a request that waits for a colleague must be touched rarely.
+    n = max(1, min(int(receives or 1), 12))
     if code == "not-accepted":
-        return min(NOT_ACCEPTED_DELAY * n, NOT_ACCEPTED_CAP)
-    if code in POISON:
-        return RELEASE_DELAY
-    return min(RELEASE_DELAY * n, RELEASE_CAP)
+        return min(NOT_ACCEPTED_DELAY * 2 ** (n - 1), NOT_ACCEPTED_CAP)
+    return min(RELEASE_DELAY * 2 ** (n - 1), RELEASE_CAP)
 
 
 def alert_text(req_user, code, message, final):
@@ -685,8 +688,8 @@ def alert_text(req_user, code, message, final):
         return (f"{mention}Your review request could not be run: {message} "
                 f"Please fix it and post it again.")
     return (f"{mention}No PRISM has been able to take your review request yet: {message} "
-            f"If it stays that way the request is dropped without a review - ask in the team "
-            f"channel, or post it again once a reviewer who is set up for it is free.")
+            f"It stays in the queue and is picked up as soon as a reviewer who is set up "
+            f"for it is online, until it expires.")
 
 
 # ---- requests finished here ---------------------------------------------------------
@@ -809,6 +812,9 @@ class QueueConsumer:
         self._post = post or (lambda hook, message, thread="", what="":
                               notifier.post_message(hook, message, thread=thread, what=what))
         self.done = done if done is not None else DoneStore(clock=clock)
+        # Requests this machine ran and failed on: never run again here, left for another PRISM.
+        self.failed = DoneStore(path=Path(SEEN_PATH).with_name("queue-failed.json"),
+                                clock=clock)
         self._log = log or (lambda msg: None)
         self.clock = clock
         self._stop = threading.Event()
@@ -956,7 +962,51 @@ class QueueConsumer:
             if all(j is None or j.is_terminal for j in jobs):
                 with self._lock:
                     self._held.pop(d.message_id, None)
-                self._ops.put(("delete", d, 0))
+                why = self._failure(jobs)
+                if why is None:
+                    self._ops.put(("delete", d, 0))
+                else:
+                    self._requeue(d, why)
+
+    @staticmethod
+    def _failure(jobs):
+        """Why this machine's attempt failed (text), or None when the request is settled.
+
+        Settled: reviewed, stopped by a person, or failed for a reason that is the
+        request's own (a branch or pull request that is not there, access refused: the
+        requester has been told, and every PRISM would fail the same way). Otherwise it
+        failed here - the engine, the clone, the network - and another PRISM may do better.
+        A request with any finished review is settled: one half of it was reviewed.
+        """
+        real = [j for j in jobs if j is not None]
+        if not real or any(j.status in (J.DONE, J.STOPPED) for j in real):
+            return None
+        errors = [str(j.error or "") for j in real if j.status == J.ERROR]
+        if not errors:
+            return None
+        if any(notifier.request_problem(RuntimeError(e)) is not None for e in errors):
+            return None
+        return notifier.clean_problem(errors[0], limit=160) or "the review failed"
+
+    def _requeue(self, d, why):
+        """Hand a request this machine failed on back to the queue, for another PRISM.
+
+        Never moved to the dead-letter queue by PRISM: with nobody else online it simply
+        waits, hidden for a moment each time it comes round here, until a PRISM that can
+        run it takes it (or the request expires). This machine will not run it again.
+        """
+        req = d.request
+        self.failed.add(req.request_id, req.expires_at)
+        self.note(f"The review of {req.summary} ({req.request_id}) failed here: {why} "
+                  f"Put back in the queue for another PRISM.")
+        self._ops.put(("release", d, REQUEUE_DELAY))
+        if notifier.valid_thread(req.chat_thread):
+            name, _contact, _machine = reviewer_identity(self.settings)
+            user = req.requested_by_id if notifier.valid_user(req.requested_by_id) else ""
+            mention = f"<{user}> " if user else ""
+            self._ops.put(("alert", d, (req.type, req.chat_thread,
+                f"{mention}The review by {name} could not be completed ({why}). Your request "
+                f"is back in the queue for another reviewer.")))
 
     # ----- consumer threads -----
     def _poll_loop(self):
@@ -1021,10 +1071,13 @@ class QueueConsumer:
             if req.request_id in self.done:
                 raise Rejected("replay", f"{req.request_id} was already reviewed here.",
                                final=True)
+            if req.request_id in self.failed:
+                raise Rejected("failed-here", "This PRISM already failed this request - "
+                               "leaving it for another reviewer.")
             d.request = req
             d.specs = build_specs(req, settings)
         except Rejected as r:
-            if r.code != "not-accepted":     # routine on a shared queue: not worth a line
+            if r.code not in ("not-accepted", "failed-here"):   # routine: not worth a line
                 self.note(f"Skipped a request ({r.code}): {r.message}")
             self._alert(d, payload, r)
             self._ops.put(("delete" if r.final else "release", d,
@@ -1053,7 +1106,7 @@ class QueueConsumer:
         final = r.final
         if final and r.code not in ("expired", "bad-request"):
             return
-        if not final and (r.code in POISON or r.code == "not-accepted"
+        if not final and (r.code in POISON or r.code in ("not-accepted", "failed-here")
                           or d.receives < WARN_RECEIVES):
             return
         rid = payload.get("request_id")
