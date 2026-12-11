@@ -4,6 +4,26 @@ What changed in each release, for people using PRISM - not a commit log.
 This file is what the in-app "check for updates" screen shows for a new
 release, so keep entries short and about what you'd actually notice.
 
+## v9.2
+
+Stability updates for reviews from the queue.
+
+- **You hear back when a request will not run.** A request that expired before anyone
+  took it, or is malformed (for example an invalid branch name), used to vanish without a
+  word. PRISM now says so in the request's chat thread. So does a request that no
+  PRISM could take (nobody set up for that repository, or for Jira / Google Docs) once
+  it is close to being dropped, so a "no answer" is no longer silent.
+- **Fewer requests lost to the dead-letter queue.** A request this PRISM cannot take now
+  goes back for longer each time it comes round, instead of every two minutes, so a
+  colleague who is busy with a long review is not skipped by the queue's receive limit.
+- **A failed start no longer wedges the queue.** If a request could not be started
+  (for example the jobs folder was not writable), it was held and renewed for ever and
+  this PRISM stopped taking requests. It is now handed back at once.
+- **No endless delete retries.** A finished request whose hold had lapsed was retried
+  every 15 seconds for ever; PRISM now stops when the queue says the hold is gone, or
+  after an hour. A message that comes round again while still being reviewed here is
+  recognised as the same request instead of being counted twice.
+
 ## v9.1
 
 - **A Google Docs link to one tab reads that tab.** A link with a tab in it

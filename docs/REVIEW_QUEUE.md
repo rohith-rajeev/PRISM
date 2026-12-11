@@ -28,8 +28,10 @@ webhooks that machine has set in Help.
 
 - An **SQS FIFO queue**. PRISM keeps a message hidden while it works on it and
   renews the hold every 5 minutes, so a visibility timeout of at least 15
-  minutes (900 s) is right. A dead-letter queue (for example after 5 receives)
-  catches requests no PRISM can verify.
+  minutes (900 s) is right. A dead-letter queue catches requests no PRISM can take. Set its receive limit
+  (`maxReceiveCount`) to at least 10: every time a PRISM that cannot take a request
+  hands it back counts as a receive, and a request waiting for a busy colleague must
+  outlast that. PRISM lengthens the hand-back each time (2, 4, 6… minutes, up to 10).
 - **Reading locked to the designated PRISM users.** Only their IAM identities
   should be allowed `ReceiveMessage`, `DeleteMessage` and
   `ChangeMessageVisibility` (an explicit deny for everyone else in the queue
@@ -203,8 +205,8 @@ For the bot (any language), the essentials are:
 | PRISM closes while the jobs are unfinished | **Handed straight back** to the queue for another client. |
 | PRISM crashes or the machine sleeps | Comes back by itself once the hold lapses (the queue's visibility timeout, 15 minutes by default). |
 | Signature does not verify, wrong key, or not a PRISM request | Not run. Handed back after 2 minutes; after the queue's maximum receives it moves to the dead-letter queue, if the queue has one. |
-| This PRISM has no clone for a requested target, or a clone is missing | Not run here; handed back after 2 minutes so a client that is set up can take it. |
-| Signed but invalid (bad branch or path, unknown persona), or expired | Deleted. Every client would refuse it the same way. (An ingest endpoint can catch most of this before it is queued.) |
+| This PRISM has no clone for a requested target, or a clone is missing | Not run here; handed back (2 minutes, then longer each time it comes round, up to 10) so a client that is set up can take it. From the 4th receive on, PRISM tells the requester in the chat thread that nobody could take it yet. |
+| Signed but invalid (bad branch or path, unknown persona), or expired | Deleted, and the requester is told why in the chat thread (when the request carries `chat_thread`). Every client would refuse it the same way. (An ingest endpoint can catch most of this before it is queued.) |
 | Already finished on this machine (a replay) | Deleted, not reviewed again. |
 | This PRISM does not take this kind (Set up → Take) | Not run here; handed back after 20 seconds, silently, for a client that does. |
 
