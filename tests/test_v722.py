@@ -1,5 +1,7 @@
 """v7.2.2: the job chat answers from the documents it was given, and remembers the
 conversation so far."""
+import os
+os.environ.setdefault("PRISM_DESKTOP_NOTIFY", "0")   # no real desktop notifications
 import io
 import queue
 import subprocess

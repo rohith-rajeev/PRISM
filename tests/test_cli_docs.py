@@ -8,6 +8,7 @@ inferred value, the job record, and the commit that lands on the remote.
 import io
 import json
 import os
+os.environ.setdefault("PRISM_DESKTOP_NOTIFY", "0")   # no real desktop notifications
 import shutil
 import subprocess
 import sys
