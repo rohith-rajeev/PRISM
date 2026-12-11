@@ -4,6 +4,18 @@ What changed in each release, for people using PRISM - not a commit log.
 This file is what the in-app "check for updates" screen shows for a new
 release, so keep entries short and about what you'd actually notice.
 
+## v9.7.1
+
+- **Reviews follow your project's own instructions.** PRISM reads the instruction files in
+  the repositories you select (backend, frontend or both): `CLAUDE.md`, `AGENTS.md`,
+  `project.md`, `projects.md`, Copilot/Cursor/Amazon Q rules, `CONTRIBUTING.md` and any
+  coding guidelines or conventions file. Pull requests and decomposition documents are
+  checked against them, and anything that does not follow them is flagged as a
+  non-compliance: High on a pull request (changes requested), Major on a document.
+- **Critical security and scalability hazards are always flagged**, even when no project
+  file mentions them: for example a DynamoDB `Scan` on a request path, N+1 or unbounded
+  queries, missing pagination, injection, missing authorization or wildcard IAM.
+
 ## v9.7
 
 - Stability updates.

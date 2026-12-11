@@ -70,6 +70,20 @@ the OWASP Top 10, the CIS AWS Foundations Benchmark / AWS Foundational Security 
 Practices and NIST SSDF, and states one conclusion per standard on a `Standards` line
 (`security.py` holds the text PRISM sends and reads the line back).
 
+**The project's own instruction files are enforced.** PRISM finds the instruction
+files in every repository a review covers - CLAUDE.md, AGENTS.md, project.md,
+projects.md, `.github/copilot-instructions.md`, `.cursor/rules`, coding guidelines,
+conventions, CONTRIBUTING.md and the like (`projectrules.py`) - and names them in a
+**PROJECT INSTRUCTION FILES** block. The reviewer reads them in full and reports anything
+that does not follow them as a non-compliance: `[High] Compliance` on a pull request,
+`[Major]` · `Compliance` on a document.
+
+**Critical hazards are flagged whether documented or not.** Every review also gets a
+catalogue of critical security and scalability hazards (`hazards.py`: a DynamoDB Scan on
+a request path, N+1 and unbounded queries, injection, missing authorization, wildcard
+IAM and more) and flags any instance, or anything of the same kind: Critical or High on a
+pull request, Blocker on a document.
+
 **Live chat turns are not reviews.** A prompt that starts `LIVE CHAT` (see `chat.py`)
 asks one question about one job; the reply is shown to the person as-is and nothing
 parses it for a verdict, so it can never approve, merge or change anything.
