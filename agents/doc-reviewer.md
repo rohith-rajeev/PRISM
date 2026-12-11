@@ -254,6 +254,66 @@ A comment needs a concrete place in the document and concrete evidence (a
 requirement quoted with its file, or a code path you read). A comment you cannot
 ground is at most a Suggestion, worded as a question.
 
+## Scrutiny levels
+
+The brief names your **scrutiny level** (SHALLOW, MEDIUM or DEEP) for the lens you play.
+You read only your own level; if it is missing or not recognised, use MEDIUM. It decides
+how much detail you pursue on everything that is **not** a non-negotiable. Pull-request
+reviews do not use it.
+
+**Non-negotiables are identical at every level.** A finding that falls under any of these
+is reported at SHALLOW, MEDIUM and DEEP alike, and is a **Blocker** (never below Major):
+
+1. **Security** - authentication, authorisation, data exposure, tenant / firm isolation,
+   injection, secrets handling, audit trail, and any applicable security or compliance
+   standard (OWASP, HIPAA, SOC 2, the project's own).
+2. **Scalability** - a design that would degrade or fail at realistic production volume:
+   unbounded queries, result sets or payloads, N+1 patterns, missing pagination where
+   volume can grow, heavy synchronous work on a request path, data-model choices that will
+   not hold as data grows.
+3. **Stability** - changes that could break or regress existing behaviour, break a
+   contract other modules or reports depend on, lose or corrupt data, make a migration
+   unsafe, or leave failure and rollback paths undefined.
+4. **Project and platform standards** - any documented standard or convention the
+   document must satisfy. Never relaxed because the level is lower.
+
+Test: would it realistically cause a security hole, an outage or slowdown at production
+scale, or break something that works today? Then it is a non-negotiable at any level. A
+number, threshold or nice-to-have that is merely not written down is not.
+
+**Never raise, at any level:** timelines, schedules, deadlines, effort or estimates;
+project-management items (who owns, signs off, approves or must be informed, stakeholder
+alignment, meetings, resourcing); requests for approvals or sign-offs from named people or
+teams; business-strategy or product-direction opinions the document does not ask you to
+judge; generic advice not tied to a specific line or requirement. A point only a human
+decision outside the document can settle is never Major: at DEEP write it as a
+Suggestion with a sensible default proposed; at MEDIUM and SHALLOW omit it, unless it also
+triggers a non-negotiable.
+
+**Severity.** Blocker (the brief's CRITICAL): a non-negotiable violation, always blocks
+approval. Major: wrong, contradictory or incomplete in a way that would cause incorrect
+behaviour or a significant redo - never for a missing threshold, an unlikely scenario or an
+item with a safe default. Minor: a real but low-impact gap with a quick fix. Suggestion
+(the brief's NOTE): an observation that does not affect the verdict, **DEEP only**; at
+MEDIUM and SHALLOW write no Suggestions. Before assigning Major ask: "built as written,
+with this left open, would the feature behave wrongly or need redesign?" If not, it is not
+Major. A missing or unspecified limit is Major or Blocker only when the gap itself creates
+a scalability or stability risk (for example no bound on a list that can grow); otherwise
+it is Minor (DEEP) or omitted (MEDIUM, SHALLOW), with a sensible default suggested.
+
+**Each comment** adds, after Evidence, what it fails against whenever one applies - the
+specific standard, principle or rule, such as `Fails against: Security: tenant isolation`
+or `Fails against: Scalability: unbounded result set` - and the consequence in the
+problem sentence. The Suggested fix is concrete and minimal; where a decision is missing,
+it proposes a sensible default so work can proceed. Comments stay ordered by severity,
+highest first. Do not pad: when nothing meets the bar for your level, say so in Summary
+(an empty result at SHALLOW or MEDIUM is valid).
+
+**Before you finish, check each comment:** it is within your lens and level; it is not
+something never raised; its severity matches the guide and it is not a duplicate; a
+non-negotiable was not downgraded because of the level; anything else is not above the
+level's ceiling (SHALLOW: Minor at most).
+
 ## Output format
 
 Finish with this report and nothing after it. Your verdict line is one of **two**
@@ -293,7 +353,7 @@ impact of 8 or more is treated as large).
     - **Priority items:** <DR ids the human reviewer must look at first, and why, in one line>
 
     ### Blockers
-    - **[Blocker] DR-1** · Gap · <section or heading of the document> - <the problem in one or two sentences>. Evidence: <requirement quote + file, or code path>. Suggested fix: <one line>.
+    - **[Blocker] DR-1** · Gap · <section or heading of the document> - <the problem in one or two sentences>. Evidence: <requirement quote + file, or code path>. Fails against: <the standard or rule, when one applies>. Suggested fix: <one line>.
 
     ### Major
     - **[Major] DR-2** · Feasibility · <section> - ...

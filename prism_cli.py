@@ -469,6 +469,11 @@ def build_docs_spec(args, cfg=None, cwd=None):
     except ValueError as e:
         raise UsageError(str(e))
     try:
+        scrutiny = DR.normalise_scrutiny(getattr(args, "scrutiny", None) or cfg.get("scrutiny"),
+                                         strict=True)
+    except ValueError as e:
+        raise UsageError(str(e))
+    try:
         jira_ids = JIRA.parse_ids(",".join(getattr(args, "jira", None) or []))
     except ValueError as e:
         raise UsageError(str(e))
@@ -502,7 +507,8 @@ def build_docs_spec(args, cfg=None, cwd=None):
         else (str(start) if args.path else ""),
         targets=tuple(targets), requirements_path=requirements, jira_ids=jira_ids,
         gdoc_ids=gdoc_ids,
-        persona=persona, model=args.model or cfg["model"] or None, do_commit=do_commit,
+        persona=persona, scrutiny=scrutiny, model=args.model or cfg["model"] or None,
+        do_commit=do_commit,
         do_push=flag(args.push, "push") and do_commit, dry_run=flag(args.dry_run, "dry_run"),
         custom_instructions=(instructions or "").strip(), origin="cli",
         webhook_url=CFG.get_docs_webhook_url() or None, reviewer=CFG.effective_username())
@@ -831,6 +837,10 @@ def _add_docs_options(p):
                         "architect (technical) and qa (quality), joined with '+' "
                         "(e.g. ba+qa); each writes its own section. Default: the saved "
                         "persona, else all three")
+    p.add_argument("--scrutiny", metavar="LEVEL",
+                   help="how deep each reviewer looks: shallow, medium (default) or deep for "
+                        "every role, or per role (e.g. ba=deep,qa=shallow). Security, "
+                        "scalability, stability and standards are reported at every level")
     p.add_argument("--requirements", metavar="DIR",
                    help="optional: the folder holding the requirements the documents were "
                         "decomposed from. With it the review checks the decomposition "
@@ -919,6 +929,10 @@ def build_parser():
                     help="a document review only: rerun it as another reviewer role - "
                          "ba, architect, qa or a combination such as ba+qa (default: the "
                          "job's own)")
+
+    rt.add_argument("--scrutiny", metavar="LEVEL", default=None,
+                    help="a document review only: rerun it at another scrutiny level - "
+                         "shallow, medium, deep, or per role (ba=deep,qa=shallow)")
 
     a = sub.add_parser("ask", help="ask the reviewer about a finished job (read-only)")
     a.add_argument("job_id")
@@ -1236,12 +1250,23 @@ def cmd_retry(args):
             spec = dataclasses.replace(spec, persona=DR.normalise_persona(persona))
         except ValueError as e:
             raise UsageError(str(e))
+    scrutiny = getattr(args, "scrutiny", None)
+    if scrutiny:
+        if getattr(spec, "kind", "pr") != "docs":
+            raise UsageError("--scrutiny is for a document review; a pull request has no "
+                             "scrutiny level.")
+        try:
+            spec = dataclasses.replace(spec, scrutiny=DR.normalise_scrutiny(scrutiny,
+                                                                            strict=True))
+        except ValueError as e:
+            raise UsageError(str(e))
     dup = CJ.find_duplicate(spec)
     if dup is not None and dup.get("id") != args.job_id:
         raise UsageError(f"{spec.label} is already being reviewed (job {dup['id']}).")
     if args.detach:
         return detach(["retry", args.job_id] + (["--model", args.model] if args.model else [])
-                      + (["--persona", persona] if persona else []), args.job_id, spec.label)
+                      + (["--persona", persona] if persona else [])
+                      + (["--scrutiny", scrutiny] if scrutiny else []), args.job_id, spec.label)
     return execute(spec, args.job_id, quiet=args.quiet)
 
 
@@ -1619,6 +1644,11 @@ def cmd_config(args):
     elif key == "persona":
         try:
             CFG.set_cli(persona=DR.normalise_persona(text))     # saved as the canonical key
+        except ValueError as e:
+            raise UsageError(str(e))
+    elif key == "scrutiny":
+        try:
+            CFG.set_cli(scrutiny=DR.normalise_scrutiny(text, strict=True))
         except ValueError as e:
             raise UsageError(str(e))
     else:

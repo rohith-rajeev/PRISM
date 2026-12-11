@@ -285,6 +285,17 @@ combination, set `persona` (e.g. `ba+architect`) with `prism config set persona 
 While several roles run, the job's page shows a **Progress** line under the role buttons:
 each role is waiting, reviewing, writing its comments, or done with its decision.
 
+**Scrutiny level.** Under the role buttons each role has its own level: **Shallow** (is it
+safe and buildable?), **Medium** (the default: correct, complete and consistent for the
+stated scope) or **Deep** (leave nothing unexamined). A role reads only its own level, so
+you can run the Architect deep and the QA shallow in one review. The level decides how
+much detail is pursued; it never lowers the bar for security, scalability, stability or
+the project's documented standards, which are reported at every level. Timelines, owners,
+sign-offs and other project-management points are never raised. Document reviews only; a
+pull-request review has no level. From a terminal: `prism docs ... --scrutiny deep` (or
+`ba=deep,qa=shallow`), `prism retry <id> --scrutiny shallow`, and `prism config set
+scrutiny ...` for the default.
+
 Whichever you pick, **security, stability and scalability are always checked**,
 and the review states a conclusion on each. Run the document again with another
 persona to see it from another side; each persona's reviews are kept apart, so

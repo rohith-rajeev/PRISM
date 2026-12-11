@@ -277,6 +277,7 @@ class Request:
     requested_by_id: str = ""
     jira_ids: tuple = ()
     gdoc_ids: tuple = ()
+    scrutiny: str = ""                 # doc review: "ba=deep,qa=shallow"; "" = Medium for all
 
     @property
     def summary(self):
@@ -388,6 +389,10 @@ def parse_payload(data, now=None):
             persona = DR.normalise_persona(persona)
         except ValueError as e:
             raise _bad(str(e)) from None
+    try:
+        scrutiny = DR.normalise_scrutiny(data.get("scrutiny"), strict=True)
+    except ValueError as e:
+        raise _bad(str(e)) from None
     jira = data.get("jira_ids") or ()
     if isinstance(jira, str):
         jira = [jira]
@@ -408,7 +413,7 @@ def parse_payload(data, now=None):
         raise _bad(str(e)) from None
     return Request(request_id, kind, issued, expires, requested_by,
                    documents=tuple(docs), owner=owner, persona=persona, jira_ids=jira,
-                   gdoc_ids=gdocs, **extra)
+                   gdoc_ids=gdocs, scrutiny=scrutiny, **extra)
 
 
 # ---- this machine's setup -----------------------------------------------------------
@@ -547,7 +552,8 @@ def build_specs(req, settings, remote=_remote):
     spec = DR.DocJobSpec(
         owner=req.owner, project_dir=project, targets=tuple(targets),
         jira_ids=req.jira_ids, gdoc_ids=req.gdoc_ids, chat_thread=req.chat_thread,
-        persona=req.persona or DR.DEFAULT_PERSONA, do_commit=True, do_push=True,
+        persona=req.persona or DR.DEFAULT_PERSONA, scrutiny=req.scrutiny,
+        do_commit=True, do_push=True,
         dry_run=False, model=model, webhook_url=config.get_docs_webhook_url() or None,
         reviewer=reviewer, origin="queue", origin_ref=req.request_id)
     problem = DR.check_spec(spec)
