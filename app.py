@@ -3204,9 +3204,9 @@ class DocReviewForm(tk.Frame):
         self.scrutiny = {k: DR.scrutiny_of(saved_scrutiny(), k) for k in DR.COMPREHENSIVE_ORDER}
         srow = tk.Frame(mi, bg=PAL["card"])
         srow.pack(fill="x")
-        lab(srow, "Scrutiny", font=FONT_B, fg="text").pack(side="left", padx=(0, 8))
         self.scrutiny_btns = {}
-        for key, width in (("ba", 120), ("architect", 150), ("qa", 110)):
+        # Narrow on purpose: the form must fit the smallest window with Windows' wider fonts.
+        for key, width in (("ba", 92), ("architect", 104), ("qa", 88)):
             btn = RoundedButton(srow, text="", height=26, width=width, font=FONT_XS,
                                 command=lambda k=key: self._cycle_scrutiny(k))
             btn.pack(side="left", padx=(0, 6))
@@ -3350,7 +3350,7 @@ class DocReviewForm(tk.Frame):
                                  "scalability are always checked.")
         self._refresh_scrutiny()
 
-    SCRUTINY_SHORT = {"ba": "BA", "architect": "Architect", "qa": "QA"}
+    SCRUTINY_SHORT = {"ba": "BA", "architect": "Arch", "qa": "QA"}
 
     def _cycle_scrutiny(self, key):
         """Step one role's level: Shallow, Medium, Deep, and round again."""
@@ -3366,9 +3366,9 @@ class DocReviewForm(tk.Frame):
         levels = {self.scrutiny[k] for k in lenses}
         what = (DR.SCRUTINY_HINTS[next(iter(levels))] if len(levels) == 1 else
                 "Each role looks as deep as its own level says.")
-        self.scrutiny_hint.config(text=what + "  Click a role to change its level; security, "
-                                  "scalability, stability and standards are reported at "
-                                  "every level.")
+        self.scrutiny_hint.config(text="Scrutiny: " + what + "  Click a role to change its "
+                                  "level; security, scalability, stability and standards "
+                                  "are reported at every level.")
 
     def _sync_stages(self):
         """Push needs a commit, and neither means anything in a dry run."""
