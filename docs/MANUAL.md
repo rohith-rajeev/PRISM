@@ -655,7 +655,7 @@ Also in Set up:
 - **Your contact**: how colleagues reach you, e.g. your email. It is not shown in the
   chat: when PRISM takes a request it replies in that request's chat thread - *picked
   up by* your name (Help → Your name) and this machine's name, for example
-  `Sam · LAPTOP-7`, with the job IDs - so the person who asked knows whom to talk to.
+  `<name> · <machine>`, with the job IDs - so the person who asked knows whom to talk to.
   The finished review cards go to the same thread.
 - A document request may name **Jira** tickets and **Google Docs** (a `Google Docs:`
   line with their links); they are read as the requirements, so Jira (Help → Jira)
