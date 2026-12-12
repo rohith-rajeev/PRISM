@@ -4,6 +4,16 @@ What changed in each release, for people using PRISM - not a commit log.
 This file is what the in-app "check for updates" screen shows for a new
 release, so keep entries short and about what you'd actually notice.
 
+## v9.8
+
+- **Findings at a glance.** When a review finishes, a narrow panel on the left of the
+  OUTPUT section lists its findings grouped by severity, each with a coloured dot for its
+  status: open, partly resolved, resolved or withdrawn. Hover a finding to read it, click
+  it to jump to it in the output. Document reviews have a selector on top of the panel to
+  pick the reviewer role (BA, Architect, QA) whose findings are shown.
+- Incremental pull-request reviews now say which earlier findings were addressed, so the
+  panel can show them as resolved.
+
 ## v9.7.3
 
 - **No email address in the chat when a review is picked up.** The "picked up by"

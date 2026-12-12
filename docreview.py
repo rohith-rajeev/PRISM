@@ -44,6 +44,7 @@ import jobid
 import security
 import projectrules
 import hazards
+import glance
 from pathutil import native_any, native_path, native_rel, posix_rel
 from orchestrator import Cancelled, _emit_plain
 
@@ -2037,6 +2038,7 @@ def _run_docs(project_dir, targets, requirements_path="", model=None,
     by_target = {}                            # id(target) -> its worktree
     results, failed = [], []
     all_findings = []
+    all_statuses = []     # earlier comments' statuses, for the findings panel (glance.py)
     committed, pushed = [], []
     copies = []
     session_id = ""
@@ -2357,6 +2359,7 @@ def _run_docs(project_dir, targets, requirements_path="", model=None,
                     body, unassessed = carry_unassessed(body, open_list)
                     statuses = previous_statuses(body)
                     earlier = earlier_summary(statuses, unassessed)
+                    all_statuses.extend(glance.doc_statuses(lens, open_list, statuses))
                     if unassessed:
                         emit(f"⚠ The reviewer did not report on {', '.join(unassessed)}; "
                              f"{'it stays' if len(unassessed) == 1 else 'they stay'} open "
@@ -2630,7 +2633,7 @@ def _run_docs(project_dir, targets, requirements_path="", model=None,
             "session_id": session_id,
             # Data for whoever reads the run, not text for the transcript (see
             # orchestrator.INTERNAL_SUMMARY_KEYS).
-            "findings": all_findings, "results": results}
+            "findings": all_findings, "statuses": all_statuses, "results": results}
 
 
 def decision_reason(results, not_reviewed=0):

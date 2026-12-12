@@ -224,6 +224,12 @@ document review with no Blocker or Major open but a large change or an impact of
 more is **Manual approval needed**: you decide. A report without a Scale line is asked
 once; still without one, an impact of 8 or more counts as large.
 
+## Findings at a glance
+A finished review's findings are listed in a narrow **FINDINGS** panel on the left of
+**OUTPUT**: grouped by severity, one line each, with a coloured dot for open, partly
+resolved, resolved or withdrawn. Hover a line for the finding, click it to find it in
+the output. Document reviews pick the reviewer role (BA, Arch, QA) on top of the panel.
+
 ## Live chat
 Each job's page shows the reviewer's log as **OUTPUT**. **Chat ▸** opens a live chat
 beside it (70/30) for questions about that job in any state; answers come from the
