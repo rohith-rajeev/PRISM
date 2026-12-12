@@ -184,8 +184,25 @@ shows a **desktop notification** whenever a job needs you - *PR … needs your a
 for a merge waiting on you (a protected branch, a high-impact change, a merge without
 review), *PR … needs your input* for a question or a merge conflict - and repeats it
 every 10 minutes for the next hour while nobody has answered. `prism` from a terminal
-does the same. (Linux uses `notify-send`; macOS and Windows their own notifications.
-Set `PRISM_DESKTOP_NOTIFY=0` to turn them off.)
+does the same. (Linux uses `notify-send`; macOS and Windows their own notifications.)
+
+**Notifications and their tones (Help → Notifications…).** PRISM notifies you of two
+events, each with a short tone of its own:
+
+- **Request picked up** - a review request taken from the review queue, or a job started
+  from the command line (`prism review`, `prism docs`) while PRISM's window is open.
+  Default tone: *Prism*, a rising three-note glass chime.
+- **Job needs your input** - an approval to merge, a merge conflict or a question from the
+  reviewer. Default tone: *Beacon*, two even pings. The reminders play it again.
+
+Pick a tone for each from the list (Prism, Refract, Spectrum, Facet, Beacon, Lumen, Halo,
+Apex, or *None* for silence); **▶ Play** lets you hear one first, and **Send a test**
+shows a notification the way a picked-up request does. Each tone is under a second long.
+Untick **Show desktop notifications from PRISM** to turn notifications and tones off
+altogether - a job that needs you still waits in PRISM for your answer. Changes are saved
+at once, in `~/.prism/config.json`. When PRISM plays its own tone the notification itself
+is shown without the system's sound, so you hear one chime, not two. (Setting
+`PRISM_DESKTOP_NOTIFY=0` in the environment also turns them off.)
 
 **Steering a review while it runs.** You don't have to wait for the reviewer
 to ask you something - the detail screen always has an **"Add an

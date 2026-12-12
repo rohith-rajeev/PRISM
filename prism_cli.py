@@ -667,7 +667,8 @@ class Reporter:
             if self.interactive:
                 # The terminal may be behind other windows: say so on the desktop too.
                 payload = {"text": question, "choices": choices} if choices else question
-                DN.notify(*DN.waiting_message(self.label, payload, kind=self.kind))
+                DN.alert(DN.EVENT_NEEDS_INPUT,
+                         *DN.waiting_message(self.label, payload, kind=self.kind))
             if not self.interactive:
                 first = (question or "").strip().splitlines()[0] if question else ""
                 self.line(f"⚠ PRISM needs an answer but no terminal is attached; "

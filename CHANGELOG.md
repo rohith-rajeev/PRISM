@@ -4,6 +4,16 @@ What changed in each release, for people using PRISM - not a commit log.
 This file is what the in-app "check for updates" screen shows for a new
 release, so keep entries short and about what you'd actually notice.
 
+## v9.8.2
+
+- **Notification tones.** PRISM now notifies you when a review request is picked up
+  (from the review queue or a command-line job), as well as when a job needs your input,
+  and each event has its own short tone. Choose from eight tones made for PRISM (Prism,
+  Refract, Spectrum, Facet, Beacon, Lumen, Halo, Apex) or none, and play one before you
+  pick it.
+- **Help → Notifications…** is the new place for these settings, including a switch to
+  turn PRISM's desktop notifications off altogether, and a button to send a test.
+
 ## v9.8.1
 
 - **Clicking a finding in the panel no longer closes PRISM.** Jumping to a finding used a
