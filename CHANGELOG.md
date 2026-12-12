@@ -6,17 +6,17 @@ release, so keep entries short and about what you'd actually notice.
 
 ## v9.7.3
 
-- **The chat names the reviewer by name and machine only.** The "picked up by" message
-  and card now read, for example, `Sam · LAPTOP-7`: the email or contact that used to
-  follow the name in brackets is no longer shown.
+- **No email address in the chat when a review is picked up.** The "picked up by"
+  message no longer shows the reviewer's contact email in brackets after their name. It
+  still says who picked the review up and on which machine.
 
 ## v9.7.2
 
 - **Commit messages are read correctly in compliance checks.** The reviewer could mistake
-  the commit's author for part of its message (a commit `LLPMS-2927: ...` by Ajai was read
-  as `Ajai: LLPMS-2927: ...`) and wrongly flag it against a commit-message rule. The
-  author is now shown separately, and commit-message and branch-name rules are checked
-  against the exact text.
+  a commit's author for part of its message (the author's name was read as a prefix
+  before the task id) and wrongly flag it against a commit-message rule. The author is
+  now shown separately, and commit-message and branch-name rules are checked against the
+  exact text.
 
 ## v9.7.1
 

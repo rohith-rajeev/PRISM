@@ -2446,8 +2446,8 @@ def _nothing_to_review_message(pr_meta, source_ref, dest_ref):
 
 # The commit list handed to the reviewer: the author and the message each in their own
 # labelled field. It used to be "%h %an: %s", which put the author's name right before
-# the subject, and a review then read "120bfc9 Ajai: LLPMS-2927: ..." as a commit message
-# starting "Ajai:" and flagged it against the project's commit-message rule.
+# the subject, and a review then read "120bfc9 Dev: ABC-123: ..." as a commit message
+# starting "Dev:" and flagged it against the project's commit-message rule.
 COMMIT_LIST_FORMAT = "--format=%h | author: %an | message: %s"
 COMMIT_LIST_HEADER = (
     "Commits (one per line: short sha | author: <author name> | message: <the commit "
