@@ -403,6 +403,28 @@ is kept as `refs/prism/docs/<job id>-<suffix>-<role>` in your clone.
 
 ---
 
+## Findings at a glance
+
+When a review finishes with findings, a narrow **FINDINGS** panel appears on the left of
+the **OUTPUT** section, inside it. It lists the findings grouped by severity, most
+severe first (Critical, High, Medium, Low, Nit for a pull request; Blocker, Major,
+Minor, Suggestion for a document), one line each with its id and kind, and a coloured
+dot for its status: red open, amber partly resolved, green resolved, hollow grey
+withdrawn. The count at the top says how many are open and how many are done.
+
+- **Hover** a line to read the whole finding, where it is and its status; **click** it
+  to jump to it in the output.
+- **Document reviews** have a selector on top of the panel (BA, Arch, QA): pick a
+  reviewer role to see its findings and their statuses.
+- Statuses come from re-reviews: a document's earlier comments are marked resolved,
+  partly resolved or withdrawn by the next review of the same role, and an incremental
+  pull-request review says which earlier findings were addressed. A first review shows
+  every finding as open.
+- The panel is hidden while a job runs and when a review has no findings, so OUTPUT
+  keeps its whole width.
+
+---
+
 ## Asking about a job - the live chat
 
 Every job's page has an **OUTPUT** section: the reviewer's own log. Click **Chat ▸**

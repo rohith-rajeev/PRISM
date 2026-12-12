@@ -37,6 +37,7 @@ import jobid
 import security
 import projectrules
 import hazards
+import glance
 import winproc
 from pathutil import native_path
 
@@ -4558,7 +4559,7 @@ def structured_findings(review, repo_name="", pr_id=""):
 
 # Summary keys that are data for the program reading them (the job record, the
 # chat card), not text for the transcript: left out of the "finished: {...}" line.
-INTERNAL_SUMMARY_KEYS = ("review", "tokens", "findings", "results")
+INTERNAL_SUMMARY_KEYS = ("review", "tokens", "findings", "results", "statuses")
 
 
 def _approval_state(review, stopped):
@@ -4632,6 +4633,8 @@ def full_pipeline(project_dir, repo_name, pr_id, local_repo=None,
     result["job_id"] = job_id
     # What the review found, as data: read by `prism jobs --json`.
     result["findings"] = structured_findings(review, repo_name, pr_id)
+    # An incremental review's verdicts on the earlier findings, for the findings panel.
+    result["statuses"] = glance.pr_previous_statuses(getattr(review, "raw_output", "") or "")
     if webhook_url and dry_run:
         # A dry run reads and decides; it posts nothing (FR-X-5).
         emit("▸ Dry run: no chat card is posted.")

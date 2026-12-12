@@ -156,6 +156,10 @@ full review. Add one line
 under Summary: "Incremental since <prevCommit> - <n> of <m> previous findings
 addressed."
 
+Also list every earlier finding, one line each, in a `### Previous findings` section
+right before `### Summary`: `- ✅ Addressed - [High] <the finding in a few words>`
+(or `🔶 Partly addressed`, `❌ Still present`; those are also reported under Findings).
+
 ## Step 0.6 - Review history (earlier reviews of the same change)
 
 The same change is often reviewed more than once - a retry, a later pass on the
@@ -249,18 +253,11 @@ problems, and do not pad the output.
   boundaries, keeps naming, logging and error handling consistent, and does not
   leave dead code, TODOs or debug output behind.
 - **Project instruction files** - when the prompt has a **PROJECT INSTRUCTION FILES**
-  block, read every file it lists in full first (CLAUDE.md, AGENTS.md, project.md,
-  coding guidelines and the like) and judge every changed line against them. A change
-  that does not follow them is a **non-compliance** (the Major class): a `[High]
-  Compliance` finding starting "Non-compliance with <file>:", never lower, Critical
-  when it is also Critical in its own right. Add the Summary line
-  "Project instructions: <files read> - <compliant | findings>".
-- **Critical security and scalability hazards** - whatever the instruction files say,
-  check every change against the **CRITICAL SECURITY AND SCALABILITY HAZARDS** block in
-  the prompt (for example a DynamoDB `Scan` on a request path, N+1 queries, unbounded
-  reads, injection, missing authorization, wildcard IAM) and anything of the same kind.
-  Each is its own finding: Critical on a runtime path or when it grows with the data,
-  at least High anywhere else.
+  block, read every file it lists first and judge every changed line against them.
+  Not following them is a non-compliance: a `[High] Compliance` finding, never lower.
+- **Critical security and scalability hazards** - check every change against the
+  **CRITICAL SECURITY AND SCALABILITY HAZARDS** block (e.g. a DynamoDB `Scan` on a
+  request path) and anything of the same kind: Critical on a runtime path, else High.
 - **Infra consistency** - IaC matches the application change; new config exists in
   every environment the PR targets; migrations are present, reversible and match
   the schema change.

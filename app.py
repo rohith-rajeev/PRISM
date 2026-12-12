@@ -48,6 +48,7 @@ import folderpicker  # noqa: E402
 import prism_cli as PC  # noqa: E402
 import jobs as J  # noqa: E402
 import docreview as DR  # noqa: E402
+import glance as GL_  # noqa: E402
 import jobid as JID  # noqa: E402
 import gitlab as GL  # noqa: E402
 import updater as U  # noqa: E402
@@ -941,6 +942,176 @@ class OutputSplit(tk.Frame):
             # width=0 explicitly: place() keeps options from the previous call, and the
             # gap left for the chat must not survive its closing.
             self.out.place(relx=0, rely=0, relwidth=1, relheight=1, width=0)
+
+
+class FindingsGlance(tk.Frame):
+    """The findings at a glance: a narrow panel on the left of OUTPUT, inside it.
+
+    A finished review's findings grouped by severity (Blocker, Major... or Critical,
+    High...), each one a line with a coloured status icon - open, partly resolved,
+    resolved, withdrawn - and its id and kind. Hover a line for the finding itself;
+    click it to find it in the output. A document review gets a selector on top for
+    the reviewer role whose findings are shown. Hidden while there is nothing to show,
+    so OUTPUT keeps its whole width for a running or a clean job.
+    """
+
+    SHARE = 0.09            # of the output section's width
+    MIN_W, MAX_W = 120, 200
+    # One dot, coloured by status: the glyphs every platform font has (a tick or a
+    # half-filled circle is a box on some Linux fonts).
+    ICONS = {GL_.OPEN: ("●", "bad"), GL_.PARTIAL: ("●", "warn"),
+             GL_.RESOLVED: ("●", "good"), GL_.WITHDRAWN: ("○", "muted")}
+    STATUS_WORDS = {GL_.OPEN: "Open", GL_.PARTIAL: "Partly resolved",
+                    GL_.RESOLVED: "Resolved", GL_.WITHDRAWN: "Withdrawn"}
+    SHORT = {"ba": "BA", "architect": "Arch", "qa": "QA"}
+
+    def __init__(self, parent, on_pick=None, bg_key="log_bg"):
+        super().__init__(parent, bg=PAL[bg_key], width=self.MIN_W)
+        self.pack_propagate(False)
+        self._bg = PAL[bg_key]
+        self._on_pick = on_pick
+        self._data, self._persona, self._tip, self._lines = {}, None, None, {}
+        head = tk.Frame(self, bg=self._bg)
+        head.pack(fill="x")
+        tk.Label(head, text="FINDINGS", font=FONT_XS, bg=self._bg,
+                 fg=PAL["muted"]).pack(side="left")
+        self.count = tk.Label(self, text="", font=FONT_XS, bg=self._bg, fg=PAL["muted"],
+                              anchor="w")
+        self.count.pack(fill="x")
+        self.roles = tk.Frame(self, bg=self._bg)
+        # One line per finding: a glance, not a report (hover shows the whole finding).
+        self.text = tk.Text(self, width=1, font=FONT_XS, bg=self._bg, fg=PAL["log_fg"],
+                            relief="flat", wrap="none", cursor="arrow", padx=0, pady=2,
+                            highlightthickness=0, borderwidth=0, spacing1=1, spacing3=1)
+        self.text.pack(fill="both", expand=True, pady=(4, 0))
+        self.text.tag_config("head", foreground=PAL["muted"], spacing1=6)
+        self.text.tag_config("id", foreground=PAL["log_fg"])
+        self.text.tag_config("kind", foreground=PAL["muted"])
+        for status, (_glyph, color) in self.ICONS.items():
+            self.text.tag_config("st-" + status, foreground=PAL[color])
+        self.text.tag_config("done", foreground=PAL["muted"], overstrike=False)
+        self.text.config(state="disabled")
+        self.text.bind("<Motion>", self._hover)
+        self.text.bind("<Leave>", lambda _e: self._hide_tip())
+        self.text.bind("<Button-1>", self._click)
+
+    # ----- data -----
+    def show(self, data):
+        """Draw the panel for a job's data; returns whether there is anything to show."""
+        self._data = data if isinstance(data, dict) else {}
+        roles = GL_.personas(self._data)
+        if self._persona not in roles:
+            self._persona = roles[0] if roles else None
+        self._paint_roles(roles)
+        self._paint()
+        return bool(GL_.items(self._data))
+
+    def _paint_roles(self, roles):
+        for w in self.roles.winfo_children():
+            w.destroy()
+        if not roles:
+            self.roles.pack_forget()
+            return
+        self.roles.pack(fill="x", pady=(4, 0), before=self.text)
+        for role in roles:
+            on = role == self._persona
+            lab = tk.Label(self.roles, text=self.SHORT.get(role, str(role)[:5].title()),
+                           font=FONT_XS, bg=PAL["accent_tint"] if on else self._bg,
+                           fg=PAL["accent_text"] if on else PAL["muted"], padx=5, pady=1,
+                           cursor="hand2")
+            lab.pack(side="left", padx=(0, 2))
+            lab.bind("<Button-1>", lambda _e, r=role: self._pick_role(r))
+            Tooltip(lab, lambda r=role: DR.persona_label(r) + " findings")
+
+    def _pick_role(self, role):
+        if role != self._persona:
+            self._persona = role
+            self._paint_roles(GL_.personas(self._data))
+            self._paint()
+
+    def _paint(self):
+        t = self.text
+        t.config(state="normal")
+        t.delete("1.0", "end")
+        self._lines = {}
+        open_n, done_n = GL_.counts(self._data, self._persona)
+        self.count.config(text=f"{open_n} open" + (f" · {done_n} done" if done_n else ""))
+        first = True
+        for category, its in GL_.groups(self._data, self._persona):
+            title = GL_.TITLES.get(category, category.title() or "Other")
+            t.insert("end", ("" if first else "\n") + f"{title.upper()} · {len(its)}\n",
+                     "head")
+            first = False
+            for it in its:
+                glyph, _c = self.ICONS[it["status"]]
+                line = int(t.index("end-1c").split(".")[0])
+                self._lines[line] = it
+                t.insert("end", glyph + " ", "st-" + it["status"])
+                done = it["status"] in (GL_.RESOLVED, GL_.WITHDRAWN)
+                t.insert("end", it["id"], "done" if done else "id")
+                label = it["type"] or self._words(it["description"])
+                if label:
+                    t.insert("end", " " + label, "kind")
+                t.insert("end", "\n")
+        if first:
+            t.insert("end", "No findings.", "kind")
+        t.config(state="disabled")
+
+    @staticmethod
+    def _words(text, limit=14):
+        """A few words of a finding with no kind label (an earlier, resolved one)."""
+        text = " ".join((text or "").split())
+        return text if len(text) <= limit else text[:limit].rstrip() + "…"
+
+    # ----- hover and click -----
+    def _item_at(self, event):
+        line = int(self.text.index(f"@{event.x},{event.y}").split(".")[0])
+        return self._lines.get(line)
+
+    def _hover(self, event):
+        it = self._item_at(event)
+        if it is None:
+            self._hide_tip()
+            self.text.config(cursor="arrow")
+            return
+        self.text.config(cursor="hand2")
+        if self._tip is not None and self._tip[0] is it:
+            return
+        self._hide_tip()
+        words = (f"{it['id']} · {GL_.TITLES.get(it['category'], it['category'].title())}"
+                 f" · {self.STATUS_WORDS[it['status']]}")
+        body = it["description"] or ""
+        if len(body) > 360:
+            body = body[:357].rstrip() + "…"
+        text = words + ("\n" + it["where"] if it["where"] else "") + (
+            "\n\n" + body if body else "")
+        tip = tk.Toplevel(self)
+        tip.wm_overrideredirect(True)
+        tip.configure(bg=PAL["border"])
+        tk.Label(tip, text=text, font=FONT_S, justify="left", bg=PAL["card"],
+                 fg=PAL["text"], padx=10, pady=6, wraplength=380).pack(padx=1, pady=1)
+        tip.wm_geometry(f"+{event.x_root + 16}+{event.y_root + 10}")
+        self._tip = (it, tip)
+
+    def _hide_tip(self):
+        if self._tip is not None:
+            try:
+                self._tip[1].destroy()
+            except Exception:  # noqa: BLE001
+                pass
+            self._tip = None
+
+    def _click(self, event):
+        it = self._item_at(event)
+        if it is not None and self._on_pick:
+            self._hide_tip()
+            self._on_pick(it)
+
+    def fit(self, total_width):
+        """Size the panel to its share of the output section's width."""
+        w = max(self.MIN_W, min(self.MAX_W, int(total_width * self.SHARE)))
+        if int(self.cget("width")) != w:
+            self.config(width=w)
 
 
 class Dialog(tk.Toplevel):
@@ -5137,6 +5308,11 @@ class App(tk.Tk):
         self.out_split = OutputSplit(li, on_send=self._send_chat)
         self.out_split.pack(fill="both", expand=True, pady=(4, 0))
         lbody = self.out_split.out
+        # The findings at a glance, on the left of the output and inside it; packed
+        # only once a finished review has findings (see _render_glance).
+        self.glance = FindingsGlance(lbody, on_pick=self._find_in_log)
+        self.glance_rule = tk.Frame(lbody, bg=PAL["border"], width=1)
+        lbody.bind("<Configure>", lambda e: self.glance.fit(e.width), add="+")
         self.log = tk.Text(lbody, height=4, font=_mono(), bg=PAL["log_bg"],
                            fg=PAL["log_fg"], insertbackground=PAL["log_fg"],
                            relief="flat", wrap="word",
@@ -6505,6 +6681,7 @@ class App(tk.Tk):
             self.stop_btn.set_enabled(job.is_active)
         self._refresh_model_hint(job)
         self._render_log(job)
+        self._render_glance(job)
         self._render_chat(job)
         self._update_note_controls(job)
         if job.pending_question:
@@ -6535,6 +6712,42 @@ class App(tk.Tk):
         if run:
             self.log.insert("end", "\n".join(run) + "\n", run_tag or ())
         self.log.see("end")
+
+    # ---------------- findings at a glance ----------------
+    def _render_glance(self, job):
+        """Show the findings panel for a finished review with findings, else hide it."""
+        shown = False
+        try:
+            shown = job.is_terminal and self.glance.show(job.data or {})
+        except Exception:  # noqa: BLE001 - a panel must never break the job screen
+            shown = False
+        if shown and not self.glance.winfo_manager():
+            self.glance.pack(side="left", fill="y", before=self.log)
+            self.glance_rule.pack(side="left", fill="y", padx=(6, 8), before=self.log)
+            self.glance.fit(self.out_split.out.winfo_width())
+            self._repaint(self._log_card)
+        elif not shown and self.glance.winfo_manager():
+            self.glance.pack_forget()
+            self.glance_rule.pack_forget()
+            self._repaint(self._log_card)
+
+    def _find_in_log(self, item):
+        """Scroll the output to a finding the panel was clicked on, and flash it."""
+        log = self.log
+        probes = [f"] {item['id']}**", f"**{item['id']}**"] if item["id"].upper().startswith(
+            "DR-") else []
+        desc = " ".join((item.get("description") or "").split())
+        if desc:
+            probes.append(desc[:40])
+        log.tag_remove("found", "1.0", "end")
+        for probe in probes:
+            at = log.search(probe, "end", backwards=True, stopindex="1.0", nocase=True)
+            if at:
+                log.tag_config("found", background=PAL["accent_tint"])
+                log.tag_add("found", f"{at} linestart", f"{at} lineend")
+                log.see(at)
+                log.after(2500, lambda: log.tag_remove("found", "1.0", "end"))
+                return
 
     # ---------------- live chat ----------------
     def _render_chat(self, job):
