@@ -418,7 +418,8 @@ def run_data(summary):
     scale. Never raises."""
     try:
         review = summary.get("review")
-        out = {"findings": list(summary.get("findings") or [])}
+        out = {"findings": list(summary.get("findings") or []),
+               "statuses": list(summary.get("statuses") or [])}
         if review is not None:
             out.update(verdict=getattr(review, "verdict_raw", "") or "",
                        impact=getattr(review, "impact_score", "") or "",
