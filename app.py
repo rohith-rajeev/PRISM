@@ -1500,10 +1500,9 @@ class QueueSetupDialog(tk.Toplevel):
                                   "pull requests and documents (Document queue: optional)"))
             if arn_ok else "Not set",
             fg=PAL["good"] if arn_ok else PAL["muted"])
-        name, contact, machine = RQ.reviewer_identity(settings)
         self.contact_status.config(
-            text=(f"Chat shows: picked up by {name}" + (f" ({contact})" if contact else "")
-                  + (f" on {machine}" if machine else ""))[:90])
+            text=("Chat shows: picked up by "
+                  + RQ.reviewer_label(RQ.reviewer_identity(settings)))[:90])
         bad = RQ.key_problem(key)
         self.status["Signing key"].config(
             text=("Not set" if not key else "Too short" if bad

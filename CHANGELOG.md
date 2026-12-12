@@ -4,6 +4,12 @@ What changed in each release, for people using PRISM - not a commit log.
 This file is what the in-app "check for updates" screen shows for a new
 release, so keep entries short and about what you'd actually notice.
 
+## v9.7.3
+
+- **The chat names the reviewer by name and machine only.** The "picked up by" message
+  and card now read, for example, `Sam · LAPTOP-7`: the email or contact that used to
+  follow the name in brackets is no longer shown.
+
 ## v9.7.2
 
 - **Commit messages are read correctly in compliance checks.** The reviewer could mistake

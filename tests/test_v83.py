@@ -125,7 +125,9 @@ class PickedUp(Consumer):
         self.assertEqual((hook, thread), ("https://chat.example/pr?key=k",
                                           "spaces/S/threads/T"))
         self.assertIn("<users/42>", message["text"])
-        self.assertIn("picked up by *Sam* (sam@example.com)", message["text"])
+        self.assertIn("picked up by *Sam*", message["text"])
+        self.assertNotIn("sam@example.com", json.dumps(message),
+                         "the contact (an email) is never shown in the chat")
         card = json.dumps(message["cardsV2"])
         for needle in ("Review request picked up", "Backend #214", "Frontend #88",
                        "Requested by", "Alex", "Reviewer", "Reference", "req-1"):
