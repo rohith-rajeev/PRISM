@@ -606,7 +606,7 @@ def picked_up_text(req, jobs, identity, already=False):
 
 
 def reviewer_label(identity, bold=False):
-    """"Sam · LAPTOP-7": the reviewer's name and machine, as the chat shows them."""
+    """"<name> · <machine>": the reviewer's name and machine, as the chat shows them."""
     name, _contact, machine = identity
     shown = f"*{name}*" if bold else name
     return shown + (f" · {machine}" if machine else "")
