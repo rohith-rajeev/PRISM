@@ -4,6 +4,14 @@ What changed in each release, for people using PRISM - not a commit log.
 This file is what the in-app "check for updates" screen shows for a new
 release, so keep entries short and about what you'd actually notice.
 
+## v9.7.2
+
+- **Commit messages are read correctly in compliance checks.** The reviewer could mistake
+  the commit's author for part of its message (a commit `LLPMS-2927: ...` by Ajai was read
+  as `Ajai: LLPMS-2927: ...`) and wrongly flag it against a commit-message rule. The
+  author is now shown separately, and commit-message and branch-name rules are checked
+  against the exact text.
+
 ## v9.7.1
 
 - **Reviews follow your project's own instructions.** PRISM reads the instruction files in
