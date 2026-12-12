@@ -4,6 +4,14 @@ What changed in each release, for people using PRISM - not a commit log.
 This file is what the in-app "check for updates" screen shows for a new
 release, so keep entries short and about what you'd actually notice.
 
+## v9.8.1
+
+- **Clicking a finding in the panel no longer closes PRISM.** Jumping to a finding used a
+  text search that could crash the app on output containing emoji. Clicking through any
+  number of findings is now safe, and memory use stays flat.
+- Incremental pull-request reviews are asked more firmly to list the earlier findings,
+  so the ones that are fixed turn green in the panel.
+
 ## v9.8
 
 - **Findings at a glance.** When a review finishes, a narrow panel on the left of the
