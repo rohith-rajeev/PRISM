@@ -2444,6 +2444,18 @@ def _nothing_to_review_message(pr_meta, source_ref, dest_ref):
             f"request, or push the work to the branch.")
 
 
+# The commit list handed to the reviewer: the author and the message each in their own
+# labelled field. It used to be "%h %an: %s", which put the author's name right before
+# the subject, and a review then read "120bfc9 Ajai: LLPMS-2927: ..." as a commit message
+# starting "Ajai:" and flagged it against the project's commit-message rule.
+COMMIT_LIST_FORMAT = "--format=%h | author: %an | message: %s"
+COMMIT_LIST_HEADER = (
+    "Commits (one per line: short sha | author: <author name> | message: <the commit "
+    "message's first line, exactly as written>. The author is not part of the message. "
+    "Before reporting anything about a commit message, read it exactly with "
+    "`git log -1 --format=%B <sha>`):")
+
+
 def _git_capped(local_repo, args, cap):
     """Run a read-only git command; (text, truncated). text is None on failure.
 
@@ -2517,7 +2529,7 @@ def _prepare_pr_block(local_repo, source_ref, dest_ref, pr_meta, incremental,
         if not stat or not stat.strip():
             return ""                      # nothing to show (or git failed): do it the old way
         log, _ = _git_capped(local_repo, ["log", f"--max-count={PREFETCH_LOG_COMMITS}",
-                                          "--format=%h %an: %s", log_spec],
+                                          COMMIT_LIST_FORMAT, log_spec],
                              min(8000, budget // 5))
         # What is left after the fixed parts (header text, facts, stat, commits).
         # Counted in bytes, the unit the operating system's limit is in.
@@ -2549,7 +2561,8 @@ def _prepare_pr_block(local_repo, source_ref, dest_ref, pr_meta, incremental,
             "\n<<<PRISM-PREPARED",
             "\n".join(facts),
             f"Scope of the diff below: {label}.",
-            "Commits:\n" + (log.strip() if log and log.strip() else "(none listed)"),
+            COMMIT_LIST_HEADER + "\n"
+            + (log.strip() if log and log.strip() else "(none listed)"),
             "Diff stat:\n" + stat.strip(),
         ]
         if diff is not None and not too_big and diff.strip():

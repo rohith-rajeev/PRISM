@@ -151,6 +151,10 @@ def pr_block(local_repo, dest_ref, source_ref="", dest_files=None, source_files=
                      f"`git -C {local_repo} show origin/{source_ref}:<path>`):\n"
                      + _listing(new, lambda p: p))
     lines.append(
+        "Rules about commit messages or branch names are judged on the exact text only: "
+        "read a message with `git log -1 --format=%B <sha>` and the branch name from the "
+        "prompt, quote them verbatim in the finding, and never treat an author name, a "
+        "sha or a label PRISM added as part of them. "
         "Judge every changed line against them. Anything this pull request changes that "
         "does not follow them is a NON-COMPLIANCE, in the Major class: report it as a "
         "finding with severity High and category Compliance, whose text starts "
