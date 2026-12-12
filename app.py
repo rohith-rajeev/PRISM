@@ -998,6 +998,7 @@ class FindingsGlance(tk.Frame):
     # ----- data -----
     def show(self, data):
         """Draw the panel for a job's data; returns whether there is anything to show."""
+        self._hide_tip()
         self._data = data if isinstance(data, dict) else {}
         roles = GL_.personas(self._data)
         if self._persona not in roles:
@@ -5311,6 +5312,7 @@ class App(tk.Tk):
         # The findings at a glance, on the left of the output and inside it; packed
         # only once a finished review has findings (see _render_glance).
         self.glance = FindingsGlance(lbody, on_pick=self._find_in_log)
+        self._found_job = None
         self.glance_rule = tk.Frame(lbody, bg=PAL["border"], width=1)
         lbody.bind("<Configure>", lambda e: self.glance.fit(e.width), add="+")
         self.log = tk.Text(lbody, height=4, font=_mono(), bg=PAL["log_bg"],
@@ -6732,22 +6734,32 @@ class App(tk.Tk):
             self._repaint(self._log_card)
 
     def _find_in_log(self, item):
-        """Scroll the output to a finding the panel was clicked on, and flash it."""
+        """Scroll the output to a finding the panel was clicked on, and flash its line.
+
+        Never Tk's own Text.search: on output holding emoji it segfaults the process
+        (see glance.find_line). The text is read once and matched in Python."""
         log = self.log
-        probes = [f"] {item['id']}**", f"**{item['id']}**"] if item["id"].upper().startswith(
-            "DR-") else []
-        desc = " ".join((item.get("description") or "").split())
-        if desc:
-            probes.append(desc[:40])
-        log.tag_remove("found", "1.0", "end")
-        for probe in probes:
-            at = log.search(probe, "end", backwards=True, stopindex="1.0", nocase=True)
-            if at:
-                log.tag_config("found", background=PAL["accent_tint"])
-                log.tag_add("found", f"{at} linestart", f"{at} lineend")
-                log.see(at)
-                log.after(2500, lambda: log.tag_remove("found", "1.0", "end"))
+        try:
+            line = GL_.find_line(log.get("1.0", "end-1c"), GL_.probes(item))
+            if self._found_job is not None:
+                log.after_cancel(self._found_job)
+                self._found_job = None
+            log.tag_remove("found", "1.0", "end")
+            if line is None:
                 return
+            log.tag_config("found", background=PAL["accent_tint"])
+            log.tag_add("found", f"{line}.0", f"{line}.0 lineend")
+            log.see(f"{line}.0")
+            self._found_job = log.after(2500, self._clear_found)
+        except Exception:  # noqa: BLE001 - a click on the panel must never end the app
+            self._found_job = None
+
+    def _clear_found(self):
+        self._found_job = None
+        try:
+            self.log.tag_remove("found", "1.0", "end")
+        except Exception:  # noqa: BLE001
+            pass
 
     # ---------------- live chat ----------------
     def _render_chat(self, job):
