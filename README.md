@@ -224,6 +224,12 @@ document review with no Blocker or Major open but a large change or an impact of
 more is **Manual approval needed**: you decide. A report without a Scale line is asked
 once; still without one, an impact of 8 or more counts as large.
 
+## Notifications
+PRISM shows a desktop notification, with a short tone, when a review request is picked up
+(from the review queue or a command-line job) and when a job needs your input. **Help →
+Notifications…** turns them on or off and picks each event's tone (Prism, Refract,
+Spectrum, Facet, Beacon, Lumen, Halo, Apex or none), with **▶ Play** to hear one first.
+
 ## Findings at a glance
 A finished review's findings are listed in a narrow **FINDINGS** panel on the left of
 **OUTPUT**: grouped by severity, one line each, with a coloured dot for open, partly

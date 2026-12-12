@@ -38,6 +38,7 @@ from orchestrator import (  # noqa: E402
 import config as CFG  # noqa: E402
 import gdocs as GDOCS  # noqa: E402
 import desktopnotify as DN  # noqa: E402
+import tones as TN  # noqa: E402
 import jiraread as JIRA  # noqa: E402
 import jobstore as JS  # noqa: E402
 import codegen_bridge as IB  # noqa: E402
@@ -1691,6 +1692,129 @@ class QueueSetupDialog(tk.Toplevel):
             self._check = ""
 
 
+class NotificationsDialog(tk.Toplevel):
+    """Help → Notifications…: PRISM's desktop notifications on or off, and the tone for
+    each event that makes one (tones.py). Every change is saved at once."""
+
+    EVENTS = (("picked_up_tone", "Request picked up",
+               "A review request taken from the review queue, or a job started from the "
+               "command line."),
+              ("input_tone", "Job needs your input",
+               "An approval to merge, a merge conflict or a question from the reviewer."))
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.withdraw()
+        self.title("Notifications")
+        self.configure(bg=PAL["page"])
+        self.resizable(False, False)
+        self.transient(parent)
+        settings = CFG.get_notifications()
+        card = RoundedCard(self, outline_key="accent")
+        card.pack(fill="both", expand=True, padx=10, pady=10)
+        inner = card.inner
+        inner.config(padx=18, pady=14)
+        tk.Label(inner, text="Notifications", font=(_FAMILY, _pt(12), "bold"),
+                 bg=PAL["card"], fg=PAL["text"], anchor="w").pack(fill="x", pady=(0, 4))
+        tk.Label(inner, text="PRISM tells you on the desktop when a review request is picked "
+                             "up and when a job needs your input, each with a short tone of "
+                             "its own. Turned off, PRISM shows no notification and plays no "
+                             "tone; jobs still wait in PRISM for your answer.",
+                 font=FONT_S, bg=PAL["card"], fg=PAL["muted"], justify="left", anchor="w",
+                 wraplength=520).pack(fill="x")
+        self.enabled_var = tk.BooleanVar(value=settings["enabled"])
+        CheckRow(inner, "Show desktop notifications from PRISM", self.enabled_var,
+                 on_change=self._toggle).pack(anchor="w", pady=(12, 4))
+        grid = tk.Frame(inner, bg=PAL["card"])
+        grid.pack(fill="x", pady=(4, 0))
+        grid.columnconfigure(3, weight=1)
+        choices = [(k, TN.LABELS[k]) for k in TN.CHOICES]
+        self.pickers = {}
+        for r, (key, label, what) in enumerate(self.EVENTS):
+            tk.Label(grid, text=label, font=FONT_S, bg=PAL["card"], fg=PAL["text"],
+                     width=18, anchor="w").grid(row=2 * r, column=0, sticky="w", pady=(6, 0))
+            picker = ChoicePicker(grid, choices, title=label.upper() + " - TONE",
+                                  field_width=170,
+                                  on_change=lambda k, key=key: self._save_tone(key, k))
+            picker.set(settings[key])
+            picker.grid(row=2 * r, column=1, sticky="w", pady=(6, 0))
+            play = tk.Label(grid, text="▶  Play", font=FONT_S, bg=PAL["card"],
+                            fg=PAL["accent_text"], cursor="hand2", padx=10)
+            play.grid(row=2 * r, column=2, sticky="w", pady=(6, 0))
+            play.bind("<Button-1>", lambda _e, p=picker: self._play(p.get()))
+            tk.Label(grid, text=what, font=FONT_XS, bg=PAL["card"], fg=PAL["muted"],
+                     anchor="w", justify="left", wraplength=340).grid(
+                row=2 * r + 1, column=1, columnspan=3, sticky="w")
+            self.pickers[key] = picker
+        self.note = tk.Label(inner, text="", font=FONT_XS, bg=PAL["card"], fg=PAL["muted"],
+                             anchor="w", justify="left", wraplength=520)
+        self.note.pack(fill="x", pady=(12, 0))
+        row = tk.Frame(inner, bg=PAL["card"])
+        row.pack(fill="x", pady=(8, 0))
+        RoundedButton(row, text="Close", height=32, width=100, font=FONT_B,
+                      style="primary", command=self.destroy).pack(side="right")
+        self.test_btn = RoundedButton(row, text="Send a test", height=32, width=130,
+                                      font=FONT_B, command=self._test)
+        self.test_btn.pack(side="right", padx=(0, 8))
+        self.bind("<Escape>", lambda _e: self.destroy())
+        self.bind("<Destroy>", self._on_destroy, add="+")
+        self._refresh()
+        self.update_idletasks()
+        try:
+            x = parent.winfo_rootx() + (parent.winfo_width() - self.winfo_reqwidth()) // 2
+            y = parent.winfo_rooty() + (parent.winfo_height() - self.winfo_reqheight()) // 3
+        except Exception:  # noqa: BLE001
+            x = y = 200
+        self.geometry(f"+{max(0, x)}+{max(0, y)}")
+        self.deiconify()
+
+    def _on_destroy(self, event):
+        if event.widget is self:
+            for picker in self.pickers.values():
+                picker.close()
+
+    def _say(self, text, tone="muted"):
+        self.note.config(text=text, fg=PAL[tone])
+
+    def _refresh(self):
+        on = bool(self.enabled_var.get())
+        for picker in self.pickers.values():
+            picker.field.set_enabled(on)
+        self.test_btn.set_enabled(on)
+
+    def _toggle(self):
+        CFG.set_notifications(enabled=bool(self.enabled_var.get()))
+        self._refresh()
+        self._say("✓ Saved. " + ("PRISM's desktop notifications are on."
+                                 if self.enabled_var.get() else
+                                 "PRISM is silent on the desktop."), "good")
+
+    def _save_tone(self, key, tone):
+        tone = TN.normalise(tone, CFG.NOTIFY_DEFAULTS[key])
+        CFG.set_notifications(**{key: tone})
+        self._say(f"✓ Saved: {TN.LABELS[tone]}.", "good")
+        self._play(tone)
+
+    def _play(self, tone):
+        """Play a tone off the UI thread (its first play writes the file)."""
+        if tone and tone != TN.NONE:
+            threading.Thread(target=TN.preview, args=(tone,), daemon=True,
+                             name="prism-tone-preview").start()
+
+    def _test(self):
+        """Show a notification the way a picked-up request does, tone included."""
+        if not DN.enabled():
+            self._say("Notifications are off.", "muted")
+            return
+        TN._last_played[0] = 0.0          # a test always sounds, even right after ▶ Play
+        shown = DN.alert(DN.EVENT_PICKED_UP, "PRISM test notification",
+                         "This is how PRISM tells you a review request was picked up.")
+        self._say("✓ Sent. If nothing appeared, check that this system allows "
+                  "notifications from PRISM." if shown else
+                  "⚠ This system offers no way to show a notification.",
+                  "good" if shown else "warn")
+
+
 class JiraDialog(tk.Toplevel):
     """Help → Jira → Set up…: where Jira is and the token PRISM reads it with.
 
@@ -2678,6 +2802,62 @@ class Picker(tk.Frame):
             except Exception:  # noqa: BLE001
                 pass
             self._popup = None
+
+
+class ChoicePicker(Picker):
+    """A Picker for a short, fixed list: the same field and row styling, but a compact
+    popup with the choices in the given order, shown by their labels, and no search.
+
+    `choices` is [(key, label)]; get() and on_change use the key."""
+
+    ROW_H = 26
+
+    def __init__(self, parent, choices, title="SELECT", field_width=150, on_change=None):
+        self._choices = list(choices)
+        labels = dict(self._choices)
+        super().__init__(parent, title=title, field_width=field_width, field_height=26,
+                         display_fn=lambda k: labels.get(k, k), on_change=on_change)
+        self._models = [k for k, _l in self._choices]
+
+    def set(self, key):
+        self._value = key if key in dict(self._choices) else ""
+        self._refresh_field()
+
+    def open(self):
+        top = tk.Toplevel(self)
+        top.overrideredirect(True)
+        top.configure(bg=PAL["border"])
+        x = self.field.winfo_rootx()
+        y = self.field.winfo_rooty() + self.field.winfo_height() + 4
+        w = max(self.field.winfo_width(), 240)
+        h = 26 + self.ROW_H * len(self._choices) + 8
+        # Above the field when there is no room below it.
+        if y + h > self.winfo_screenheight():
+            y = max(0, self.field.winfo_rooty() - h - 4)
+        top.geometry(f"{w}x{h}+{x}+{y}")
+        top.attributes("-topmost", True)
+        head = tk.Frame(top, bg=PAL["border"])
+        head.pack(fill="x")
+        tk.Label(head, text=f"  {self._title}", font=(_FAMILY, _pt(8), "bold"),
+                 bg=PAL["border"], fg=PAL["muted"]).pack(side="left", pady=4)
+        inner = tk.Frame(top, bg=PAL["card"])
+        inner.pack(fill="both", expand=True, padx=1, pady=(0, 1))
+        for key, label in self._choices:
+            sel = key == self._value
+            b = tk.Label(inner, text=f"{'● ' if sel else '○ '}{label}", font=FONT_S,
+                         bg=PAL["accent_tint"] if sel else PAL["card"],
+                         fg=PAL["accent_text"] if sel else PAL["text"], anchor="w",
+                         padx=14, pady=3, cursor="hand2")
+            b.pack(fill="x")
+            b.bind("<Button-1>", lambda _e, k=key: self.select(k))
+            b.bind("<Enter>", lambda e: e.widget.config(bg=PAL["accent_tint"]))
+            b.bind("<Leave>", lambda e, k=key: e.widget.config(
+                bg=PAL["accent_tint"] if k == self._value else PAL["card"]))
+        self._popup = top
+        top.bind("<Escape>", lambda _e: self.close())
+        top.focus_set()
+        root = self.winfo_toplevel()
+        self._outside_funcid = root.bind("<Button-1>", self._outside_click, add="+")
 
 
 # ---------------------------------------------------------------- help text
@@ -3986,6 +4166,7 @@ class App(tk.Tk):
         self.cli_records = []        # latest read of the CLI job registry
         self.cli_pending = {}        # CLI job id -> when a retry was launched
         self._cli_poll_at = 0.0
+        self._cli_seen = None        # CLI job ids already known (see _announce_new_cli_jobs)
         self._browsing = False
         self.screen = None
         self.stage_state = {}        # mirrors the displayed job, for the bar
@@ -4538,6 +4719,11 @@ class App(tk.Tk):
                                         style="outline", height=32, width=170,
                                         font=FONT_B)
         self.update_btn.pack(side="right")
+        # Notifications have their own section (a dialog, like Jira and Google Docs): a
+        # row of its own here would take the last of the manual's height on a small window.
+        RoundedButton(head, text="Notifications…", command=self._open_notifications,
+                      style="outline", height=32, width=150, font=FONT_B).pack(
+            side="right", padx=(0, 8))
         tk.Label(head, text=f"Version {APP_VERSION}", font=FONT_XS,
                  bg=PAL["page"], fg=PAL["muted"]).pack(side="right", padx=(0, 12))
 
@@ -4701,6 +4887,14 @@ class App(tk.Tk):
         self.protected_status.config(
             text="✓ main, master" + (f" + {len(extra)} more" if extra else " (always)"),
             fg=PAL["good"])
+
+    def _open_notifications(self):
+        dlg = getattr(self, "_notify_dialog", None)
+        if dlg is not None and dlg.winfo_exists():
+            dlg.lift()
+            dlg.focus_set()
+            return
+        self._notify_dialog = NotificationsDialog(self)
 
     def _open_jira_setup(self):
         JiraDialog(self, on_saved=self._refresh_jira_status)
@@ -4948,9 +5142,15 @@ class App(tk.Tk):
 
     def _drain_queue(self):
         """Admit requests taken from the queue and settle finished ones. UI thread."""
+        before = set(self.manager.jobs)
         if self.review_queue.pump(self.manager):
             self._refresh_jobs_list()
             self._refresh_pill()
+            taken = [j for jid, j in self.manager.jobs.items()
+                     if jid not in before and getattr(j.spec, "origin", "") == "queue"]
+            if taken:
+                DN.alert(DN.EVENT_PICKED_UP,
+                         *DN.picked_up_message("queue", [j.label for j in taken]))
         now = time.time()
         if now - self._queue_status_at >= 1:
             self._queue_status_at = now
@@ -6177,6 +6377,7 @@ class App(tk.Tk):
             return [(r.get("id"), CJ.status_of(r, now), r.get("stage"), r.get("verdict"),
                      r.get("merged"), r.get("error")) for r in rs]
         changed = signature(records) != signature(self.cli_records)
+        self._announce_new_cli_jobs(records, now)
         self.cli_records = records
         for job_id in list(self.cli_pending):
             record = next((r for r in records if r.get("id") == job_id), None)
@@ -6192,6 +6393,23 @@ class App(tk.Tk):
                 self._refresh_cli_list()
         if self.screen is self.cli_detail_screen:
             self._render_cli_detail_header()
+
+    def _announce_new_cli_jobs(self, records, now):
+        """A command-line job that has just started (`prism review`, `prism docs`, run in
+        a terminal or by a script) gets the "picked up" notification. The jobs already in
+        the registry when PRISM opens are not announced, nor one PRISM itself started
+        (a Retry from this window)."""
+        ids = {r.get("id") for r in records if r.get("id")}
+        if self._cli_seen is None:
+            self._cli_seen = ids
+            return
+        new = [r for r in records if r.get("id") and r.get("id") not in self._cli_seen
+               and r.get("id") not in self.cli_pending and CJ.is_active(r, now)]
+        # Only ids still in the registry are remembered, so the set never grows past it.
+        self._cli_seen = ids
+        if new:
+            DN.alert(DN.EVENT_PICKED_UP,
+                     *DN.picked_up_message("cli", [CJ.label(r) for r in new]))
 
     def _refresh_cli_list(self):
         inner = self.cli_list.inner
@@ -6795,11 +7013,9 @@ class App(tk.Tk):
         title, body = DN.waiting_message(job.label, payload,
                                          kind=getattr(job.spec, "kind", "pr"),
                                          reminder=reminder)
-        DN.notify(title, body)
-        try:
-            self.bell()
-        except tk.TclError:
-            pass
+        # The tone chosen in Help → Notifications, then the notification (which adds no
+        # sound of its own); nothing at all when notifications are off there.
+        DN.alert(DN.EVENT_NEEDS_INPUT, title, body)
         if reminder < self.WAIT_REMINDERS:
             self.after(self.WAIT_REMIND_MS,
                        lambda: self._alert_waiting(job, payload, reminder + 1))
