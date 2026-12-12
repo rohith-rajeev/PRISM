@@ -145,3 +145,35 @@ def counts(data, persona=None):
     its = items(data, persona)
     done = sum(1 for i in its if i["status"] in (RESOLVED, WITHDRAWN))
     return len(its) - done, done
+
+
+# ---- finding a clicked finding in the output -----------------------------------------
+def probes(item):
+    """The strings that locate a finding's line in the output, most precise first."""
+    out = []
+    fid = str((item or {}).get("id") or "")
+    if fid.upper().startswith("DR-"):
+        out += [f"] {fid}**", f"**{fid}**"]
+    desc = " ".join(str((item or {}).get("description") or "").split())
+    if desc:
+        out.append(desc[:40])
+    return [p for p in out if p.strip()]
+
+
+def find_line(text, wanted):
+    """The 1-based number of the LAST line of `text` holding any of `wanted` (case
+    ignored, most precise probe first), or None.
+
+    Done in Python on purpose: Tk 8.6's own text search (`Text.search`, backwards and
+    case-insensitive) crashes the whole process with a segmentation fault on output
+    that holds emoji - every review's verdict line does - which is how clicking a
+    finding closed PRISM in v9.8."""
+    if not text or not wanted:
+        return None
+    lines = text.split("\n")
+    for probe in wanted:
+        low = probe.lower()
+        for n in range(len(lines) - 1, -1, -1):
+            if low in lines[n].lower():
+                return n + 1
+    return None

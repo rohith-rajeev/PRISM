@@ -2884,7 +2884,11 @@ def run_opencode_review(pr_id, repo_name, local_repo, project_dir,
             f"against the delta - read its diff (`git diff origin/{dest_ref}...origin/"
             f"{source_ref} -- <path>`) far enough to confirm the delta does not break it "
             f"and that nothing in it was missed. Every file the pull request changes counts "
-            f"in Coverage and must be reviewed. Report the verdict in chat as usual, then "
+            f"in Coverage and must be reviewed. List every earlier finding above, one line "
+            f"each, under '### Previous findings' right before '### Summary': "
+            f"'- ✅ Addressed - [<severity>] <the finding in a few words>', or '🔶 Partly "
+            f"addressed' / '❌ Still present' (PRISM shows these as resolved or open). "
+            f"Report the verdict in chat as usual, then "
             f"stop and ask about updating the PR description."
         )
     else:
