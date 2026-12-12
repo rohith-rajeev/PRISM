@@ -189,6 +189,35 @@ def set_codegen(**changes):
     save(cfg)
 
 
+# ---- desktop notifications and their tones (Help → Notifications) -----------------
+# Two events have a tone of their own (tones.py): a review request picked up (from the
+# review queue or a command-line job) and a job that needs the person's input. "enabled"
+# off silences PRISM on the desktop altogether: no notification and no tone.
+NOTIFY_DEFAULTS = {"enabled": True, "picked_up_tone": "prism", "input_tone": "beacon"}
+
+
+def get_notifications():
+    """The notification settings, defaults filled in; an unknown tone is the default."""
+    import tones
+    raw = load().get("notifications")
+    raw = raw if isinstance(raw, dict) else {}
+    return {"enabled": raw.get("enabled") is not False,
+            "picked_up_tone": tones.normalise(raw.get("picked_up_tone"),
+                                              NOTIFY_DEFAULTS["picked_up_tone"]),
+            "input_tone": tones.normalise(raw.get("input_tone"),
+                                          NOTIFY_DEFAULTS["input_tone"])}
+
+
+def set_notifications(**changes):
+    """Merge `changes` into the saved notification settings (unknown keys are ignored)."""
+    cfg = load()
+    current = cfg.get("notifications") if isinstance(cfg.get("notifications"), dict) else {}
+    current = dict(current)
+    current.update({k: v for k, v in changes.items() if k in NOTIFY_DEFAULTS})
+    cfg["notifications"] = current
+    save(cfg)
+
+
 # ---- command-line defaults -----------------------------------------------------
 # What `prism run <pr>` assumes when a flag is not given, so the same few
 # choices are not retyped on every run (or on every machine reached over ssh).
