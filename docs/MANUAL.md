@@ -652,11 +652,11 @@ Also in Set up:
   Requests of a kind you don't take are left for colleagues who do. If your team has
   a separate **Document queue**, paste its ARN too: then a client that takes only one
   kind never even receives the other.
-- **Your contact**: how colleagues reach you, e.g. your email. When PRISM takes a
-  request it replies in that request's chat thread - *picked up by* your name, this
-  contact and the machine, with the job IDs - so the person who asked knows whom to
-  talk to. Left empty, your git `user.email` is used. The finished review cards go to
-  the same thread.
+- **Your contact**: how colleagues reach you, e.g. your email. It is not shown in the
+  chat: when PRISM takes a request it replies in that request's chat thread - *picked
+  up by* your name (Help → Your name) and this machine's name, for example
+  `Sam · LAPTOP-7`, with the job IDs - so the person who asked knows whom to talk to.
+  The finished review cards go to the same thread.
 - A document request may name **Jira** tickets and **Google Docs** (a `Google Docs:`
   line with their links); they are read as the requirements, so Jira (Help → Jira)
   and Google Docs (Help → Google Docs) must be set up on a PRISM that takes document

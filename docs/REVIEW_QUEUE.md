@@ -227,8 +227,8 @@ webhook (the pull-request webhook for `pr-review`, the document one for
 `doc-review`), with the requester mentioned above it. The card has everything
 about the request - what is being reviewed (pull requests, or each repository's
 branch and documents), any Jira tickets, who asked and the `request_id` reference -
-and who is reviewing it: the reviewer's name, contact (Set up → Your contact, else
-git `user.email`) and machine, and the job IDs. It is the first message the chat
+and who is reviewing it: the reviewer's name and machine only (for example
+`Sam · LAPTOP-7`; no email or contact in brackets), and the job IDs. It is the first message the chat
 gets after the request itself; the bot does not confirm the queueing. The job ID is
 the key to the job on that machine, where jobs are kept on disk. The cards posted
 when the review finishes go to the same thread, and so does a *Not reviewed* card

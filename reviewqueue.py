@@ -595,12 +595,21 @@ def reviewer_identity(settings, git_email=_git_email, hostname=socket.gethostnam
 
 
 def picked_up_text(req, jobs, identity, already=False):
-    """One line for the requester, above the card: the @mention and who took it."""
-    name, contact, _machine = identity
+    """One line for the requester, above the card: the @mention and who took it.
+
+    Only the reviewer's name and machine: the contact (an email, usually) is never shown
+    in the chat."""
     mention = f"<{req.requested_by_id}> " if req.requested_by_id else ""
     return (f"{mention}Your {'pull-request' if req.type == TYPE_PR else 'document'} review "
-            f"was picked up by *{name}*" + (f" ({contact})" if contact else "")
+            f"was picked up by {reviewer_label(identity, bold=True)}"
             + (" - it was already being reviewed there." if already else "."))
+
+
+def reviewer_label(identity, bold=False):
+    """"Sam · LAPTOP-7": the reviewer's name and machine, as the chat shows them."""
+    name, _contact, machine = identity
+    shown = f"*{name}*" if bold else name
+    return shown + (f" · {machine}" if machine else "")
 
 
 def _target_name(target):
@@ -615,7 +624,7 @@ def picked_up_message(req, jobs, identity, already=False):
     taking PRISM knows: who is reviewing it, where, and the job IDs to ask about.
     `jobs` is [(what, job ID)] - one per pull request, or one for the documents.
     """
-    name, contact, machine = identity
+    name = identity[0]
 
     def row(icon, label, text):
         return {"decoratedText": {"startIcon": {"materialIcon": {"name": icon}},
@@ -635,9 +644,7 @@ def picked_up_message(req, jobs, identity, already=False):
         rows.append(row("description", "Requirements (Google Docs)",
                         "\n".join(GDOCS.link(d) for d in req.gdoc_ids)))
     rows.append(row("person", "Requested by", req.requested_by or "-"))
-    rows.append(row("how_to_reg", "Reviewer",
-                    name + (f" ({contact})" if contact else "")
-                    + (f" · {machine}" if machine else "")))
+    rows.append(row("how_to_reg", "Reviewer", reviewer_label(identity)))
     for what, job_id in jobs:
         rows.append(row("work", "Job ID" + ("" if len(jobs) == 1 else f" · {what}"),
                         job_id))
