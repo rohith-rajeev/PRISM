@@ -53,7 +53,9 @@ class HowItIsShown(unittest.TestCase):
         self.assertFalse(any(EVIL in a for a in argv[:-2]), "not inside the AppleScript")
         argv, env = DN.command(EVIL, EVIL, platform="win32", which=which({"powershell"}))
         self.assertFalse(any(EVIL in a for a in argv), "only in the environment")
-        self.assertEqual(env, {"PRISM_TOAST_TITLE": EVIL, "PRISM_TOAST_BODY": EVIL})
+        # v9.8.2: a fixed "0"/"1" says whether PRISM plays its own tone - never text.
+        self.assertEqual(env, {"PRISM_TOAST_TITLE": EVIL, "PRISM_TOAST_BODY": EVIL,
+                               "PRISM_TOAST_SILENT": "0"})
         argv, _ = DN.command("t", "b", platform="linux", which=which({"gdbus"}))
         self.assertIn("org.freedesktop.Notifications.Notify", argv)
         self.assertIsNone(DN.command("t", "b", platform="linux", which=which(set())))
@@ -82,8 +84,11 @@ class TheAppRemindsUntilAnswered(unittest.TestCase):
         import app  # noqa: PLC0415
         self.App = app.App
         self.shown = []
-        patcher = mock.patch.object(app.DN, "notify",
-                                    side_effect=lambda t, b: self.shown.append(t))
+        # v9.8.2: the app alerts through DN.alert (tone, then the notification).
+        self.events = []
+        patcher = mock.patch.object(
+            app.DN, "alert",
+            side_effect=lambda event, t, b: (self.events.append(event), self.shown.append(t)))
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -106,6 +111,7 @@ class TheAppRemindsUntilAnswered(unittest.TestCase):
         self.assertEqual(self.shown, ["PR billing #42 needs your approval",
                                       "Still waiting: PR billing #42 needs your approval",
                                       "Still waiting: PR billing #42 needs your approval"])
+        self.assertEqual(set(self.events), {"needs_input"})
 
     def test_an_answered_or_finished_job_stops_reminding(self):
         win, job = self.window(), self.job()
