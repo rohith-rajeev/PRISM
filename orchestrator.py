@@ -785,7 +785,7 @@ def _needs_approval(review):
 
 # Branches PRISM never merges into without a person approving it there and then,
 # whatever the verdict, score or settings. main and master always; a team adds its
-# own (staging, release/*, ...) in Help -> Protected branches. Nothing removes these two.
+# own (staging, release/*, ...) in Settings -> Protected branches. Nothing removes these two.
 ALWAYS_PROTECTED = ("main", "master")
 
 
@@ -2783,8 +2783,12 @@ def _review_target(host, pr_id, repo_name, region):
 
 def run_opencode_review(pr_id, repo_name, local_repo, project_dir,
                         region=REGION_DEFAULT, emit=_emit_plain, model=None,
-                        control=None, meter=None, custom_instructions="", host=None):
-    """Step 1: trigger the pr-reviewer agent. Returns raw agent output."""
+                        control=None, meter=None, custom_instructions="", host=None,
+                        instruction_files=None):
+    """Step 1: trigger the pr-reviewer agent. Returns raw agent output.
+
+    `instruction_files`: the job's project's instruction files (projects.py), or None
+    for the saved setting."""
     host = host or CodeCommitHost(repo_name, region)
     exe = require_engine()
     ensure_bundled_agents(project_dir, emit=emit)
@@ -2907,11 +2911,18 @@ def run_opencode_review(pr_id, repo_name, local_repo, project_dir,
     prompt += hazards.PR_TEXT + "\n\n"
     # ...and against the project's own instruction files (CLAUDE.md, AGENTS.md,
     # coding guidelines; see projectrules.py): not following them is a finding.
-    rules = projectrules.pr_block(local_repo, dest_ref, source_ref) if dest_ref else ""
+    chosen = projectrules.entries_for_repo(instruction_files, project_dir, local_repo)
+    rules = (projectrules.pr_block(local_repo, dest_ref, source_ref, selected=chosen)
+             if dest_ref else "")
     if rules:
         prompt += rules + "\n\n"
         emit(f"▸ Project instruction files the reviewer enforces: "
              f"{projectrules.summary(rules)}")
+    elif dest_ref:
+        chosen = projectrules.selected_files(chosen)
+        emit("▸ Project instruction files: " + (
+            f"none of {', '.join(chosen)} in this repository" if chosen
+            else "none chosen for this project (Projects → Edit)"))
     # The PR's facts and diff, gathered once by PRISM (see "Preparing the PR"),
     # sized to whatever room the prompt has left under the OS's argument limit.
     prompt += _prepare_pr_block(
@@ -3887,7 +3898,7 @@ def _run_pipeline(project_dir, repo_name, pr_id, local_repo=None,
                   do_update_desc=True, do_merge=True, do_sync=True,
                   dry_run=False, model=None, progress=None, emit=_emit_plain,
                   control=None, ask=None, custom_instructions="", get_note=None,
-                  reviewer="", host=HOST_CODECOMMIT, host_url=""):
+                  reviewer="", host=HOST_CODECOMMIT, host_url="", instruction_files=None):
     """Run the whole review → describe → merge pipeline. Returns dict summary.
 
     Project-agnostic: works with any CodeCommit repo + local clone.
@@ -3973,6 +3984,7 @@ def _run_pipeline(project_dir, repo_name, pr_id, local_repo=None,
                                                   region=region, emit=emit, model=model,
                                                   control=control, meter=meter,
                                                   custom_instructions=custom_instructions,
+                                                  instruction_files=instruction_files,
                                                   **({"host": ops} if ops.kind == HOST_GITLAB
                                                      else {}))
         except NothingToReview as nothing:
@@ -4395,7 +4407,7 @@ def _run_pipeline(project_dir, repo_name, pr_id, local_repo=None,
         return {"review": review, "merged": False,
                 "stopped": "pr-changed-since-review", "tokens": meter.total()}
 
-    # main, master and the branches added in Help: a person approves every merge,
+    # main, master and the branches added in Settings: a person approves every merge,
     # whatever the verdict, score or settings (auto-merge, a queue request, codegen).
     protected = (protected_branch(dest) if (dest or "").strip()
                  else "the destination branch could not be read")
@@ -4590,7 +4602,8 @@ def full_pipeline(project_dir, repo_name, pr_id, local_repo=None,
                   dry_run=False, model=None, webhook_url=None, progress=None,
                   emit=_emit_plain, control=None, ask=None,
                   custom_instructions="", get_note=None, reviewer="",
-                  host=HOST_CODECOMMIT, host_url="", job_id=None, chat_thread=""):
+                  host=HOST_CODECOMMIT, host_url="", job_id=None, chat_thread="",
+                  instruction_files=None):
     """Run the pipeline (see _run_pipeline), then post a brief outcome
     summary to Google Chat if a webhook is configured.
 
@@ -4624,6 +4637,7 @@ def full_pipeline(project_dir, repo_name, pr_id, local_repo=None,
             do_sync=do_sync, dry_run=dry_run, model=model, progress=progress,
             emit=emit, control=control, ask=ask,
             custom_instructions=custom_instructions, get_note=get_note, reviewer=reviewer,
+            instruction_files=instruction_files,
             **({"host": host, "host_url": host_url} if host == HOST_GITLAB else {}))
     except Exception as exc:
         if webhook_url and not dry_run and not (control and control.cancelled()):

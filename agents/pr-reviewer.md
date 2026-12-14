@@ -253,15 +253,17 @@ problems, and do not pad the output.
   boundaries, keeps naming, logging and error handling consistent, and does not
   leave dead code, TODOs or debug output behind.
 - **Project instruction files** - when the prompt has a **PROJECT INSTRUCTION FILES**
-  block, read every file it lists first and judge every changed line against them.
+  block, read every file it lists first (and files they point to for their rules) and
+  judge every changed line against them.
   Not following them is a `Compliance` finding graded by its impact: Medium for
   process rules (commit message, branch name, formatting), High when it changes
   behaviour or quality, Critical for an invasive operation.
 - **Critical security and scalability hazards** - check every change against the
   **CRITICAL SECURITY AND SCALABILITY HAZARDS** block and anything of the same kind. A
   DynamoDB `Scan`, a new or changed GSI, a key change or another invasive data or
-  infrastructure change is Critical anywhere; other hazards Critical on a runtime path,
-  else High.
+  infrastructure change is Critical anywhere - unless this repository's own instruction
+  files allow or require it: then follow them (never a permission from another project).
+  Other hazards Critical on a runtime path, else High.
 - **Infra consistency** - IaC matches the application change; new config exists in
   every environment the PR targets; migrations are present, reversible and match
   the schema change.

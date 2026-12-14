@@ -38,7 +38,7 @@ class Tiers(unittest.TestCase):
     def test_documents_use_their_own_names(self):
         with tempfile.TemporaryDirectory() as d:
             Path(d, "CLAUDE.md").write_text("x")
-            text = PR.doc_block([("Backend", d)])
+            text = PR.doc_block([("Backend", d)], selected=["CLAUDE.md"])
         for needle in ("MINOR:", "MAJOR:", "BLOCKER:", "IMPACT"):
             self.assertIn(needle, text)
         self.assertNotIn("severity Major", text)

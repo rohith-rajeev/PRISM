@@ -109,7 +109,10 @@ def _finding_text(f):
     where = trace.get("path") or ""
     if where and trace.get("line"):
         where += f":{trace['line']}" + (f"-{trace['line_end']}" if trace.get("line_end") else "")
-    bits = [f"{f.get('id', '?')} [{str(f.get('category', '')).capitalize()}]"]
+    # The finding's own ID (P-AC2D5) first: it is what the person sees in the panel and
+    # may ask about; the review's own number (F1, DR-3) after it.
+    ident = " ".join(x for x in (f.get("uid"), f.get("id")) if x) or "?"
+    bits = [f"{ident} [{str(f.get('category', '')).capitalize()}]"]
     if f.get("type"):
         bits.append(str(f["type"]))
     if where:

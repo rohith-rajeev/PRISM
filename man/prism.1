@@ -387,12 +387,16 @@ OWASP ASVS and the OWASP Top 10 (application code), the CIS AWS Foundations Benc
 AWS Foundational Security Best Practices (infrastructure) and NIST SSDF (the SDLC), and
 states one conclusion per standard on a Standards line.
 Every review also reads the project's own instruction files in the selected
-repositories (CLAUDE.md, AGENTS.md, project.md, projects.md, Copilot, Cursor or Amazon Q
-rules, CONTRIBUTING.md, coding guidelines) and flags anything that does not follow them as
-a non\-compliance graded by its impact (Medium for process rules such as commit messages
-or branch names, which never block; High when it changes behaviour; Critical for an
-invasive operation), and flags critical security and scalability hazards, such as a
-DynamoDB Scan or a new GSI (always Critical), whether the project documents them or not.
+repositories \(em the ones its desktop project chose when the repository is in one, else
+the ones chosen with
+.B instruction_files
+(AGENTS.md by default), and any file they point to \(em and flags anything that does not
+follow them as a non\-compliance graded by its impact (Medium for process rules such as
+commit messages or branch names, which never block; High when it changes behaviour;
+Critical for an invasive operation), and flags critical security and scalability hazards,
+such as a DynamoDB Scan or a new GSI (Critical), whether the project documents them or
+not \(em unless the project's own instruction files expressly allow or require that change,
+when the review follows them instead.
 .TP
 .BI \-\-jira " ID"
 Optional. A Jira ticket the documents must satisfy, such as
@@ -675,7 +679,23 @@ and
 are the default models of the desktop's New\-job forms and of jobs taken from the review
 queue
 .RB ( model
-above is the command line's own); empty keeps the built\-in default.
+above is the command line's own); empty
+.B gui.model
+keeps the built\-in default (opencode/big\-pickle), and empty
+.B queue.model
+follows
+.BR gui.model .
+A desktop job with no model of its own \(em from the queue, the code\-generation link or a
+Retry on the default \(em runs on that default and names it.
+.B instruction_files
+lists the project instruction files a review outside every desktop project honours (a
+project chooses its own on its page; a job in one of its repositories uses those),
+separated by commas: a file
+name (matched in any folder), a repository path, a folder ending in / or a pattern, for
+example
+.BR "AGENTS.md, CLAUDE.md, .cursor/rules/, *guidelines*.md" ;
+unset goes back to
+.BR AGENTS.md .
 .B queue.scrutiny
 is the scrutiny level of document reviews taken from the queue (for example
 .BR deep " or " ba=deep,qa=shallow );
@@ -805,6 +825,6 @@ Turns off coloured output.
 .B PRISM_DESKTOP_NOTIFY
 Set to 0 to stop PRISM's desktop notifications and their tones (a job waiting for an
 answer or for approval to merge, a review request picked up). The PRISM window's
-Help \(-> Notifications... turns them off too, and picks the tone for each event.
+Settings \(-> Notifications turns them off too, and picks the tone for each event.
 .SH SEE ALSO
 The README and docs/MANUAL.md in the PRISM repository.
