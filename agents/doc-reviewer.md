@@ -274,23 +274,28 @@ is reported at SHALLOW, MEDIUM and DEEP alike, and is a **Blocker** (never below
 3. **Stability** - changes that could break or regress existing behaviour, break a
    contract other modules or reports depend on, lose or corrupt data, make a migration
    unsafe, or leave failure and rollback paths undefined.
-4. **Project and platform standards** - any documented standard or convention the
-   document must satisfy. Never relaxed because the level is lower.
+4. **Project and platform standards** - any documented standard the document must
+   satisfy whose breach changes what gets built or how it behaves. Never relaxed because
+   the level is lower. A process or hygiene convention (commit or branch naming,
+   formatting, documentation style) is not a non-negotiable: it is reported, as Minor.
 
 **Project instruction files.** When the prompt has a **PROJECT INSTRUCTION FILES** block,
 the repositories selected (backend, frontend or both) carry their own instructions:
 CLAUDE.md, AGENTS.md, project.md, projects.md, coding guidelines and the like. Read every
 file listed in full and check the document, and everything it asks to build, against
-them. Anything that does not follow them is a **non-compliance**: a comment of severity
-**Major** (Blocker when it also breaks a non-negotiable above), category `Compliance`,
-starting "Non-compliance with <file>:", at every scrutiny level. Add the Coverage bullet
+them. Anything that does not follow them is a **non-compliance**: a comment of category
+`Compliance`, starting "Non-compliance with <file>:", at every scrutiny level, graded by
+its **impact** on what gets built: **Minor** for process and hygiene rules (commit
+message or branch naming, formatting, documentation conventions), **Major** when it
+changes behaviour or quality, **Blocker** for an invasive operation (below). Add the
+Coverage bullet
 `- **Project instructions:** <files read> - <compliant | DR ids>`.
 
 **Critical hazards, documented or not.** Whatever the instruction files say, a design
 that would build one of the **CRITICAL SECURITY AND SCALABILITY HAZARDS** the prompt lists
-(for example a DynamoDB `Scan` for a request-time access pattern, unbounded queries,
-N+1 access, injection, missing authorization, wildcard IAM), or anything of the same
-kind, is a **Blocker** under security or scalability above.
+(for example a DynamoDB `Scan`, a new or changed GSI or LSI, a key change, a large-table
+migration, unbounded queries, N+1 access, injection, missing authorization, wildcard
+IAM), or anything of the same kind, is a **Blocker** under security or scalability above.
 
 Test: would it realistically cause a security hole, an outage or slowdown at production
 scale, or break something that works today? Then it is a non-negotiable at any level. A

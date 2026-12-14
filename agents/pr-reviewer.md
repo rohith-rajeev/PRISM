@@ -254,10 +254,14 @@ problems, and do not pad the output.
   leave dead code, TODOs or debug output behind.
 - **Project instruction files** - when the prompt has a **PROJECT INSTRUCTION FILES**
   block, read every file it lists first and judge every changed line against them.
-  Not following them is a non-compliance: a `[High] Compliance` finding, never lower.
+  Not following them is a `Compliance` finding graded by its impact: Medium for
+  process rules (commit message, branch name, formatting), High when it changes
+  behaviour or quality, Critical for an invasive operation.
 - **Critical security and scalability hazards** - check every change against the
-  **CRITICAL SECURITY AND SCALABILITY HAZARDS** block (e.g. a DynamoDB `Scan` on a
-  request path) and anything of the same kind: Critical on a runtime path, else High.
+  **CRITICAL SECURITY AND SCALABILITY HAZARDS** block and anything of the same kind. A
+  DynamoDB `Scan`, a new or changed GSI, a key change or another invasive data or
+  infrastructure change is Critical anywhere; other hazards Critical on a runtime path,
+  else High.
 - **Infra consistency** - IaC matches the application change; new config exists in
   every environment the PR targets; migrations are present, reversible and match
   the schema change.

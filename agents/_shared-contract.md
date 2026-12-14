@@ -75,14 +75,17 @@ files in every repository a review covers - CLAUDE.md, AGENTS.md, project.md,
 projects.md, `.github/copilot-instructions.md`, `.cursor/rules`, coding guidelines,
 conventions, CONTRIBUTING.md and the like (`projectrules.py`) - and names them in a
 **PROJECT INSTRUCTION FILES** block. The reviewer reads them in full and reports anything
-that does not follow them as a non-compliance: `[High] Compliance` on a pull request,
-`[Major]` · `Compliance` on a document.
+that does not follow them as a `Compliance` non-compliance, graded by its impact
+(`projectrules.TIERS`): Medium / Minor for process and hygiene rules (commit message,
+branch name, formatting), which never block; High / Major when it changes behaviour or
+quality; Critical / Blocker for an invasive operation.
 
 **Critical hazards are flagged whether documented or not.** Every review also gets a
-catalogue of critical security and scalability hazards (`hazards.py`: a DynamoDB Scan on
-a request path, N+1 and unbounded queries, injection, missing authorization, wildcard
-IAM and more) and flags any instance, or anything of the same kind: Critical or High on a
-pull request, Blocker on a document.
+catalogue of critical security and scalability hazards (`hazards.py`: a DynamoDB Scan,
+a new or changed GSI, key changes and other invasive data or infrastructure changes,
+N+1 and unbounded queries, injection, missing authorization, wildcard IAM and more) and
+flags any instance, or anything of the same kind: Critical or High on a pull request (a
+Scan or an invasive change is always Critical), Blocker on a document.
 
 **Live chat turns are not reviews.** A prompt that starts `LIVE CHAT` (see `chat.py`)
 asks one question about one job; the reply is shown to the person as-is and nothing
