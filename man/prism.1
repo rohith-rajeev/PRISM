@@ -389,9 +389,10 @@ states one conclusion per standard on a Standards line.
 Every review also reads the project's own instruction files in the selected
 repositories (CLAUDE.md, AGENTS.md, project.md, projects.md, Copilot, Cursor or Amazon Q
 rules, CONTRIBUTING.md, coding guidelines) and flags anything that does not follow them as
-a non\-compliance (High on a pull request, Major on a document), and flags critical
-security and scalability hazards, such as a DynamoDB Scan on a request path, whether the
-project documents them or not.
+a non\-compliance graded by its impact (Medium for process rules such as commit messages
+or branch names, which never block; High when it changes behaviour; Critical for an
+invasive operation), and flags critical security and scalability hazards, such as a
+DynamoDB Scan or a new GSI (always Critical), whether the project documents them or not.
 .TP
 .BI \-\-jira " ID"
 Optional. A Jira ticket the documents must satisfy, such as
