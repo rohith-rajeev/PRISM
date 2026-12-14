@@ -50,7 +50,7 @@ project, which you can correct when the server's path differs, and the id is the
 merge request number (`!214` works too). It goes through the same review,
 description, sync and merge steps, merging by **fast-forward only** - a project set
 to merge commits or squashing is reviewed and described, then stops before merging.
-GitLab needs an access token with the *api* scope: save it under Help (*GitLab
+GitLab needs an access token with the *api* scope: save it under Settings (*GitLab
 token*) or set `GITLAB_TOKEN`. A remote that is neither CodeCommit nor GitLab is
 refused. (A self-managed GitLab whose name doesn't contain "gitlab": `prism config
 set gitlab_hosts <host>`.)
@@ -137,7 +137,7 @@ asks *Proceed with merging this PR?*, flagging it as large, and merges only on
 card flags the large or high-impact change and whether a person approved the merge.
 A large *document* review is always Request changes.
 
-A merge into `main` or `master` - or into a branch you add under **Help → Protected
+A merge into `main` or `master` - or into a branch you add under **Settings → Protected
 branches** - **always waits for you**, even for a small approved change and even with
 auto-merge on (queue and codegen requests included): the question starts *PROTECTED
 BRANCH*, and the PR is merged only on *Proceed*. Add branch names or patterns there,
@@ -186,7 +186,7 @@ review), *PR … needs your input* for a question or a merge conflict - and repe
 every 10 minutes for the next hour while nobody has answered. `prism` from a terminal
 does the same. (Linux uses `notify-send`; macOS and Windows their own notifications.)
 
-**Notifications and their tones (Help → Notifications…).** PRISM notifies you of two
+**Notifications and their tones (Settings → Notifications).** PRISM notifies you of two
 events, each with a short tone of its own:
 
 - **Request picked up** - a review request taken from the review queue, or a job started
@@ -320,9 +320,11 @@ an Architect re-review follows up the Architect's comments.
 
 **Security standards, on top of every review.** Every review - pull request or document - also validates the change against **OWASP ASVS** and the **OWASP Top 10** (application code), the **CIS AWS Foundations Benchmark / AWS Foundational Security Best Practices** (infrastructure) and **NIST SSDF** (the SDLC). It is an added layer: the review itself is unchanged. The report gives one conclusion per standard - `met`, the findings that break it, or `n/a` with why - on a *Standards* line, which goes into the PR description, or into the document's Coverage. A pull-request report without it is asked for it once; a standard still left out is named in the log so you can check it yourself.
 
-**Your project's own instructions are enforced.** Every review reads the instruction files the selected repositories carry - backend, frontend or both: `CLAUDE.md`, `AGENTS.md`, `project.md`, `projects.md`, `.github/copilot-instructions.md`, `.cursor/rules`, `.amazonq/rules`, `CONTRIBUTING.md`, and any coding-guidelines, conventions or coding-standards file (any letter case, in any folder except dependencies and build output). A pull request is judged against the destination branch's files; a document against the checkouts. Anything that does not follow them is flagged as a **non-compliance**, graded by its impact on the change rather than by the fact that a rule was broken: a process or hygiene rule (commit message, branch name, formatting, documentation conventions) is **Medium** on a pull request (**Minor** on a document) and never blocks approval on its own; a breach that changes behaviour or quality is **High** (**Major**); an invasive operation is **Critical** (**Blocker**). The report says which files were read and whether the change complies.
+**Projects.** A project is the folder holding your repository - a mono-repo - or your repositories side by side, such as a backend and a frontend clone. Open **Projects** at the top and click **+ New project**, then pick the folder: PRISM finds the repositories in it, guesses which is the backend and which the frontend (confirm or change it), and lists the instruction files they hold - `AGENTS.md`, `CLAUDE.md`, `PROJECT.md`, coding guidelines, conventions, Cursor or Copilot rules. Untick any that are not rules for the code, or add more: a path from the project folder (`api/docs/standards.md`), a file name that applies in every repository (`CLAUDE.md`) or a pattern (`*guidelines*.md`). The project also holds the defaults its new jobs start with - for pull requests the model, region, stages and custom instructions; for documents the model, reviewer roles, scrutiny, requirements, commit and push. **Edit project** changes any of it. The jobs list shows one project's pull-request and document reviews; click **PROJECTS** above it to see every project and open another. **+ New job** starts already set up for the project showing (its folder, its backend and frontend, its defaults); change anything for that one job. Jobs from before you had projects are listed in the first project you create, and so is a job whose project you delete. A job keeps the instruction files it was created with; **Retry** takes the project's current ones. A command-line job run in one of a project's repositories enforces that project's files too.
 
-**Critical security and scalability hazards, documented or not.** Whatever the project's files say, every review also flags code or designs that are dangerous at scale or for security - for example a DynamoDB `Scan` on a request path (it reads and bills the whole table on every call), N+1 or unbounded queries, missing pagination, self-triggering Lambdas, string-built queries, missing authorization checks, disabled TLS verification or wildcard IAM - and anything of the same kind. Invasive data and infrastructure changes are in the same list: adding or changing a DynamoDB GSI or LSI, changing a table's keys, replacing a table, migrations that rewrite or lock large tables, deleting stateful resources. On a pull request a DynamoDB `Scan` or an invasive change is always **Critical**, and other hazards are Critical on a runtime path (at least High elsewhere); in a document any of them is a Blocker.
+**Your project's own instructions are enforced.** Every review reads the instruction files its project chose (above) from the selected repositories - backend, frontend or both - along with any file they point to for their rules. A job outside every project reads `AGENTS.md`, or what `prism config set instruction_files "AGENTS.md, CLAUDE.md"` says: a file name (`CLAUDE.md`) matches that file in any folder, and a path (`docs/standards/coding-standards.md`), a folder (`.cursor/rules/`) or a pattern (`*guidelines*.md`) works too. A pull request is judged against the destination branch's files; a document against the checkouts. Anything that does not follow them is flagged as a **non-compliance**, graded by its impact on the change rather than by the fact that a rule was broken: a process or hygiene rule (commit message, branch name, formatting, documentation conventions) is **Medium** on a pull request (**Minor** on a document) and never blocks approval on its own; a breach that changes behaviour or quality is **High** (**Major**); an invasive operation is **Critical** (**Blocker**). The report says which files were read and whether the change complies.
+
+**Critical security and scalability hazards, documented or not.** Whatever the project's files say, every review also flags code or designs that are dangerous at scale or for security - for example a DynamoDB `Scan` on a request path (it reads and bills the whole table on every call), N+1 or unbounded queries, missing pagination, self-triggering Lambdas, string-built queries, missing authorization checks, disabled TLS verification or wildcard IAM - and anything of the same kind. Invasive data and infrastructure changes are in the same list: adding or changing a DynamoDB GSI or LSI, changing a table's keys, replacing a table, migrations that rewrite or lock large tables, deleting stateful resources. On a pull request a DynamoDB `Scan` or an invasive change is **Critical**, and other hazards are Critical on a runtime path (at least High elsewhere); in a document any of them is a Blocker. The one exception is the project's own word: when the repository's chosen instruction files expressly allow or require a `Scan` or an invasive change (a project that adds a GSI for each new access pattern, say), the review follows them instead of blocking blindly, and checks the change does what they ask. What one project's files allow is never carried over to another. Security hazards have no such exception.
 
 **6. (Optional) Add the requirements.** Click `Browse` to pick the folder holding
 the requirements the document was decomposed from, as you did for the working
@@ -337,7 +339,7 @@ Requirements in Jira? Type the ticket into **Jira ID** under the folder - `ABC-1
 several separated by commas, or a pasted `…/browse/ABC-123` link. PRISM reads each
 ticket (summary, description, acceptance criteria, sub-tasks, links and comments)
 before the review starts and reviews against it, alongside the folder if you gave
-one; either one is enough. It only ever *reads* Jira. Set it up once in **Help →
+one; either one is enough. It only ever *reads* Jira. Set it up once in **Settings →
 Jira → Set up…**: the Jira address, your email (Jira Cloud only) and an API token
 (Cloud) or personal access token (Server / Data Center); **Check access** confirms
 it. The token is kept in `~/.prism/jira-token`, readable only by you. A ticket that
@@ -355,7 +357,7 @@ against it together with any folder and Jira tickets; any one of them is enough.
 a Google Doc and a Jira ticket disagree, the ticket's latest comments win and the review
 reports the conflict. Only Google Docs documents are read - not Sheets, Slides or Drive
 files - and PRISM only ever *reads*: it asks Google for read-only access and refuses a
-sign-in that comes back with more. Set it up once in **Help → Google Docs…**:
+sign-in that comes back with more. Set it up once in **Settings → Google Docs…**:
 
 1. **Load client file…**: the sign-in app, a *Desktop app* OAuth client in your team's
    Google Cloud project with the **Google Docs API** turned on (it is free; no billing
@@ -425,12 +427,19 @@ is kept as `refs/prism/docs/<job id>-<suffix>-<role>` in your clone.
 When a review finishes with findings, a narrow **FINDINGS** panel appears on the left of
 the **OUTPUT** section, inside it. It lists the findings grouped by severity, most
 severe first (Critical, High, Medium, Low, Nit for a pull request; Blocker, Major,
-Minor, Suggestion for a document), one line each with its id and kind, and a coloured
-dot for its status: red open, amber partly resolved, green resolved, hollow grey
-withdrawn. The count at the top says how many are open and how many are done.
+Minor, Suggestion for a document), one line each with its ID and kind - for example
+`[P-AC2DF] Scalability` - and a coloured dot for its status: red open, amber partly
+resolved, green resolved, hollow grey withdrawn. The count at the top says how many are
+open and how many are done.
+
+**Finding IDs.** Every finding gets its own short ID, `P-` and five letters or digits
+(`P-AC2D5`). The ID is shown on the finding's line in OUTPUT too, is in
+`prism jobs --json` (as `uid`), and the live chat knows it, so you can ask "explain
+P-AC2D5". The same finding keeps its ID when the same pull request or document is
+reviewed again, which makes it easy to trace from one review to the next.
 
 - **Hover** a line to read the whole finding, where it is and its status; **click** it
-  to jump to it in the output.
+  to jump to its own line in the output, where its ID is shown.
 - **Document reviews** have a selector on top of the panel (BA, Arch, QA): pick a
   reviewer role to see its findings and their statuses.
 - Statuses come from re-reviews: a document's earlier comments are marked resolved,
@@ -620,13 +629,13 @@ once. It names the PRISM window (*PRISM - Alex*) and signs every review you run:
 the PR description, the Google Chat cards and the document review comments all say
 who ran it, so there is a person accountable for what was reviewed. It is a
 machine-wide setting kept in `~/.prism/config.json`, so it survives upgrades; change it
-any time under **Help**. If you close the box without answering, PRISM asks again
+any time under **Settings**. If you close the box without answering, PRISM asks again
 next time, and reviews run meanwhile carry this computer's login name. On the
 command line, `prism config set username "Alex"` does the same, and PRISM asks at a
 terminal the first time you run `prism run` / `prism docs` without a saved name
 (background jobs are never held up by it).
 
-**Google Chat notifications**, on the Help screen, are also optional and off
+**Google Chat notifications**, on the Settings screen, are also optional and off
 by default. Paste in a webhook URL and click Save once - it applies to
 every job from then on, not just the one you're about to run. A verdict card is
 posted **only when the reviewer produced a real, parseable verdict** -
@@ -642,7 +651,7 @@ that is for the person running PRISM, and shows in the job. Every card says who 
 the review. Leave the webhook field empty to turn notifications off entirely.
 
 **Document-review alerts** work the same way (a document review that cannot be
-done posts a *Not reviewed* card too) and sit in the same Help card, with
+done posts a *Not reviewed* card too) and sit in the same Settings card, with
 their **own webhook** (so document reviews can go to a different space from pull
 requests). When a document review finishes, PRISM posts a compact card: the owner,
 the decision as an icon (a tick: work may start; a cross: work may not start), the
@@ -652,7 +661,7 @@ reviewed with each document's own decision icon, a one-sentence note on why, and
 whether the comments were committed and pushed. A review that failed outright, or a dry
 run, posts nothing. Leave the field empty to turn the alerts off.
 
-**Code-generation integration**, also on the Help screen, is optional and off by default.
+**Code-generation integration**, also on the Settings screen, is optional and off by default.
 Tick **Accept reviews from a code-generation tool** and PRISM listens (on this machine
 only) for pull requests an external code-generation tool (*codegen*) opens. Each one shows up in the
 Jobs list marked **via codegen** and is reviewed exactly like one you started
@@ -664,7 +673,7 @@ tells codegen. Untick **Merge approved pull requests from it** to
 review only and merge by hand. Pressing **Stop** on a codegen job tells codegen it
 was stopped. Nothing changes for jobs you start yourself.
 
-**Reviews from the queue**, next to it on the Help screen, is optional and off by
+**Reviews from the queue**, next to it on the Settings screen, is optional and off by
 default. Your team can ask for reviews in Google Chat - *PR review: / - BE: 214 / - FE: 88* for
 pull requests, or the *Doc review: / BE: / - Branch: / - Docs:* template for documents, with
 optional *Jira:* and *Google Docs:* lines for the requirements - and
@@ -674,7 +683,7 @@ work spreads across the team. Each request shows up in your Jobs list marked
 **via queue** and runs exactly like one you started, with the finished card going to
 your webhooks as usual. To set it up:
 
-1. **Help → Reviews from the queue → Set up…**: paste the **Queue ARN** and the
+1. **Settings → Reviews from the queue → Set up…**: paste the **Queue ARN** and the
    **Signing key** your team lead gave you (the key comes offline - never in a chat)
    and Save each. The key is then shown only by its *key id*.
 2. Under **Repositories** in the same window, choose your **Working folder** (Browse);
@@ -693,12 +702,12 @@ Also in Set up:
   kind never even receives the other.
 - **Your contact**: how colleagues reach you, e.g. your email. It is not shown in the
   chat: when PRISM takes a request it replies in that request's chat thread - *picked
-  up by* your name (Help → Your name) and this machine's name, for example
+  up by* your name (Settings → Your name) and this machine's name, for example
   `<name> · <machine>`, with the job IDs - so the person who asked knows whom to talk to.
   The finished review cards go to the same thread.
 - A document request may name **Jira** tickets and **Google Docs** (a `Google Docs:`
-  line with their links); they are read as the requirements, so Jira (Help → Jira)
-  and Google Docs (Help → Google Docs) must be set up on a PRISM that takes document
+  line with their links); they are read as the requirements, so Jira (Settings → Jira)
+  and Google Docs (Settings → Google Docs) must be set up on a PRISM that takes document
   requests. A PRISM that isn't hands such a request back for a colleague's that is.
 
 Untick **Take reviews from the queue** whenever you don't want PRISM to take requests:
@@ -789,12 +798,17 @@ list of flags is in `man prism`.
 
 A flag on the command always wins over a saved default.
 
-**The model** each kind of job starts with is a saved default too: `prism config set
+**The model** each kind of job starts with is a saved default too. Pick them in
+**Settings → Default models** (desktop jobs, queue requests, command line), or with `prism config set
 model <id>` for the command line, `prism config set gui.model <id>` for jobs you start
 in the window, and `prism config set queue.model <id>` for requests from the queue. A queued document
 review uses your own scrutiny default (`queue.scrutiny`, else `scrutiny`); a chat request
 cannot choose it.
-Unset, the engine's default is used; picking a model on a job still wins.
+Unset, `gui.model` is PRISM's built-in default (`opencode/big-pickle`) and `queue.model`
+follows `gui.model`: every job in the window - from the queue and the code-generation link
+included - runs on a named model, and the job page shows *Default model (<name>)* rather
+than leaving you to guess. On the command line an unset `model` leaves the engine's own
+default. Picking a model on a job still wins.
 `prism config set username "Alex"` sets the name reviews are signed with, and
 `prism config set docs-webhook <url>` the document-review alert webhook (`webhook` is
 the pull-request one).
@@ -903,7 +917,7 @@ PRISM is deliberately cautious:
 | `… is already being reviewed` | That PR already has a job. Open it from the list |
 | Working clone has uncommitted changes | Commit or stash them, then re-run |
 | Model list is empty | PRISM couldn't list models; runs will use the default |
-| Help says the integration **could not start** | A fixed port is already in use or `~/.prism` isn't writable. Untick it and tick it again; the integration stays off, nothing else is affected |
+| Settings says the integration **could not start** | A fixed port is already in use or `~/.prism` isn't writable. Untick it and tick it again; the integration stays off, nothing else is affected |
 | The code-generation tool never submits a PR | The integration is off, PRISM wasn't running, or the tool isn't set up for it. The tool retries for a while, then tells its own session |
 | A job *via codegen* sits at **Needs input** | The reviewer or the high-impact merge confirmation is waiting for **you**, same as any job |
 | "Review round limit" / PR handed back to you | The PR used all its automatic rounds without being approved. Review it by hand |
@@ -936,7 +950,11 @@ PRISM is deliberately cautious:
 ## Help and version
 
 This manual is built into the application: click **`?  Help`** in the top
-right to read it without leaving PRISM.
+right to read it without leaving PRISM. Help holds only the manual (and *Check for
+updates*); everything you set up - your name, webhooks, tokens, Jira, Google Docs, the
+code-generation link, the review queue, notifications and default models - is under
+**Settings**, next to it. Instruction files and the defaults of new jobs are a project's:
+**Projects → Edit**.
 
 The version sits in the **bottom-right corner** of the window. Clicking it
 opens this manual too.

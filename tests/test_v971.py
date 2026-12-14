@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 os.environ.setdefault("PRISM_DESKTOP_NOTIFY", "0")
 sys.dont_write_bytecode = True
@@ -15,6 +16,20 @@ sys.path.insert(0, str(ROOT))
 import docreview as DR  # noqa: E402
 import hazards  # noqa: E402
 import projectrules as PR  # noqa: E402
+import config as C  # noqa: E402
+
+# v10.0: which files are honoured is a setting; never read the real ~/.prism here.
+_CFG = tempfile.TemporaryDirectory()
+_PATCH = mock.patch.object(C, "CONFIG_PATH", Path(_CFG.name) / "config.json")
+
+
+def setUpModule():
+    _PATCH.start()
+
+
+def tearDownModule():
+    _PATCH.stop()
+    _CFG.cleanup()
 
 
 def _write(root, rel, text="rule"):
@@ -44,8 +59,11 @@ class Discovery(unittest.TestCase):
             for rel in ("src/AGENTS.md", "CLAUDE.md", "node_modules/a/CLAUDE.md",
                         "README.md", "docs/guidelines.md"):
                 _write(d, rel)
-            self.assertEqual(PR.find_in_dir(d),
+            chosen = ["AGENTS.md", "CLAUDE.md", "*guidelines*.md"]
+            self.assertEqual(PR.find_in_dir(d, selected=chosen),
                              ["CLAUDE.md", "docs/guidelines.md", "src/AGENTS.md"])
+            # v10.0: by default only AGENTS.md is honoured.
+            self.assertEqual(PR.find_in_dir(d), ["src/AGENTS.md"])
         self.assertEqual(PR.find_in_dir("/no/such/dir"), [])
 
     def test_find_in_git_reads_a_ref(self):
@@ -79,7 +97,8 @@ class Blocks(unittest.TestCase):
         with tempfile.TemporaryDirectory() as be, tempfile.TemporaryDirectory() as fe:
             _write(be, "CLAUDE.md")
             _write(fe, "projects.md")
-            text = PR.doc_block([("Backend", be), ("Frontend", fe)])
+            text = PR.doc_block([("Backend", be), ("Frontend", fe)],
+                                selected=["CLAUDE.md", "projects.md"])
             self.assertIn(f"{be}/CLAUDE.md", text)
             self.assertIn(f"{fe}/projects.md", text)
             self.assertIn("MAJOR:", text)                   # v9.9: severity by impact
@@ -89,13 +108,15 @@ class Blocks(unittest.TestCase):
     def test_doc_brief_carries_rules_and_hazards(self):
         with tempfile.TemporaryDirectory() as be, tempfile.TemporaryDirectory() as fe:
             _write(be, "AGENTS.md")
-            _write(fe, "CLAUDE.md")
+            _write(fe, "api/AGENTS.md")
+            _write(fe, "CLAUDE.md")           # not chosen: not honoured
             t = DR.DocTarget(role="BE", repo_name="r", local_repo=be, branch="b",
                              files=("a.md",))
             text = DR.build_prompt(t, "a.md", f"{be}/a.md", None, [], False, [], be,
                                    [("Frontend", fe)], "", "", 1)
             self.assertIn(f"{be}/AGENTS.md", text)
-            self.assertIn(f"{fe}/CLAUDE.md", text)
+            self.assertIn(f"{fe}/api/AGENTS.md", text)
+            self.assertNotIn(f"{fe}/CLAUDE.md", text)
             self.assertIn("CRITICAL SECURITY AND SCALABILITY HAZARDS", text)
             # No codebase: no instruction files, the hazards still apply.
             bare = DR.build_prompt(t, "a.md", "/u/a.md", None, [], False, [], None, [], "",

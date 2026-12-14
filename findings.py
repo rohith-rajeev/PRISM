@@ -5,7 +5,11 @@ records with a fixed shape, so a script (``prism jobs --json``) can read them
 without scraping Markdown:
 
     {
-      "id":          "F1"  (pull request)  |  "DR-3"  (document)
+      "uid":         "P-AC2D5" - PRISM's own short ID for the finding: "P-", a letter,
+                     then four letters or digits. Unique within a job, and the same
+                     for the same finding when the same pull request or document is
+                     reviewed again, so it can be quoted, searched for and traced
+      "id":          "F1"  (pull request)  |  "DR-3"  (document): the review's own number
       "kind":        "pr" | "document"
       "category":    the severity, lower case:
                        pull request - critical, high, medium, low, nit
@@ -38,6 +42,7 @@ Every key is always present - a value that does not apply is ``null`` - so a
 reader never has to test for a key. Nothing here needs Tk, the network or the
 rest of PRISM; the two parsers are pure functions of the text they are given.
 """
+import hashlib
 import re
 
 KIND_PR = "pr"
@@ -46,7 +51,7 @@ KIND_DOC = "document"
 PR_CATEGORIES = ("critical", "high", "medium", "low", "nit")
 DOC_CATEGORIES = ("blocker", "major", "minor", "suggestion")
 
-FINDING_KEYS = ("id", "kind", "category", "type", "description", "late_find",
+FINDING_KEYS = ("uid", "id", "kind", "category", "type", "description", "late_find",
                 "persona", "scale", "traceability")
 SCALES = ("normal", "large")
 TRACE_KEYS = ("repo", "pull_request", "branch", "target_branch", "commit", "path",
@@ -73,6 +78,62 @@ _PATH_LINE_RE = re.compile(r"^(?P<path>.+?)(?::(?P<line>\d+)(?:\s*[-–]\s*(?P<e
 _DASH_SPLIT_RE = re.compile("\\s+[\u2014\u2013-]\\s+")   # older documents used dashes
 
 
+# ---- the finding's own ID ----------------------------------------------------------
+UID_RE = re.compile(r"\bP-[A-Z][A-Z0-9]{4}\b")
+_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+_ALNUM = _LETTERS + "0123456789"
+
+
+def valid_uid(text):
+    """True for a finding ID in PRISM's form, "P-AC2D5"."""
+    return bool(isinstance(text, str) and UID_RE.fullmatch(text))
+
+
+def _uid_basis(finding):
+    """What a finding's ID is made from: where it is and what it says, never its number
+    in the review (F1, DR-3), which changes whenever another finding is added."""
+    f = finding or {}
+    t = f.get("traceability") or {}
+    return "\x1f".join(str(x or "") for x in (
+        f.get("kind"), t.get("repo"), t.get("pull_request"), t.get("path"),
+        f.get("persona"), str(f.get("category") or "").lower(),
+        " ".join(str(f.get("description") or "").lower().split())))
+
+
+def make_uid(basis, salt=0):
+    """"P-" and five characters (a letter first) from a hash of `basis`."""
+    digest = hashlib.sha1(f"{basis}\x1e{salt}".encode("utf-8")).digest()
+    n = int.from_bytes(digest[:8], "big")
+    out = _LETTERS[n % 26]
+    n //= 26
+    for _ in range(4):
+        out += _ALNUM[n % 36]
+        n //= 36
+    return "P-" + out
+
+
+def assign_uids(findings):
+    """Give every finding in `findings` a "uid", unique within the list; returns it.
+
+    A finding that already has a valid one keeps it (the first of two equal ones wins);
+    the rest get one from their content, salted until it is not taken. Stable: the same
+    findings in the same order always get the same IDs."""
+    taken = set()
+    for f in findings or []:
+        if not isinstance(f, dict):
+            continue
+        uid = f.get("uid")
+        if not valid_uid(uid) or uid in taken:
+            basis, salt = _uid_basis(f), 0
+            uid = make_uid(basis)
+            while uid in taken:
+                salt += 1
+                uid = make_uid(basis, salt)
+            f["uid"] = uid
+        taken.add(uid)
+    return findings
+
+
 def _trace(**given):
     out = {key: None for key in TRACE_KEYS}
     out.update({k: v for k, v in given.items() if k in out})
@@ -82,13 +143,15 @@ def _trace(**given):
 def make_finding(id, kind, category, description, trace, type="", late_find=False,
                  persona=None, scale=None):
     """One finding with every key present and every value of a plain, JSON-safe type."""
-    return {
-        "id": str(id), "kind": kind, "category": str(category).lower(),
+    out = {
+        "uid": "", "id": str(id), "kind": kind, "category": str(category).lower(),
         "type": str(type or ""), "description": str(description or "")[:MAX_DESCRIPTION],
         "late_find": bool(late_find), "persona": persona or None,
         "scale": scale if scale in SCALES else None,
         "traceability": trace,
     }
+    out["uid"] = make_uid(_uid_basis(out))
+    return out
 
 
 # A backticked token in the *description* is often a code identifier (`foo()`, `x`), not
@@ -160,7 +223,7 @@ def parse_pr_findings(lines, repo="", pull_request="", branch="", target_branch=
                    branch=branch or None, target_branch=target_branch or None,
                    commit=commit or None, path=path, line=line, line_end=end),
             type=label, late_find=bool(_LATE_RE.search(raw)), scale=scale))
-    return out
+    return assign_uids(out)
 
 
 # ---- documents ---------------------------------------------------------------
@@ -208,4 +271,4 @@ def parse_doc_findings(body, path="", repo="", branch="", commit="", role="",
             _trace(repo=repo or None, branch=branch or None, commit=commit or None,
                    path=path or None, section=section, role=role or None),
             type=kind_label, persona=persona, scale=scale))
-    return out
+    return assign_uids(out)

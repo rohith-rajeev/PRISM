@@ -221,7 +221,8 @@ class Dialog(unittest.TestCase):
                 mock.patch.object(C, "CONFIG_PATH", Path(d) / "config.json"), \
                 mock.patch.object(A.TN, "preview", return_value=True):
             try:
-                dlg = A.NotificationsDialog(root)
+                # v10.0: a card in Settings, no longer a dialog of its own.
+                dlg = A.NotificationsPanel(root)
                 self.assertEqual(dlg.pickers["picked_up_tone"].get(), "prism")
                 dlg.pickers["input_tone"].open()
                 self.assertIsNotNone(dlg.pickers["input_tone"]._popup)
@@ -245,7 +246,7 @@ class Wiring(unittest.TestCase):
         self.assertIn("DN.alert(DN.EVENT_NEEDS_INPUT, title, body)", app_src)
         self.assertIn('DN.picked_up_message("queue"', app_src)
         self.assertIn("self._announce_new_cli_jobs(records, now)", app_src)
-        self.assertIn('text="Notifications…"', app_src)
+        self.assertIn('text="Notifications"', app_src)
         cli_src = (ROOT / "prism_cli.py").read_text(encoding="utf-8")
         self.assertIn("DN.alert(DN.EVENT_NEEDS_INPUT", cli_src)
         self.assertNotIn("DN.notify(", cli_src)

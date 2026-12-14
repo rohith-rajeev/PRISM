@@ -109,7 +109,7 @@ def effective_username():
 # ---- protected branches ----------------------------------------------------------
 # PRISM never merges into main or master without a person approving it (see
 # orchestrator.protected_branch). These are the team's other branches that get the same
-# rule - staging, release/*, ... - set in Help. Adding only: main and master always stay.
+# rule - staging, release/*, ... - set in Settings. Adding only: main and master always stay.
 ALWAYS_PROTECTED = ("main", "master")
 
 
@@ -189,7 +189,7 @@ def set_codegen(**changes):
     save(cfg)
 
 
-# ---- desktop notifications and their tones (Help → Notifications) -----------------
+# ---- desktop notifications and their tones (Settings → Notifications) -----------------
 # Two events have a tone of their own (tones.py): a review request picked up (from the
 # review queue or a command-line job) and a job that needs the person's input. "enabled"
 # off silences PRISM on the desktop altogether: no notification and no tone.
@@ -268,9 +268,23 @@ def unset_cli(*keys):
 # ---- desktop defaults ------------------------------------------------------------
 # What the desktop's New-job forms start with, under one "gui" key (the CLI has its
 # own under "cli", queue jobs under "queue"). `model` is "provider/model"; "" leaves
-# the built-in default (app.DEFAULT_MODEL). Edit ~/.prism/config.json, or
+# the built-in default (DEFAULT_MODEL). Edit ~/.prism/config.json, or
 # `prism config set gui.model <model>`.
 GUI_DEFAULTS = {"model": ""}
+
+# PRISM's built-in default model: pre-selected so a first-time user gets a working run
+# without having to know which of the listed models to pick.
+DEFAULT_MODEL = "opencode/big-pickle"
+
+
+def default_model():
+    """The desktop's default model, by name: `gui.model`, else DEFAULT_MODEL. Every
+    desktop job with no model of its own runs on it - queue and codegen ones included -
+    and the job page names it."""
+    try:
+        return get_gui()["model"] or DEFAULT_MODEL
+    except Exception:  # noqa: BLE001 - an unreadable file must not stop a job
+        return DEFAULT_MODEL
 
 
 def get_gui():
@@ -291,6 +305,62 @@ def set_gui(**changes):
     save(cfg)
 
 
+# ---- project instruction files ------------------------------------------------------
+# Which of a repository's instruction files every review honours (projectrules.py), as
+# file names ("AGENTS.md" - that name in any folder), repository paths
+# ("docs/standards/coding-standards.md"), folders (".cursor/rules/") or patterns
+# ("*guidelines*.md"). AGENTS.md unless the person chose otherwise in Settings, or with
+# `prism config set instruction_files "AGENTS.md, CLAUDE.md"`. An empty list is a
+# choice too: no project instructions are enforced.
+DEFAULT_INSTRUCTION_FILES = ("AGENTS.md",)
+MAX_INSTRUCTION_FILES = 30
+
+
+def clean_instruction_files(entries):
+    """The entries kept from `entries` (a list, or text split on commas and new lines):
+    trimmed, forward slashes, no leading "./" or "/", nothing that climbs out of the
+    repository (".."), no duplicates (letter case ignored), at most
+    MAX_INSTRUCTION_FILES."""
+    if isinstance(entries, str):
+        entries = re.split(r"[,\n]+", entries)
+    out, seen = [], set()
+    for raw in entries if isinstance(entries, (list, tuple)) else ():
+        if not isinstance(raw, str):
+            continue
+        e = raw.strip().replace("\\", "/")
+        while e.startswith("./"):
+            e = e[2:]
+        e = e.lstrip("/")
+        if not e or len(e) > 200 or ".." in e.split("/") or any(ord(c) < 32 for c in e):
+            continue
+        if e.lower() not in seen:
+            seen.add(e.lower())
+            out.append(e)
+    return out[:MAX_INSTRUCTION_FILES]
+
+
+def get_instruction_files():
+    """The instruction files reviews honour: the saved list, or AGENTS.md when none was
+    ever saved (or the saved value is unreadable)."""
+    raw = load().get("instruction_files")
+    if not isinstance(raw, list):
+        return list(DEFAULT_INSTRUCTION_FILES)
+    return clean_instruction_files(raw)
+
+
+def set_instruction_files(entries):
+    """Save the list (see clean_instruction_files); None goes back to the default.
+    Returns what was saved."""
+    cfg = load()
+    if entries is None:
+        cfg.pop("instruction_files", None)
+        save(cfg)
+        return list(DEFAULT_INSTRUCTION_FILES)
+    cfg["instruction_files"] = clean_instruction_files(entries)
+    save(cfg)
+    return cfg["instruction_files"]
+
+
 # ---- reviews from the shared queue -----------------------------------------------
 # Optional and OFF by default (see reviewqueue.py). Under one "queue" key so older
 # PRISM versions, which ignore keys they don't know, read the file unchanged. The
@@ -307,7 +377,8 @@ QUEUE_DEFAULTS = {
     # Whether an approved pull request from the queue may be merged. Off: a request
     # from the chat asks for a review, and a person merges.
     "auto_merge": False,
-    # The model queue jobs run on ("provider/model"); "" = the engine's default.
+    # The model queue jobs run on ("provider/model"); "" = the desktop's default model
+    # (`gui.model`, else PRISM's built-in one - see default_model).
     "model": "",
     # How deep each reviewer role looks in a queued document review ("ba=deep,qa=shallow",
     # or one level for all); "" = the `scrutiny` default of the New-job form and the CLI.

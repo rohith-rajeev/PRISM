@@ -526,9 +526,17 @@ class DocJobSpec:
     chat_thread: str = ""
     # How deep each reviewer role looks (see normalise_scrutiny): "" = Medium for all.
     scrutiny: str = ""
+    # The project the job belongs to (projects.py) - "" for one started outside any
+    # project, which then counts as the first project's. And that project's instruction
+    # files as they were when the job was created (paths from the project folder, see
+    # projectrules.entries_for_repo); None: no project, the saved setting applies.
+    project_id: str = ""
+    instruction_files: tuple = None
     kind = "docs"
 
     def __post_init__(self):
+        if self.instruction_files is not None:
+            object.__setattr__(self, "instruction_files", tuple(self.instruction_files))
         object.__setattr__(self, "scrutiny", normalise_scrutiny(self.scrutiny))
         object.__setattr__(self, "project_dir", native_path(self.project_dir))
         object.__setattr__(self, "requirements_path", native_any(self.requirements_path))
@@ -601,7 +609,9 @@ class DocJobSpec:
                     chat_thread=self.chat_thread, scrutiny=self.scrutiny,
                     do_commit=self.do_commit, do_push=self.do_push,
                     dry_run=self.dry_run, custom_instructions=self.custom_instructions,
-                    webhook_url=self.webhook_url, reviewer=self.reviewer, owner=self.owner)
+                    webhook_url=self.webhook_url, reviewer=self.reviewer, owner=self.owner,
+                    **({"instruction_files": self.instruction_files}
+                       if self.instruction_files is not None else {}))
 
 
 def relevant_stages(spec):
@@ -1361,8 +1371,12 @@ NO_CODEBASE_LINE = "- **Codebase:** No codebase was available for this review."
 
 def build_prompt(target, doc_rel, doc_path, req_folder, req_files, req_truncated,
                  other_docs, worktree, other_worktrees, custom, previous, first_id,
-                 persona="ba", req_note="", uploaded=None, scrutiny=""):
+                 persona="ba", req_note="", uploaded=None, scrutiny="",
+                 instruction_files=None):
     """The agent's brief for one document. Pure text, so it can be tested.
+
+    `instruction_files` is {repository label: entries} from the job's project, or None
+    for the saved setting (projectrules.doc_block).
 
     `req_folder` None means no requirements were provided: the review is of the
     document against the codebase alone. `uploaded` (a short description such as
@@ -1436,7 +1450,8 @@ def build_prompt(target, doc_rel, doc_path, req_folder, req_files, req_truncated
     # Major Compliance comment (projectrules.py).
     if worktree is not None:
         rules = projectrules.doc_block(
-            [(target.label, worktree)] + list(other_worktrees or ()))
+            [(target.label, worktree)] + list(other_worktrees or ()),
+            selected=instruction_files)
         if rules:
             lines.append(rules)
     if other_docs:
@@ -1945,7 +1960,8 @@ def _pipeline(project_dir, targets, requirements_path="", model=None,
               do_commit=True, do_push=True, dry_run=False, custom_instructions="",
               progress=None, emit=_emit_plain, control=None, ask=None, get_note=None,
               persona="ba", reviewer="", webhook_url=None, owner="",
-              job_id=None, jira_ids=(), gdoc_ids=(), chat_thread="", scrutiny=""):
+              job_id=None, jira_ids=(), gdoc_ids=(), chat_thread="", scrutiny="",
+              instruction_files=None):
     """Review -> write -> commit -> push, for every document of every target.
 
     A document is a path on a branch (written into a temporary worktree, committed and
@@ -1969,7 +1985,7 @@ def _pipeline(project_dir, targets, requirements_path="", model=None,
                          get_note=get_note, persona=persona, reviewer=reviewer,
                          webhook_url=webhook_url, owner=owner, job_id=job_id,
                          jira_ids=jira_ids, gdoc_ids=gdoc_ids, chat_thread=chat_thread,
-                         scrutiny=scrutiny)
+                         scrutiny=scrutiny, instruction_files=instruction_files)
     except Exception as exc:
         if webhook_url and not dry_run and not (control and control.cancelled()):
             targets = tuple(targets)
@@ -1987,8 +2003,12 @@ def _run_docs(project_dir, targets, requirements_path="", model=None,
               do_commit=True, do_push=True, dry_run=False, custom_instructions="",
               progress=None, emit=_emit_plain, control=None, ask=None, get_note=None,
               persona="ba", reviewer="", webhook_url=None, owner="",
-              job_id=None, jira_ids=(), gdoc_ids=(), chat_thread="", scrutiny=""):
-    """The document pipeline itself (see _pipeline, which tells the chat of a failure)."""
+              job_id=None, jira_ids=(), gdoc_ids=(), chat_thread="", scrutiny="",
+              instruction_files=None):
+    """The document pipeline itself (see _pipeline, which tells the chat of a failure).
+
+    `instruction_files`: the job's project's (see projectrules.entries_for_repo), or None
+    for the saved setting."""
     targets = tuple(targets)
     persona = normalise_persona(persona)
     scrutiny = normalise_scrutiny(scrutiny)
@@ -2248,7 +2268,14 @@ def _run_docs(project_dir, targets, requirements_path="", model=None,
         for d in docs:
             ck()
             t, wt, rel = d.target, d.wt, d.name
+            # Where the document is, as its findings record it (findings.py traceability).
+            doc_where = posix_rel(d.upload.dest) if (d.upload is not None and d.upload.dest) else (
+                d.upload.name if d.upload is not None else posix_rel(rel))
             others = [(o.target.label, str(o.path)) for o in trees if o is not wt]
+            # The project's instruction files, as each repository's own paths.
+            rules_for = (None if instruction_files is None else {
+                o.target.label: projectrules.entries_for_repo(
+                    instruction_files, project_dir, o.target.local_repo) for o in trees})
             # One persona, or all three for Comprehensive: each adds its own review run on
             # top of the previous one, so the document ends with one run per persona.
             cur_text = d.old_text
@@ -2288,7 +2315,8 @@ def _run_docs(project_dir, targets, requirements_path="", model=None,
                     t, rel, d.path, req_folder, req_files, req_trunc,
                     [x for x in all_docs if x != d.key], wt.path if wt else None, others,
                     custom_instructions, previous, first_id, persona=lens,
-                    req_note=req_note, uploaded=uploaded, scrutiny=scrutiny)
+                    req_note=req_note, uploaded=uploaded, scrutiny=scrutiny,
+                    instruction_files=rules_for)
                 briefs[lens] = (prompt, previous, open_list)
             emit(f"═══ {d.key.replace(': ', ' · ', 1)} ═══")
             if len(lenses) > 1:
@@ -2359,7 +2387,9 @@ def _run_docs(project_dir, targets, requirements_path="", model=None,
                     body, unassessed = carry_unassessed(body, open_list)
                     statuses = previous_statuses(body)
                     earlier = earlier_summary(statuses, unassessed)
-                    all_statuses.extend(glance.doc_statuses(lens, open_list, statuses))
+                    all_statuses.extend(glance.doc_statuses(
+                        lens, open_list, statuses,
+                        repo=t.repo_name if t.has_repo else "", path=doc_where))
                     if unassessed:
                         emit(f"⚠ The reviewer did not report on {', '.join(unassessed)}; "
                              f"{'it stays' if len(unassessed) == 1 else 'they stay'} open "
@@ -2432,8 +2462,7 @@ def _run_docs(project_dir, targets, requirements_path="", model=None,
                     chained.insert(0, run)        # newest first, as split_document gives them
                 result = {}
                 doc_runs.append((run, result))
-                where = posix_rel(d.upload.dest) if (d.upload is not None and d.upload.dest) else (
-                    d.upload.name if d.upload is not None else posix_rel(rel))
+                where = doc_where
                 result.update({"role": t.label, "file": rel, "verdict_key": key,
                           "persona": lens, "persona_label": persona_label(lens),
                           "impact": res.impact_score, "impact_reason": res.impact_reason,
@@ -2633,7 +2662,9 @@ def _run_docs(project_dir, targets, requirements_path="", model=None,
             "session_id": session_id,
             # Data for whoever reads the run, not text for the transcript (see
             # orchestrator.INTERNAL_SUMMARY_KEYS).
-            "findings": all_findings, "statuses": all_statuses, "results": results}
+            # Each finding's own ID (P-AC2D5) is unique across every role and document.
+            "findings": findings_mod.assign_uids(all_findings), "statuses": all_statuses,
+            "results": results}
 
 
 def decision_reason(results, not_reviewed=0):

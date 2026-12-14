@@ -142,9 +142,11 @@ Retry (`prism retry <id> --persona architect` in a terminal).
 
 **Security standards, on top of every review.** Every review - pull request or document - also validates the change against **OWASP ASVS** and the **OWASP Top 10** (application code), the **CIS AWS Foundations Benchmark / AWS Foundational Security Best Practices** (infrastructure) and **NIST SSDF** (the SDLC). It is an added layer: the review itself is unchanged. The report gives one conclusion per standard - `met`, the findings that break it, or `n/a` with why - on a *Standards* line, which goes into the PR description, or into the document's Coverage. A pull-request report without it is asked for it once; a standard still left out is named in the log so you can check it yourself.
 
-**Your project's own instructions are enforced.** Every review reads the instruction files the selected repositories carry - backend, frontend or both: `CLAUDE.md`, `AGENTS.md`, `project.md`, `projects.md`, `.github/copilot-instructions.md`, `.cursor/rules`, `.amazonq/rules`, `CONTRIBUTING.md`, and any coding-guidelines, conventions or coding-standards file (any letter case, in any folder except dependencies and build output). A pull request is judged against the destination branch's files; a document against the checkouts. Anything that does not follow them is flagged as a **non-compliance**, graded by its impact on the change rather than by the fact that a rule was broken: a process or hygiene rule (commit message, branch name, formatting, documentation conventions) is **Medium** on a pull request (**Minor** on a document) and never blocks approval on its own; a breach that changes behaviour or quality is **High** (**Major**); an invasive operation is **Critical** (**Blocker**). The report says which files were read and whether the change complies.
+**Projects.** A project is the folder holding your repository - a mono-repo - or your repositories side by side, such as a backend and a frontend clone. Open **Projects** at the top and click **+ New project**, then pick the folder: PRISM finds the repositories in it, guesses which is the backend and which the frontend (confirm or change it), and lists the instruction files they hold - `AGENTS.md`, `CLAUDE.md`, `PROJECT.md`, coding guidelines, conventions, Cursor or Copilot rules. Untick any that are not rules for the code, or add more: a path from the project folder (`api/docs/standards.md`), a file name that applies in every repository (`CLAUDE.md`) or a pattern (`*guidelines*.md`). The project also holds the defaults its new jobs start with - for pull requests the model, region, stages and custom instructions; for documents the model, reviewer roles, scrutiny, requirements, commit and push. **Edit project** changes any of it. The jobs list shows one project's pull-request and document reviews; click **PROJECTS** above it to see every project and open another. **+ New job** starts already set up for the project showing (its folder, its backend and frontend, its defaults); change anything for that one job. Jobs from before you had projects are listed in the first project you create, and so is a job whose project you delete. A job keeps the instruction files it was created with; **Retry** takes the project's current ones. A command-line job run in one of a project's repositories enforces that project's files too.
 
-**Critical security and scalability hazards, documented or not.** Whatever the project's files say, every review also flags code or designs that are dangerous at scale or for security - for example a DynamoDB `Scan` on a request path (it reads and bills the whole table on every call), N+1 or unbounded queries, missing pagination, self-triggering Lambdas, string-built queries, missing authorization checks, disabled TLS verification or wildcard IAM - and anything of the same kind. Invasive data and infrastructure changes are in the same list: adding or changing a DynamoDB GSI or LSI, changing a table's keys, replacing a table, migrations that rewrite or lock large tables, deleting stateful resources. On a pull request a DynamoDB `Scan` or an invasive change is always **Critical**, and other hazards are Critical on a runtime path (at least High elsewhere); in a document any of them is a Blocker.
+**Your project's own instructions are enforced.** Every review reads the instruction files its project chose (above) from the selected repositories - backend, frontend or both - along with any file they point to for their rules. A job outside every project reads `AGENTS.md`, or what `prism config set instruction_files "AGENTS.md, CLAUDE.md"` says: a file name (`CLAUDE.md`) matches that file in any folder, and a path (`docs/standards/coding-standards.md`), a folder (`.cursor/rules/`) or a pattern (`*guidelines*.md`) works too. A pull request is judged against the destination branch's files; a document against the checkouts. Anything that does not follow them is flagged as a **non-compliance**, graded by its impact on the change rather than by the fact that a rule was broken: a process or hygiene rule (commit message, branch name, formatting, documentation conventions) is **Medium** on a pull request (**Minor** on a document) and never blocks approval on its own; a breach that changes behaviour or quality is **High** (**Major**); an invasive operation is **Critical** (**Blocker**). The report says which files were read and whether the change complies.
+
+**Critical security and scalability hazards, documented or not.** Whatever the project's files say, every review also flags code or designs that are dangerous at scale or for security - for example a DynamoDB `Scan` on a request path (it reads and bills the whole table on every call), N+1 or unbounded queries, missing pagination, self-triggering Lambdas, string-built queries, missing authorization checks, disabled TLS verification or wildcard IAM - and anything of the same kind. Invasive data and infrastructure changes are in the same list: adding or changing a DynamoDB GSI or LSI, changing a table's keys, replacing a table, migrations that rewrite or lock large tables, deleting stateful resources. On a pull request a DynamoDB `Scan` or an invasive change is **Critical**, and other hazards are Critical on a runtime path (at least High elsewhere); in a document any of them is a Blocker. The one exception is the project's own word: when the repository's chosen instruction files expressly allow or require a `Scan` or an invasive change (a project that adds a GSI for each new access pattern, say), the review follows them instead of blocking blindly, and checks the change does what they ask. What one project's files allow is never carried over to another. Security hazards have no such exception.
 
 **Requirements are optional.** With them, the review centres on whether the
 decomposition satisfies the *entire* requirement and is consistent with the
@@ -200,14 +202,14 @@ only**, of exactly the commit that was reviewed (or the sync commit on top of it
 project whose merge method is not fast-forward - or an MR that is a draft, unapproved
 or waiting on a pipeline - is reviewed and described, and the job stops before
 merging. Access uses a token with the `api` scope from `GITLAB_TOKEN` or `prism config
-set gitlab_token` (also under Help); it is never written to a job record, a log, a card
+set gitlab_token` (also under Settings); it is never written to a job record, a log, a card
 or a command line. An authentication or permission error stops the job with GitLab's
 own message. Merge requests from forks are refused. The AWS CLI is not needed for
 GitLab (`prism doctor --repo <clone> --pr <id>` checks the token, project and MR).
 
 ## Protected branches need a person's approval
 PRISM never merges into `main` or `master` on its own, and neither into any branch
-added in **Help → Protected branches** (comma-separated names or patterns, such as
+added in **Settings → Protected branches** (comma-separated names or patterns, such as
 `staging, release/*`). Whatever the verdict, score or settings - auto-merge, queue and
 codegen requests included - the job asks a person to approve the merge and merges only
 on *Proceed*; with nobody to ask it is not merged. `main` and `master` are always
@@ -226,8 +228,8 @@ once; still without one, an impact of 8 or more counts as large.
 
 ## Notifications
 PRISM shows a desktop notification, with a short tone, when a review request is picked up
-(from the review queue or a command-line job) and when a job needs your input. **Help →
-Notifications…** turns them on or off and picks each event's tone (Prism, Refract,
+(from the review queue or a command-line job) and when a job needs your input. **Settings →
+Notifications** turns them on or off and picks each event's tone (Prism, Refract,
 Spectrum, Facet, Beacon, Lumen, Halo, Apex or none), with **▶ Play** to hear one first.
 
 ## Findings at a glance
@@ -262,7 +264,7 @@ change and opens the PR and speaks PRISM's small local protocol - called *codege
 below): when codegen opens a pull request it hands it to PRISM, PRISM reviews it, and on "request
 changes" the findings go back to codegen, which fixes the PR and resubmits - round
 after round, up to a ceiling - until PRISM approves and merges it. Off by
-default; turn it on in **Help → Code-generation integration**. The review itself is the
+default; turn it on in **Settings → Code-generation integration**. The review itself is the
 ordinary pipeline with every gate intact, local to this machine (loopback +
 token). See [`docs/CODEGEN_INTEGRATION.md`](docs/CODEGEN_INTEGRATION.md).
 
@@ -277,7 +279,7 @@ putting it on one guarded SQS FIFO queue. Every designated PRISM with the settin
 takes up to two requests at a time, as it has room, and runs each as an ordinary job.
 The key is handed out offline, and PRISM runs nothing that does not verify. A request leaves the queue only
 when its review has finished; closing PRISM hands unfinished ones back. Off by
-default; set it up in **Help → Reviews from the queue → Set up…**. PRISM ships only
+default; set it up in **Settings → Reviews from the queue → Set up…**. PRISM ships only
 this client side: the queue and the chat bot are provisioned in your own cloud
 account, outside this repo. The request contract they must follow, and what the
 queue must provide, is in [`docs/REVIEW_QUEUE.md`](docs/REVIEW_QUEUE.md).
@@ -608,7 +610,7 @@ running job notices within a second) and retries them (`prism retry`), and why
 the header tally can count both kinds. Nothing is written to your repositories.
 
 ## UI
-Screens behind one header (badge, live job tally with a desktop/CLI split on hover, CLI jobs, Help, back to the list):
+Screens behind one header (badge, live job tally with a desktop/CLI split on hover, CLI jobs, Settings, Help, back to the list):
 
 - **CLI jobs** - jobs started with `prism` (here or over ssh): status, stage, result,
   Stop and Retry. Click a job to read its live conversation in the app (or use
@@ -622,8 +624,14 @@ Screens behind one header (badge, live job tally with a desktop/CLI split on hov
 - **Job detail** - a one-line target header with `+ New job` and `Stop`, a progress bar, a
   compact Verdict + Impact row, the conditional reviewer-question panel, and
   the conversation console with an inline Clear.
-- **Help** - the user manual, rendered from `docs/MANUAL.md` into the app's own
-  palette, plus `Check for updates`.
+- **Settings** - everything this machine's PRISM is set up with, on one scrolling page:
+  your name and Google Chat webhooks, the GitLab token, protected branches, Jira and
+  Google Docs, the code-generation link, reviews from the queue, Notifications and default
+  models.
+- **Projects** - every project (folder, repositories, instruction files, job count); a
+  click shows its jobs, **Edit** or **+ New project** opens the project page.
+- **Help** - only the user manual (PRISM - User Manual), rendered from `docs/MANUAL.md`
+  into the app's own palette, plus `Check for updates`.
 
 The version sits quietly in the bottom-right corner and opens Help when
 clicked. The shipped theme is dark only - there is no
@@ -660,7 +668,7 @@ those commands as the reviewer and checks that it refuses.
 with.
 
 ## Google Chat notifications
-Optional and off by default. Paste a Google Chat webhook URL into **Help**
+Optional and off by default. Paste a Google Chat webhook URL into **Settings**
 and click **Save** - it's a machine-wide setting stored once in
 `~/.prism/config.json`, not a per-job option, and every job created from
 then on picks it up automatically. A card is posted only when the run
@@ -674,7 +682,7 @@ unreachable webhook is swallowed and logged as a warning, not a failure.
 Leave the field empty to turn it off - nothing else about PRISM changes.
 
 ## Document-review alerts
-The same, for document reviews, with a **separate webhook** in the same **Help** card
+The same, for document reviews, with a **separate webhook** in the same **Settings** card
 (`google_chat_docs_webhook_url`; `prism config set docs-webhook …`). When a document
 review finishes PRISM posts one compact card: the **owner** under the title, the
 decision as a flat icon (a tick: work may start; a cross: work may not start), the
@@ -691,7 +699,7 @@ The first time PRISM starts it asks for your name or username, once. It names th
 (`PRISM - Alex`) and signs what you run: the PR description (*Reviewed by: …*), the Google
 Chat cards, and the heading of each review in a document (*Review v2 · Architect · by Alex*),
 so every review is accountable to someone. It is stored as `username` in
-`~/.prism/config.json`, which an upgrade never touches; change it under **Help** or with
+`~/.prism/config.json`, which an upgrade never touches; change it under **Settings** or with
 `prism config set username`. Closing the box unanswered asks again next start, and reviews
 carry the computer's login name meanwhile.
 

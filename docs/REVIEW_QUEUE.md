@@ -22,7 +22,7 @@ them is in this repository. A typical setup:
 Each request is taken by exactly one PRISM that has room. It runs there as an
 ordinary job, the same as one started from the New job screen, with every gate
 in place. The finished-review cards go to the PR-review and document-review
-webhooks that machine has set in Help.
+webhooks that machine has set in Settings.
 
 ## What the queue must provide
 
@@ -61,7 +61,7 @@ Each message body is one signed **envelope** (below), sent with
 - A shared secret of at least 32 characters, for example
   `python3 -c "import secrets; print(secrets.token_urlsafe(48))"`.
 - The producer holds it (keep it in a secret store, never in source code or in
-  Chat). Give it to each PRISM user offline. In PRISM: **Help → Reviews from the
+  Chat). Give it to each PRISM user offline. In PRISM: **Settings → Reviews from the
   queue → Set up… → Signing key → Save**. It is stored in
   `~/.prism/queue-signing.key` (mode 0600), never in `config.json`, and is never
   shown again; the dialog shows only its fingerprint, the *key id*.
@@ -141,7 +141,7 @@ Each message body is one signed **envelope** (below), sent with
 | `owner` | `doc-review`: the person responsible for the document; defaults to `requested_by`. One of the two is required. |
 | `persona` | `doc-review`, optional: the reviewer roles, as in `prism docs --persona` (`ba`, `architect`, `qa`, combined with `+`). Default: all three. |
 | `jira_ids` | `doc-review`, optional: up to 10 Jira keys (`ABC-123`) read as the requirements. The taking PRISM reads them with its own read-only Jira token; a client without Jira set up hands the request back for one that has it. An invalid key deletes the request. |
-| `google_docs` | `doc-review`, optional: up to 10 Google Docs links (`https://docs.google.com/document/d/<id>/…`) or bare document ids, read as requirements next to any Jira tickets. Only Google Docs documents are accepted (no Sheets, Slides, Drive files or other addresses), and PRISM sends only the document id to the Google Docs API, never the link itself. Each link is kept exactly as given: one naming a tab (`?tab=t.…`) is read as that tab and the tabs under it, one without a tab as the whole document. The taking PRISM reads them read-only with its own Google sign-in (Help → Google Docs); a client that is not signed in hands the request back for one that is. A document it cannot open (not shared with that reviewer) fails the review with the reason. An invalid link deletes the request. |
+| `google_docs` | `doc-review`, optional: up to 10 Google Docs links (`https://docs.google.com/document/d/<id>/…`) or bare document ids, read as requirements next to any Jira tickets. Only Google Docs documents are accepted (no Sheets, Slides, Drive files or other addresses), and PRISM sends only the document id to the Google Docs API, never the link itself. Each link is kept exactly as given: one naming a tab (`?tab=t.…`) is read as that tab and the tabs under it, one without a tab as the whole document. The taking PRISM reads them read-only with its own Google sign-in (Settings → Google Docs); a client that is not signed in hands the request back for one that is. A document it cannot open (not shared with that reviewer) fails the review with the reason. An invalid link deletes the request. |
 | `chat_thread` | optional: the Chat thread the request came from (`spaces/<id>/threads/<id>`). The taking PRISM replies there with who picked it up, and posts the finished cards there. Anything else is ignored. |
 | `requested_by_id` | optional: the requester's Chat user (`users/<id>`), mentioned in that reply. Anything else is ignored. |
 

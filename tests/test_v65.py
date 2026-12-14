@@ -69,7 +69,7 @@ DOC_REPORT = """**Verdict:** ⚠️ Approve with comments
 """
 
 # v7.0 added "scale" (FR-X-6); every record still has every key.
-FINDING_KEYS = ("id", "kind", "category", "type", "description", "late_find", "persona",
+FINDING_KEYS = ("uid", "id", "kind", "category", "type", "description", "late_find", "persona",
                 "scale", "traceability")
 TRACE_KEYS = ("repo", "pull_request", "branch", "target_branch", "commit", "path", "line",
               "line_end", "section", "role")

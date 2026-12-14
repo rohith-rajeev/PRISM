@@ -29,7 +29,7 @@ code-generation tool ships.
 
 ## Turning it on
 
-**Help → Code-generation integration → "Accept reviews from a code-generation tool."** That is the whole
+**Settings → Code-generation integration → "Accept reviews from a code-generation tool."** That is the whole
 setup. It is saved in `~/.prism/config.json` under a `codegen` key:
 
 | Key | Default | Meaning |

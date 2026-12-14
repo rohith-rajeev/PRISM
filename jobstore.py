@@ -69,7 +69,12 @@ def spec_to_dict(spec):
     data = cli_jobs.spec_to_dict(spec)
     data.update(origin=getattr(spec, "origin", "manual") or "manual",
                 origin_ref=getattr(spec, "origin_ref", "") or "",
-                chat_thread=getattr(spec, "chat_thread", "") or "")
+                chat_thread=getattr(spec, "chat_thread", "") or "",
+                # The project (projects.py) and its instruction files at creation.
+                project_id=getattr(spec, "project_id", "") or "")
+    files = getattr(spec, "instruction_files", None)
+    if files is not None:
+        data["instruction_files"] = list(files)
     if getattr(spec, "kind", "pr") != "docs":
         data["kind"] = "pr"
     return data
@@ -85,6 +90,9 @@ def spec_from_dict(data):
         spec, origin=str(data.get("origin") or "manual"),
         origin_ref=str(data.get("origin_ref") or ""),
         chat_thread=str(data.get("chat_thread") or ""),
+        project_id=str(data.get("project_id") or ""),
+        instruction_files=(tuple(str(f) for f in data["instruction_files"] if isinstance(f, str))
+                           if isinstance(data.get("instruction_files"), list) else None),
         webhook_url=(config.get_docs_webhook_url() if docs else config.get_webhook_url())
         or None)
 

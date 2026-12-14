@@ -1,4 +1,4 @@
-"""Help → Reviews from the queue → Set up…: choosing the repositories there, and the
+"""Settings → Reviews from the queue → Set up…: choosing the repositories there, and the
 dialog's layout measured on a real Tk window (skipped when there is no display).
 
 Exists because the dialog once shipped with its status text drawn over its fields
