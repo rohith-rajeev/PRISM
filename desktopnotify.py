@@ -49,14 +49,14 @@ $app = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell
 """
 
 
-# The two events with a tone of their own (Help → Notifications, config.get_notifications).
+# The two events with a tone of their own (Settings → Notifications, config.get_notifications).
 EVENT_PICKED_UP = "picked_up"
 EVENT_NEEDS_INPUT = "needs_input"
 
 
 def enabled():
     """Off when the environment says so (tests) or the person turned PRISM's desktop
-    notifications off in Help → Notifications."""
+    notifications off in Settings → Notifications."""
     if os.environ.get(ENV_SWITCH, "1").strip().lower() in ("0", "false", "no", "off"):
         return False
     try:

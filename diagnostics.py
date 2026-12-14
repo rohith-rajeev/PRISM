@@ -197,7 +197,7 @@ def _check_gitlab(info, pr, deep):
     if not token:
         return [Check("GitLab token", FAIL, "not set",
                       "Set GITLAB_TOKEN, or save one with `prism config set gitlab_token "
-                      "<token>` (or under Help in the desktop app). It needs the api scope to "
+                      "<token>` (or under Settings in the desktop app). It needs the api scope to "
                       "read, describe and merge merge requests.")]
     checks = [Check("GitLab token", OK, f"set ({GL.mask(token)})")]
     if not deep or not base:

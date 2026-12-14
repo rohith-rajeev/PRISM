@@ -49,6 +49,7 @@ import folderpicker  # noqa: E402
 import prism_cli as PC  # noqa: E402
 import jobs as J  # noqa: E402
 import docreview as DR  # noqa: E402
+import projects as PJ  # noqa: E402
 import glance as GL_  # noqa: E402
 import jobid as JID  # noqa: E402
 import gitlab as GL  # noqa: E402
@@ -64,8 +65,9 @@ MANUAL_PATH = TOOL_DIR / "docs" / "MANUAL.md"
 # Pre-selected so a first-time user gets a working run without having to
 # know which of the listed models to pick. Still just a starting point -
 # set_custom() lets the picker show it before the real list has even loaded,
-# and any model in that list remains one click away.
-DEFAULT_MODEL = "opencode/big-pickle"
+# and any model in that list remains one click away. (Kept in config.py, which the
+# queue and the job manager read it from too.)
+DEFAULT_MODEL = CFG.DEFAULT_MODEL
 
 
 def load_manual():
@@ -91,6 +93,22 @@ PAL = {
     "good_bg": "#123B2F", "bad_bg": "#3B1218",
     "badge_bg": "#1E3A5F", "badge_fg": "#7FB0FF",
 }
+
+
+# A few repaint workarounds are for macOS's Tk alone (see PrismApp._settle_jobs_list).
+IS_MAC = sys.platform == "darwin"
+WHEEL_SEQS = ("<MouseWheel>", "<Button-4>", "<Button-5>")
+
+
+def wheel_step(event):
+    """-1 (up) or 1 (down) for a wheel event from any platform: <MouseWheel> carries a
+    delta (+-120 per notch on Windows and X11 in Tk 9, small numbers on macOS), X11 in
+    Tk 8.6 sends Button-4 (up) and Button-5 (down)."""
+    if getattr(event, "num", None) == 4:
+        return -1
+    if getattr(event, "num", None) == 5:
+        return 1
+    return -1 if (getattr(event, "delta", 0) or 0) > 0 else 1
 
 
 def _pt(n):
@@ -370,10 +388,13 @@ class RoundedCard(tk.Frame):
 def gui_default_model():
     """The model the New-job forms start on: `gui.model` in ~/.prism/config.json, else
     PRISM's built-in default. (Queue jobs use `queue.model`, the CLI `cli.model`.)"""
-    try:
-        return CFG.get_gui()["model"] or DEFAULT_MODEL
-    except Exception:  # noqa: BLE001 - an unreadable file must not stop the window opening
-        return DEFAULT_MODEL
+    return CFG.default_model()
+
+
+def default_model_label():
+    """What a model picker shows with no model picked: the default, by name - "Default
+    model" alone left people guessing which model a job would run on."""
+    return f"Default model ({gui_default_model()})"
 
 
 def saved_persona():
@@ -417,6 +438,8 @@ class RoundedButton(tk.Canvas):
         self.bind("<Button-1>", self._click)
 
     def set_text(self, text):
+        if text == self._text:
+            return
         self._text = text
         self._draw()
 
@@ -454,6 +477,8 @@ class RoundedButton(tk.Canvas):
             return text
 
     def set_enabled(self, enabled):
+        if enabled == self._enabled:
+            return
         self._enabled = enabled
         self._draw()
 
@@ -637,6 +662,12 @@ class StatusPill(tk.Canvas):
         self.bind("<Configure>", lambda _e: self._draw())
 
     def set(self, text, color_key="muted", spin=False):
+        # Called on every job event: redrawing (and re-measuring) an unchanged pill
+        # is visible as flicker in the header on Linux.
+        if (text, color_key, spin, PAL[color_key]) == (
+                self._text, getattr(self, "_color_key", None),
+                getattr(self, "_spin", False), self._color):
+            return
         self._text = text
         self._color_key = color_key
         self._color = PAL[color_key]
@@ -950,14 +981,15 @@ class FindingsGlance(tk.Frame):
 
     A finished review's findings grouped by severity (Blocker, Major... or Critical,
     High...), each one a line with a coloured status icon - open, partly resolved,
-    resolved, withdrawn - and its id and kind. Hover a line for the finding itself;
+    resolved, withdrawn - then its ID and kind, "[P-AC2DF] Scalability". Hover a line for
+    the finding itself;
     click it to find it in the output. A document review gets a selector on top for
     the reviewer role whose findings are shown. Hidden while there is nothing to show,
     so OUTPUT keeps its whole width for a running or a clean job.
     """
 
-    SHARE = 0.09            # of the output section's width
-    MIN_W, MAX_W = 120, 200
+    SHARE = 0.12            # of the output section's width
+    MIN_W, MAX_W = 150, 240
     # One dot, coloured by status: the glyphs every platform font has (a tick or a
     # half-filled circle is a box on some Linux fonts).
     ICONS = {GL_.OPEN: ("●", "bad"), GL_.PARTIAL: ("●", "warn"),
@@ -1050,20 +1082,15 @@ class FindingsGlance(tk.Frame):
                 self._lines[line] = it
                 t.insert("end", glyph + " ", "st-" + it["status"])
                 done = it["status"] in (GL_.RESOLVED, GL_.WITHDRAWN)
-                t.insert("end", it["id"], "done" if done else "id")
-                label = it["type"] or self._words(it["description"])
-                if label:
-                    t.insert("end", " " + label, "kind")
+                # "[P-AC2DF] Scalability": the finding's own ID, then what kind it is.
+                tag, _sp, kind = GL_.label(it).partition(" ")
+                t.insert("end", tag, "done" if done else "id")
+                if kind:
+                    t.insert("end", " " + kind, "kind")
                 t.insert("end", "\n")
         if first:
             t.insert("end", "No findings.", "kind")
         t.config(state="disabled")
-
-    @staticmethod
-    def _words(text, limit=14):
-        """A few words of a finding with no kind label (an earlier, resolved one)."""
-        text = " ".join((text or "").split())
-        return text if len(text) <= limit else text[:limit].rstrip() + "…"
 
     # ----- hover and click -----
     def _item_at(self, event):
@@ -1080,8 +1107,10 @@ class FindingsGlance(tk.Frame):
         if self._tip is not None and self._tip[0] is it:
             return
         self._hide_tip()
-        words = (f"{it['id']} · {GL_.TITLES.get(it['category'], it['category'].title())}"
-                 f" · {self.STATUS_WORDS[it['status']]}")
+        words = (f"{it.get('uid') or it['id']} · "
+                 f"{GL_.TITLES.get(it['category'], it['category'].title())}"
+                 f" · {self.STATUS_WORDS[it['status']]}"
+                 + (f"  ({it['id']})" if it.get("uid") and it["id"] else ""))
         body = it["description"] or ""
         if len(body) > 360:
             body = body[:357].rstrip() + "…"
@@ -1216,7 +1245,7 @@ class NamePrompt(tk.Toplevel):
                              "run with it - on the PR description, the Google Chat cards and "
                              "the document review comments - so a review can be traced to "
                              "who ran it.\n\nEnter your name or username. You are asked "
-                             "once; change it any time under Help.",
+                             "once; change it any time under Settings.",
                  font=FONT_S, bg=PAL["card"], fg=PAL["text"], justify="left", anchor="w",
                  wraplength=430).pack(fill="x")
         self.var = tk.StringVar(value=suggestion)
@@ -1321,7 +1350,7 @@ def queue_clones(detected, be_name, fe_name):
 
 
 class QueueSetupDialog(tk.Toplevel):
-    """Help → Reviews from the queue → Set up…: the queue, the signing key and the
+    """Settings → Reviews from the queue → Set up…: the queue, the signing key and the
     repositories requests run in. Each part saves on its own; closing keeps them."""
 
     def __init__(self, parent, app):
@@ -1467,7 +1496,7 @@ class QueueSetupDialog(tk.Toplevel):
         merge_row.pack(side="right")
         Tooltip(merge_row, lambda: "Merge approved pull requests from the queue (off: review "
                                    "only). A merge into main, master or another protected "
-                                   "branch (Help → Protected branches) always waits for you "
+                                   "branch (Settings → Protected branches) always waits for you "
                                    "to approve it.")
         self.note = tk.Label(inner, text="", font=FONT_XS, bg=PAL["card"], fg=PAL["muted"],
                              anchor="w", justify="left", wraplength=560)
@@ -1540,7 +1569,7 @@ class QueueSetupDialog(tk.Toplevel):
         if not var.get() and not other.get():
             var.set(True)          # at least one kind; to take none, untick the queue itself
             self._say("⚠ Keep at least one kind ticked. To take nothing, untick Take reviews "
-                      "from the queue in Help.", "bad")
+                      "from the queue in Settings.", "bad")
             return
         CFG.set_queue(**{key: bool(var.get())})
         self._say("")
@@ -1692,9 +1721,10 @@ class QueueSetupDialog(tk.Toplevel):
             self._check = ""
 
 
-class NotificationsDialog(tk.Toplevel):
-    """Help → Notifications…: PRISM's desktop notifications on or off, and the tone for
-    each event that makes one (tones.py). Every change is saved at once."""
+class NotificationsPanel(tk.Frame):
+    """Settings → Notifications, a card on the page (it used to be a dialog of its own):
+    PRISM's desktop notifications on or off, and the tone for each event that makes one
+    (tones.py). Every change is saved at once."""
 
     EVENTS = (("picked_up_tone", "Request picked up",
                "A review request taken from the review queue, or a job started from the "
@@ -1703,28 +1733,25 @@ class NotificationsDialog(tk.Toplevel):
                "An approval to merge, a merge conflict or a question from the reviewer."))
 
     def __init__(self, parent):
-        super().__init__(parent)
-        self.withdraw()
-        self.title("Notifications")
-        self.configure(bg=PAL["page"])
-        self.resizable(False, False)
-        self.transient(parent)
+        super().__init__(parent, bg=PAL["card"])
         settings = CFG.get_notifications()
-        card = RoundedCard(self, outline_key="accent")
-        card.pack(fill="both", expand=True, padx=10, pady=10)
-        inner = card.inner
-        inner.config(padx=18, pady=14)
-        tk.Label(inner, text="Notifications", font=(_FAMILY, _pt(12), "bold"),
-                 bg=PAL["card"], fg=PAL["text"], anchor="w").pack(fill="x", pady=(0, 4))
+        inner = self
+        tk.Label(inner, text="Notifications", font=FONT_B, bg=PAL["card"], fg=PAL["text"],
+                 anchor="w").pack(fill="x")
         tk.Label(inner, text="PRISM tells you on the desktop when a review request is picked "
                              "up and when a job needs your input, each with a short tone of "
                              "its own. Turned off, PRISM shows no notification and plays no "
                              "tone; jobs still wait in PRISM for your answer.",
-                 font=FONT_S, bg=PAL["card"], fg=PAL["muted"], justify="left", anchor="w",
-                 wraplength=520).pack(fill="x")
+                 font=FONT_XS, bg=PAL["card"], fg=PAL["muted"], justify="left", anchor="w",
+                 wraplength=860).pack(fill="x", pady=(0, 6))
+        top = tk.Frame(inner, bg=PAL["card"])
+        top.pack(fill="x")
         self.enabled_var = tk.BooleanVar(value=settings["enabled"])
-        CheckRow(inner, "Show desktop notifications from PRISM", self.enabled_var,
-                 on_change=self._toggle).pack(anchor="w", pady=(12, 4))
+        CheckRow(top, "Show desktop notifications from PRISM", self.enabled_var,
+                 on_change=self._toggle).pack(side="left")
+        self.test_btn = RoundedButton(top, text="Send a test", height=26, width=110,
+                                      font=FONT_S, style="outline", command=self._test)
+        self.test_btn.pack(side="right")
         grid = tk.Frame(inner, bg=PAL["card"])
         grid.pack(fill="x", pady=(4, 0))
         grid.columnconfigure(3, weight=1)
@@ -1732,41 +1759,29 @@ class NotificationsDialog(tk.Toplevel):
         self.pickers = {}
         for r, (key, label, what) in enumerate(self.EVENTS):
             tk.Label(grid, text=label, font=FONT_S, bg=PAL["card"], fg=PAL["text"],
-                     width=18, anchor="w").grid(row=2 * r, column=0, sticky="w", pady=(6, 0))
+                     width=18, anchor="w").grid(row=r, column=0, sticky="w", pady=(4, 0))
             picker = ChoicePicker(grid, choices, title=label.upper() + " - TONE",
                                   field_width=170,
                                   on_change=lambda k, key=key: self._save_tone(key, k))
             picker.set(settings[key])
-            picker.grid(row=2 * r, column=1, sticky="w", pady=(6, 0))
+            picker.grid(row=r, column=1, sticky="w", pady=(4, 0))
             play = tk.Label(grid, text="▶  Play", font=FONT_S, bg=PAL["card"],
                             fg=PAL["accent_text"], cursor="hand2", padx=10)
-            play.grid(row=2 * r, column=2, sticky="w", pady=(6, 0))
+            play.grid(row=r, column=2, sticky="w", pady=(4, 0))
             play.bind("<Button-1>", lambda _e, p=picker: self._play(p.get()))
             tk.Label(grid, text=what, font=FONT_XS, bg=PAL["card"], fg=PAL["muted"],
-                     anchor="w", justify="left", wraplength=340).grid(
-                row=2 * r + 1, column=1, columnspan=3, sticky="w")
+                     anchor="w", justify="left").grid(row=r, column=3, sticky="w",
+                                                      pady=(4, 0))
             self.pickers[key] = picker
         self.note = tk.Label(inner, text="", font=FONT_XS, bg=PAL["card"], fg=PAL["muted"],
-                             anchor="w", justify="left", wraplength=520)
-        self.note.pack(fill="x", pady=(12, 0))
-        row = tk.Frame(inner, bg=PAL["card"])
-        row.pack(fill="x", pady=(8, 0))
-        RoundedButton(row, text="Close", height=32, width=100, font=FONT_B,
-                      style="primary", command=self.destroy).pack(side="right")
-        self.test_btn = RoundedButton(row, text="Send a test", height=32, width=130,
-                                      font=FONT_B, command=self._test)
-        self.test_btn.pack(side="right", padx=(0, 8))
-        self.bind("<Escape>", lambda _e: self.destroy())
+                             anchor="w", justify="left", wraplength=860)
+        self.note.pack(fill="x", pady=(6, 0))
         self.bind("<Destroy>", self._on_destroy, add="+")
         self._refresh()
-        self.update_idletasks()
-        try:
-            x = parent.winfo_rootx() + (parent.winfo_width() - self.winfo_reqwidth()) // 2
-            y = parent.winfo_rooty() + (parent.winfo_height() - self.winfo_reqheight()) // 3
-        except Exception:  # noqa: BLE001
-            x = y = 200
-        self.geometry(f"+{max(0, x)}+{max(0, y)}")
-        self.deiconify()
+
+    def close_pickers(self):
+        for picker in self.pickers.values():
+            picker.close()
 
     def _on_destroy(self, event):
         if event.widget is self:
@@ -1816,7 +1831,7 @@ class NotificationsDialog(tk.Toplevel):
 
 
 class JiraDialog(tk.Toplevel):
-    """Help → Jira → Set up…: where Jira is and the token PRISM reads it with.
+    """Settings → Jira → Set up…: where Jira is and the token PRISM reads it with.
 
     PRISM only ever reads from Jira (jiraread.py issues GET requests and nothing else);
     a token of an account that can only browse the project is all it needs.
@@ -1938,7 +1953,7 @@ class JiraDialog(tk.Toplevel):
 
 
 class GDocsDialog(tk.Toplevel):
-    """Help → Google Docs…: the sign-in app and the Google account PRISM reads with.
+    """Settings → Google Docs…: the sign-in app and the Google account PRISM reads with.
 
     Read-only: PRISM asks Google for documents.readonly and nothing that can write, and
     refuses a sign-in that comes back with more (gdocs.py). The sign-in itself happens
@@ -2145,6 +2160,11 @@ def show_warning(parent, title, message):
     Dialog(parent, title, message, confirm=None, cancel="OK", tone="warn")
 
 
+def show_info(parent, title, message):
+    """Themed note: something done, nothing wrong."""
+    Dialog(parent, title, message, confirm=None, cancel="OK", tone="accent")
+
+
 class ThinScrollbar(tk.Canvas):
     """Slim scrollbar drawn in the app's palette.
 
@@ -2228,26 +2248,38 @@ class ScrollFrame(tk.Frame):
     """Scrollable container in pure Tk (canvas + inner frame + scrollbar).
 
     Extracted from Picker.open(), which has used this shape for its popup all
-    along. One difference: a popup binds the wheel to its transient Toplevel,
-    whereas an embedded list must bind to its own canvas or it would steal
-    wheel events from the whole window.
+    along. The wheel reaches it through PrismApp._route_wheel, wherever the pointer is
+    inside it: on Linux a wheel event goes to the widget under the pointer - a row's
+    label or button, not the canvas - so a binding on the canvas alone scrolled only
+    over the gaps between rows and the list seemed to freeze.
     """
 
     def __init__(self, parent, bg_key="page"):
         super().__init__(parent, bg=PAL[bg_key])
         self._bg = bg_key
-        self.canvas = tk.Canvas(self, bg=PAL[bg_key], highlightthickness=0, bd=0)
+        # A fixed step in pixels: the default (a tenth of the visible height) makes the
+        # wheel jump a different distance on every window size.
+        self.canvas = tk.Canvas(self, bg=PAL[bg_key], highlightthickness=0, bd=0,
+                                yscrollincrement=20)
         self.scroll = ThinScrollbar(self, command=self.canvas.yview, bg_key=bg_key)
         self.canvas.configure(yscrollcommand=self.scroll.set)
         self.canvas.pack(side="left", fill="both", expand=True)
         self.inner = tk.Frame(self.canvas, bg=PAL[bg_key])
-        self._win = self.canvas.create_window((0, 0), window=self.inner, anchor="nw")
+        # Hidden until the canvas is first on screen: Tk maps a canvas's embedded
+        # window - and every widget in it - even while the canvas itself is hidden, so
+        # a form on a screen not yet shown cost a window-system map per widget at start.
+        self._win = self.canvas.create_window((0, 0), window=self.inner, anchor="nw",
+                                              state="hidden")
         self.canvas.bind("<Configure>",
                          lambda e: self.canvas.itemconfig(self._win, width=e.width))
+        self.canvas.bind("<Map>", self._shown, add="+")
         self.inner.bind("<Configure>", self._resized)
-        for seq in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
-            for w in (self.canvas, self.inner):
-                w.bind(seq, self._wheel)
+        self._wheel_target = self._wheel
+
+    def _shown(self, _e=None):
+        if self.canvas.itemcget(self._win, "state") == "hidden":
+            self.canvas.itemconfig(self._win, state="normal")
+            self.after_idle(self.resize_content)
 
     def resize_content(self):
         """Apply the inner frame's width and refresh the scroll region.
@@ -2271,8 +2303,45 @@ class ScrollFrame(tk.Frame):
             self.scroll.pack_forget()
 
     def _wheel(self, e):
-        step = -1 if (getattr(e, "delta", 0) > 0 or e.num == 4) else 1
-        self.canvas.yview_scroll(step, "units")
+        # Nothing to scroll (the content fits): leave the view where it is, or the
+        # content would drift up by a step and back.
+        if self.canvas.yview() == (0.0, 1.0):
+            return
+        self.canvas.yview_scroll(wheel_step(e) * 3, "units")
+
+
+class ProjectRow(RoundedCard):
+    """One project in the projects list: its name, layout and repositories, its
+    instruction files and how many jobs it has. A click opens its jobs."""
+
+    def __init__(self, parent, project, total, active, on_open, on_edit, current=False):
+        super().__init__(parent)
+        inner = self.inner
+        inner.config(padx=12, pady=8)
+        inner.columnconfigure(1, weight=1)
+        dot = tk.Canvas(inner, width=14, height=14, highlightthickness=0, bd=0,
+                        bg=PAL["card"])
+        dot.create_oval(2, 2, 12, 12, fill=PAL["accent" if current else "border"],
+                        outline="")
+        dot.grid(row=0, column=0, rowspan=2, padx=(0, 10))
+        title = tk.Label(inner, text=project["name"], font=FONT_B, bg=PAL["card"],
+                         fg=PAL["text"], anchor="w", cursor="hand2")
+        title.grid(row=0, column=1, sticky="w")
+        files = project["instruction_files"]
+        shown = ", ".join(files[:4]) + (f" +{len(files) - 4}" if len(files) > 4 else "")
+        sub = tk.Label(inner, text=f"{PJ.summary(project)}  ·  instruction files: "
+                                   f"{shown or 'none'}",
+                       font=FONT_XS, bg=PAL["card"], fg=PAL["muted"], anchor="w",
+                       cursor="hand2")
+        sub.grid(row=1, column=1, sticky="w")
+        jobs = _plural(total, "job") + (f" · {active} running" if active else "")
+        tk.Label(inner, text=jobs, font=FONT_S, bg=PAL["card"], fg=PAL["muted"],
+                 anchor="e").grid(row=0, column=2, rowspan=2, padx=(10, 10))
+        RoundedButton(inner, text="Edit", style="outline", height=26, width=70,
+                      font=FONT_XS, command=lambda: on_edit(project)).grid(
+            row=0, column=3, rowspan=2)
+        for w in (inner, title, sub, dot):
+            w.bind("<Button-1>", lambda _e: on_open(project["id"]))
 
 
 class JobRow(RoundedCard):
@@ -2338,20 +2407,14 @@ class JobRow(RoundedCard):
         _spinner(self.dot, 7, 7, 5, frame, PAL[self._dot_colour])
 
     def refresh(self):
+        """Bring the row up to date with its job - and touch nothing when nothing on it
+        changed. This runs on every job event (a token count included, several a
+        second while a review runs) and on a timer; reconfiguring every label and
+        redrawing the dot and buttons each time is what made the list flash on Linux."""
         job = self.job
         colour = {J.RUNNING: "accent", J.NEEDS_INPUT: "warn", J.QUEUED: "muted",
                   J.STOPPING: "warn", J.STOPPED: "muted", J.ERROR: "bad",
                   J.DONE: "good"}.get(job.status, "muted")
-        self.dot.delete("all")
-        self.dot.config(bg=PAL["card"])
-        # Spin only while genuinely working - a job waiting on the user is not
-        # making progress and should not pretend to be.
-        self._spin = job.status in (J.RUNNING, J.STOPPING)
-        self._dot_colour = colour
-        if self._spin:
-            _spinner(self.dot, 7, 7, 5, getattr(self, "_frame", 0), PAL[colour])
-        else:
-            self.dot.create_oval(3, 3, 12, 12, fill=PAL[colour], outline="")
         label = {J.NEEDS_INPUT: "Needs input", J.QUEUED: "Queued",
                  J.RUNNING: "Running…", J.STOPPING: "Stopping…",
                  J.STOPPED: "Stopped", J.ERROR: "Error",
@@ -2362,35 +2425,60 @@ class JobRow(RoundedCard):
             label = "Pushed ✓"
         elif job.status == J.DONE and (job.result or {}).get("committed") is True:
             label = "Committed ✓"
-        # The label can change on a retry (another reviewer role names a new one).
-        self.title.config(text=job.label)
-        self.sub.config(text="  ·  ".join(filter(None, [
+        sub = "  ·  ".join(filter(None, [
             label, f"job ID {job.job_id}", job.branches,
             f"by {job.author}" if job.author else "", job.spec.summary_bits(),
-            job.executed_ago()])))
-        if job.verdict_raw:
+            job.executed_ago()]))
+        total = (job.tokens or {}).get("total")
+        spin = job.status in (J.RUNNING, J.STOPPING)
+        state = (job.status, colour, PAL["card"], PAL[colour], job.label, sub,
+                 job.verdict_raw, job.verdict_key, job.impact, total,
+                 job.is_terminal, job.is_active)
+        if state == getattr(self, "_state", None):
+            return
+        old = getattr(self, "_state", None) or (None,) * len(state)
+        self._state = state
+        # Spin only while genuinely working - a job waiting on the user is not
+        # making progress and should not pretend to be.
+        self._spin = spin
+        self._dot_colour = colour
+        if old[:4] != state[:4]:
+            self.dot.delete("all")
+            self.dot.config(bg=PAL["card"])
+            if spin:
+                _spinner(self.dot, 7, 7, 5, getattr(self, "_frame", 0), PAL[colour])
+            else:
+                self.dot.create_oval(3, 3, 12, 12, fill=PAL[colour], outline="")
+        # The label can change on a retry (another reviewer role names a new one).
+        if old[4] != job.label:
+            self.title.config(text=job.label)
+        if old[5] != sub:
+            self.sub.config(text=sub)
+        if job.verdict_raw and old[6:8] != state[6:8]:
             self.verdict.config(text=job.verdict_raw[:26],
                                 fg=PAL[_verdict_colour(job.verdict_key)])
         # Same treatment as the detail card: score plus a severity icon. The
         # agent's reason is a free-text clause and would be truncated to noise.
-        m = _IMPACT_RE.search(job.impact or "")
-        if m:
-            icon, colour = _impact_style(m.group(1), m.group(2))
-            self.impact.config(text=f"{icon} {m.group(1)}/{m.group(2)}".strip(),
-                               fg=PAL[colour])
-        else:
-            self.impact.config(text="", fg=PAL["muted"])
-        total = (job.tokens or {}).get("total")
-        self.tokens_lbl.config(text=f"⛃ {_format_tokens(total)}" if total else "")
-        if job.is_terminal:
-            self.stop_btn.set_text("↻ Retry")
-            self.stop_btn.set_command(lambda: self._on_retry(job.id))
-            self.stop_btn.set_enabled(True)
-        else:
-            self.stop_btn.set_text("Stop")
-            self.stop_btn.set_command(lambda: self._on_stop(job.id))
-            self.stop_btn.set_enabled(job.is_active)
-        self.del_btn.set_enabled(True)
+        if old[8] != job.impact or old[2] != state[2]:
+            m = _IMPACT_RE.search(job.impact or "")
+            if m:
+                icon, icolour = _impact_style(m.group(1), m.group(2))
+                self.impact.config(text=f"{icon} {m.group(1)}/{m.group(2)}".strip(),
+                                   fg=PAL[icolour])
+            else:
+                self.impact.config(text="", fg=PAL["muted"])
+        if old[9] != total:
+            self.tokens_lbl.config(text=f"⛃ {_format_tokens(total)}" if total else "")
+        if old[10:12] != state[10:12] or old[2] != state[2]:
+            if job.is_terminal:
+                self.stop_btn.set_text("↻ Retry")
+                self.stop_btn.set_command(lambda: self._on_retry(job.id))
+                self.stop_btn.set_enabled(True)
+            else:
+                self.stop_btn.set_text("Stop")
+                self.stop_btn.set_command(lambda: self._on_stop(job.id))
+                self.stop_btn.set_enabled(job.is_active)
+            self.del_btn.set_enabled(True)
 
 
 class Tooltip:
@@ -2618,7 +2706,8 @@ class Picker(tk.Frame):
         self._popup = None
         self._outside_funcid = None
         self._render_job = None
-        self.field = RoundedButton(self, text=empty_label + "  ▾", command=self.toggle,
+        first = empty_label() if callable(empty_label) else empty_label
+        self.field = RoundedButton(self, text=first + "  ▾", command=self.toggle,
                                    style="field", height=field_height,
                                    font=FONT, anchor="w",
                                    width=field_width or field_chars * 8)
@@ -2649,7 +2738,8 @@ class Picker(tk.Frame):
         self._refresh_field()
 
     def _refresh_field(self):
-        label = self._display_fn(self._value) if self._value else self._empty_label
+        empty = self._empty_label() if callable(self._empty_label) else self._empty_label
+        label = self._display_fn(self._value) if self._value else empty
         self.field.set_text(f"{label}  ▾")
 
     # ----- popup -----
@@ -3508,13 +3598,13 @@ class DocReviewForm(tk.Frame):
         RoundedButton(rrow, text="Browse", command=self._browse_requirements,
                       style="outline", height=30, width=90, font=FONT_S).pack(side="left")
         # Or (and) Jira tickets: either is enough. PRISM reads them read-only when the
-        # job starts (jiraread.py); the address and token are set in Help → Jira.
+        # job starts (jiraread.py); the address and token are set in Settings → Jira.
         jrow = tk.Frame(ri, bg=PAL["card"])
         jrow.pack(fill="x", pady=(6, 0))
         lab(jrow, "Jira ID").pack(side="left", padx=(0, 8))
         self.jira_var = tk.StringVar(value="")
         entry(jrow, self.jira_var, mono=True).pack(side="left", fill="x", expand=True, ipady=3)
-        # And Google Docs links, read read-only the same way (gdocs.py; Help → Google Docs).
+        # And Google Docs links, read read-only the same way (gdocs.py; Settings → Google Docs).
         grow = tk.Frame(ri, bg=PAL["card"])
         grow.pack(fill="x", pady=(6, 0))
         lab(grow, "Google Docs").pack(side="left", padx=(0, 8))
@@ -3564,7 +3654,7 @@ class DocReviewForm(tk.Frame):
             self.scrutiny_btns[key] = btn
         self.scrutiny_hint = self._hint_label(mi, "", pady=(4, 6))
         self._set_persona(saved_persona())
-        self.model_picker = Picker(mi, title="SELECT MODEL", empty_label="Default model",
+        self.model_picker = Picker(mi, title="SELECT MODEL", empty_label=default_model_label,
                                    group_key=None, empty_hint="Loading models…")
         self.model_picker.pack(fill="x", pady=(0, 4))
         self.model_picker.set_custom(gui_default_model())
@@ -3961,6 +4051,9 @@ class DocReviewForm(tk.Frame):
                 fe = next(n for n in names if n != be)
             if fe and not be and len(names) == 2:
                 be = next(n for n in names if n != fe)
+            # The project's own mapping wins over the guess.
+            be = self._project_role("BE", names) or be
+            fe = self._project_role("FE", names) or fe
             if be:
                 self.cards["BE"]["picker"].set_custom(be)
             if fe:
@@ -4080,12 +4173,13 @@ class DocReviewForm(tk.Frame):
             project_dir=proj if Path(proj).is_dir() else "", targets=tuple(targets),
             requirements_path=self.req_var.get().strip(), persona=self.persona_var.get(),
             scrutiny=DR.normalise_scrutiny(self.scrutiny),
+            project_id=(getattr(self.app, "current_project", None) or {}).get("id", ""),
             jira_ids=JIRA.valid_ids(self.jira_var.get()),
             gdoc_ids=GDOCS.valid_ids(self.gdocs_var.get()),
             model=self.model_picker.get() or None,
             do_commit=self.commit_var.get(), do_push=self.push_var.get(),
             dry_run=self.dry_var.get(),
-            # Read now, like the pull-request webhook: saving either in Help takes
+            # Read now, like the pull-request webhook: saving either in Settings takes
             # effect on the next job without a restart.
             webhook_url=CFG.get_docs_webhook_url() or None,
             reviewer=CFG.effective_username(),
@@ -4121,6 +4215,38 @@ class DocReviewForm(tk.Frame):
         if hint is not None:
             self.model_picker.set_empty_hint(hint)
 
+    def apply_project(self, project):
+        """Start from a project's folder, repositories and document-review defaults
+        (projects.py). Everything stays editable for this one review."""
+        self.project = project
+        d = project["defaults"]
+        self.project_roles = (project["folder"], {r["role"]: r["name"]
+                                                  for r in project["repos"]})
+        if self.proj_var.get().strip() != project["folder"]:
+            self.proj_var.set(project["folder"])
+        self.refresh_detection()
+        self._set_persona(d.get("doc_persona") or saved_persona())
+        scrutiny = d.get("doc_scrutiny")
+        self.scrutiny = {k: DR.scrutiny_of(scrutiny if scrutiny is not None else
+                                           saved_scrutiny(), k)
+                         for k in DR.COMPREHENSIVE_ORDER}
+        self._refresh_scrutiny()
+        self.model_picker.set_custom(d.get("doc_model") or gui_default_model())
+        self.req_var.set(d.get("doc_requirements") or "")
+        self.commit_var.set(d.get("doc_commit", True))
+        self.push_var.set(d.get("doc_push", True))
+        self.dry_var.set(d.get("doc_dry_run", False))
+        self._sync_stages()
+        self.instr_text.delete("1.0", "end")
+        self.instr_text.insert("1.0", d.get("doc_custom_instructions") or "")
+
+    def _project_role(self, role, names):
+        """The clone the project says is `role`, when the folder is the project's."""
+        folder, roles = getattr(self, "project_roles", ("", {}))
+        name = roles.get(role, "")
+        return name if folder and self.proj_var.get().strip() == folder and name in names \
+            else ""
+
 
 class App(tk.Tk):
     """Controller. Owns the jobs, the queue pump, and four sibling screens.
@@ -4131,6 +4257,11 @@ class App(tk.Tk):
 
     def __init__(self):
         super().__init__(className="prism")
+        # Built hidden, shown once complete: a window mapped while its hundreds of
+        # widgets are still being added has the display (and on X11 the window manager)
+        # lay out and draw every intermediate state - slow, flickering, and on some
+        # Linux desktops a wait for the window manager that can stall start-up.
+        self.withdraw()
         _resolve_fonts()          # before any widget is built
         self.title("PRISM")
         self.geometry("1020x900")
@@ -4142,13 +4273,16 @@ class App(tk.Tk):
         self.job_store = JS.JobStore()
         self.manager = J.JobManager(self.log_q, on_outcome=self._on_job_outcome,
                                     store=self.job_store)
+        # A job with no model of its own (from the queue, codegen, or a Retry on "Default
+        # model") runs on the default model, named - not the engine's unnamed one.
+        self.manager.default_model = CFG.default_model
         self._restore_jobs()
         self._flushed_at = 0.0
         self._disk_searched = ""
         self.codegen = None             # codegen bridge; only exists while enabled
         self._codegen_events = collections.deque(maxlen=20)
         # Reviews from the shared queue. Always built, but idle - no AWS call is made -
-        # until it is turned on in Help with a queue ARN, a signing key and clones.
+        # until it is turned on in Settings with a queue ARN, a signing key and clones.
         self.review_queue = RQ.QueueConsumer()
         self._queue_status_at = 0.0
         self._queue_check = ""          # result of the last "Check access"
@@ -4174,6 +4308,9 @@ class App(tk.Tk):
         self._verdict_key = ""
         self._drain_job = None
         self._build()
+        self.deiconify()
+        # The screen showing is laid out once, now that it is on the screen.
+        self.after_idle(lambda: self.screen is not None and self._repaint(self.screen))
         self._apply_window_title()
         self._apply_codegen_settings()
         self.review_queue.start()
@@ -4245,9 +4382,17 @@ class App(tk.Tk):
         self.help_btn = RoundedButton(h, text="?  Help", style="outline", height=30,
                                       width=92, font=FONT_S, command=self.show_help)
         self.help_btn.pack(side="right", padx=(0, 10))
+        self.settings_btn = RoundedButton(h, text="Settings", style="outline", height=30,
+                                          width=96, font=FONT_S, command=self.show_settings)
+        self.settings_btn.pack(side="right", padx=(0, 10))
         self.cli_btn = RoundedButton(h, text="CLI jobs", style="outline", height=30,
                                      width=110, font=FONT_S, command=self.show_cli)
         self.cli_btn.pack(side="right", padx=(0, 10))
+        # Projects: the level above jobs (projects.py).
+        self.projects_btn = RoundedButton(h, text="Projects", style="outline", height=30,
+                                          width=100, font=FONT_S,
+                                          command=self.show_projects)
+        self.projects_btn.pack(side="right", padx=(0, 10))
         Tooltip(self.pill, self._tally_tooltip)
         self.back_btn = RoundedButton(h, text="←  Jobs", style="outline", height=30,
                                       width=100, font=FONT_S, command=self.show_jobs)
@@ -4277,16 +4422,35 @@ class App(tk.Tk):
         self.new_screen = tk.Frame(self.container, bg=PAL["page"])
         self.detail_screen = tk.Frame(self.container, bg=PAL["page"])
         self.help_screen = tk.Frame(self.container, bg=PAL["page"])
+        self.settings_screen = tk.Frame(self.container, bg=PAL["page"])
         self.cli_screen = tk.Frame(self.container, bg=PAL["page"])
         self.cli_detail_screen = tk.Frame(self.container, bg=PAL["page"])
+        self.projects_screen = tk.Frame(self.container, bg=PAL["page"])
+        self.project_form_screen = tk.Frame(self.container, bg=PAL["page"])
 
+        self._projects = []
+        self.current_project = None
+        self._reload_projects()
+        # Every job created belongs to a project, with the project's instruction files.
+        self.manager.project_for = PJ.binding
         self._build_jobs_screen(self.jobs_screen)
+        self._build_projects_screen(self.projects_screen)
+        # The project page is built the first time it opens: most starts never need it,
+        # and every widget costs a start-up round trip to the display.
+        self._project_form_built = False
         self._build_cli_detail_screen(self.cli_detail_screen)
         self._build_cli_screen(self.cli_screen)
         self._build_new_tabs(self.new_screen)
         self._build_new_screen(self.pr_form)
         self._build_detail_screen(self.detail_screen)
         self._build_help_screen(self.help_screen)
+        # Settings is built the first time it opens (show_settings): its hundred-odd
+        # widgets would otherwise all be created and mapped at every start, for a page
+        # most starts never show. Its refreshers do nothing until then.
+        self._settings_built = False
+        # One wheel handler for every scrollable list, wherever the pointer is on it.
+        for seq in WHEEL_SEQS:
+            self.bind_all(seq, self._route_wheel, add="+")
 
         self._draw_badge()
         self._refresh_detection()
@@ -4297,6 +4461,7 @@ class App(tk.Tk):
 
     # ---------------- screen 1: the jobs list ----------------
     def _build_jobs_screen(self, parent):
+        self._build_project_bar(parent)
         head = tk.Frame(parent, bg=PAL["page"])
         head.pack(fill="x", pady=(0, 8))
         tk.Label(head, text="JOBS", font=FONT_XS, bg=PAL["page"],
@@ -4379,6 +4544,8 @@ class App(tk.Tk):
             self._set_jobs_kind("docs" if self.jobs_kind == "pr" else "pr")
         elif action == "cli":
             self._search_in_cli()
+        elif isinstance(action, tuple) and action[0] == "project":
+            self.open_project(action[1])
     _SEARCH_PLACEHOLDER = "Search by job ID"
 
     def _search_entry(self, parent, on_change):
@@ -4710,28 +4877,60 @@ class App(tk.Tk):
 
     # ---------------- screen 4: the manual, built in ----------------
     def _build_help_screen(self, parent):
+        """Help is the manual: PRISM - User Manual, with the version and the update check.
+        Everything that is set up lives under Settings."""
         head = tk.Frame(parent, bg=PAL["page"])
         head.pack(fill="x", pady=(0, 8))
-        tk.Label(head, text="HELP", font=FONT_XS, bg=PAL["page"],
+        tk.Label(head, text="HELP  ·  PRISM - USER MANUAL", font=FONT_XS, bg=PAL["page"],
                  fg=PAL["muted"]).pack(side="left")
         self.update_btn = RoundedButton(head, text="Check for updates",
                                         command=self._check_updates,
                                         style="outline", height=32, width=170,
                                         font=FONT_B)
         self.update_btn.pack(side="right")
-        # Notifications have their own section (a dialog, like Jira and Google Docs): a
-        # row of its own here would take the last of the manual's height on a small window.
-        RoundedButton(head, text="Notifications…", command=self._open_notifications,
-                      style="outline", height=32, width=150, font=FONT_B).pack(
-            side="right", padx=(0, 8))
         tk.Label(head, text=f"Version {APP_VERSION}", font=FONT_XS,
                  bg=PAL["page"], fg=PAL["muted"]).pack(side="right", padx=(0, 12))
 
+        card = RoundedCard(parent, stretch=True)
+        card.pack(fill="both", expand=True)
+        inner = card.inner
+        inner.config(padx=14, pady=10)
+        body = tk.Frame(inner, bg=PAL["card"])
+        body.pack(fill="both", expand=True)
+        # Read-only, but still a Text: the manual is long enough to need
+        # scrolling and varied enough to need tags.
+        self.manual = tk.Text(body, font=FONT_S, bg=PAL["card"], fg=PAL["log_fg"],
+                              relief="flat", wrap="word", highlightthickness=0,
+                              borderwidth=0, padx=4, pady=2, cursor="arrow",
+                              height=10)
+        bar = ThinScrollbar(body, command=self.manual.yview, bg_key="card")
+        self.manual.configure(yscrollcommand=bar.set)
+        self.manual.pack(side="left", fill="both", expand=True)
+        bar.pack(side="right", fill="y", padx=(6, 0))
+        style_markdown(self.manual)
+        render_markdown(self.manual, load_manual())
+        for seq in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+            self.manual.bind(seq, self._manual_wheel)
+
+
+    # ---------------- screen 5: settings ----------------
+    def _build_settings_screen(self, parent):
+        """Every setting of this machine's PRISM, in one scrolling page: who you are and
+        where cards go, Jira and Google Docs, the project instruction files reviews honour,
+        the code-generation link, the review queue, and (a dialog) notifications."""
+        head = tk.Frame(parent, bg=PAL["page"])
+        head.pack(fill="x", pady=(0, 8))
+        tk.Label(head, text="SETTINGS", font=FONT_XS, bg=PAL["page"],
+                 fg=PAL["muted"]).pack(side="left")
+        scroll = ScrollFrame(parent, bg_key="page")
+        scroll.pack(fill="both", expand=True)
+        self.settings_scroll = scroll
+        body = scroll.inner
+
         # Who is reviewing, and where the two kinds of finished-review cards go. Machine-wide
         # settings, not per-job ones: saved once here and read fresh into every job's own
-        # frozen spec when it is created. One compact card with a row each, so the manual
-        # below keeps its room on a small window.
-        notif = RoundedCard(parent)
+        # frozen spec when it is created. One compact card with a row each.
+        notif = RoundedCard(body)
         notif.pack(fill="x", pady=(0, 6))
         ni = notif.inner
         ni.config(padx=12, pady=8)
@@ -4760,8 +4959,6 @@ class App(tk.Tk):
                 ("Protected branches", self.protected_var, self._save_protected,
                  "protected"))
         for r, (label, var, save, key) in enumerate(rows):
-            # Tight rows: five of them, and the manual below still needs room on the
-            # smallest window.
             self._lab(grid, label, font=FONT_S, fg="text").grid(
                 row=r, column=0, sticky="w", padx=(0, 10), pady=1)
             entry = self._entry(grid, var)
@@ -4775,8 +4972,7 @@ class App(tk.Tk):
             setattr(self, f"{key}_entry", entry)
             setattr(self, f"{key}_status", status)
         # Jira and Google Docs (read-only, for document reviews checked against a ticket
-        # or a requirements document): each has its own small dialog, and they share one
-        # row so the manual below keeps its room on a small window.
+        # or a requirements document): each has its own small dialog; they share one row.
         jr = len(rows)
         self._lab(grid, "Jira · Google Docs", font=FONT_S, fg="text").grid(
             row=jr, column=0, sticky="w", padx=(0, 10), pady=1)
@@ -4805,9 +5001,8 @@ class App(tk.Tk):
 
         # Optional link to codegen (the code-generation tool): when on, PRISM
         # listens on loopback for PRs codegen opens and reports verdicts back.
-        # It shares a row with "Reviews from the queue": stacked, the two cards would
-        # leave the manual below no room at the smallest window size.
-        pair = tk.Frame(parent, bg=PAL["page"])
+        # It shares a row with "Reviews from the queue".
+        pair = tk.Frame(body, bg=PAL["page"])
         pair.pack(fill="x", pady=(0, 6))
         codegen = RoundedCard(pair)
         codegen.pack(side="left", fill="both", expand=True, padx=(0, 3))
@@ -4833,26 +5028,96 @@ class App(tk.Tk):
         self._refresh_codegen_status()
         self._build_queue_card(pair)
 
-        card = RoundedCard(parent, stretch=True)
-        card.pack(fill="both", expand=True)
-        inner = card.inner
-        inner.config(padx=14, pady=10)
-        body = tk.Frame(inner, bg=PAL["card"])
-        body.pack(fill="both", expand=True)
-        # Read-only, but still a Text: the manual is long enough to need
-        # scrolling and varied enough to need tags.
-        self.manual = tk.Text(body, font=FONT_S, bg=PAL["card"], fg=PAL["log_fg"],
-                              relief="flat", wrap="word", highlightthickness=0,
-                              borderwidth=0, padx=4, pady=2, cursor="arrow",
-                              height=10)
-        bar = ThinScrollbar(body, command=self.manual.yview, bg_key="card")
-        self.manual.configure(yscrollcommand=bar.set)
-        self.manual.pack(side="left", fill="both", expand=True)
-        bar.pack(side="right", fill="y", padx=(6, 0))
-        style_markdown(self.manual)
-        render_markdown(self.manual, load_manual())
-        for seq in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
-            self.manual.bind(seq, self._manual_wheel)
+        self._build_models_card(body)
+        ncard = RoundedCard(body)
+        ncard.pack(fill="x", pady=(0, 6))
+        ncard.inner.config(padx=12, pady=8)
+        self.notifications_panel = NotificationsPanel(ncard.inner)
+        self.notifications_panel.pack(fill="x")
+        self._build_instructions_card(body)
+
+    # ---------------- default models ----------------
+    # (key, label, what an empty choice means, config getter, saver). The same keys as
+    # config.json (cli.model, gui.model, queue.model) - editing the file still works.
+    _MODEL_DEFAULTS = (
+        ("gui", "Desktop jobs",
+         lambda: f"Built-in default ({CFG.DEFAULT_MODEL})",
+         lambda: CFG.get_gui()["model"], lambda v: CFG.set_gui(model=v)),
+        ("queue", "Queue requests",
+         lambda: f"Same as desktop ({CFG.default_model()})",
+         lambda: CFG.get_queue()["model"], lambda v: CFG.set_queue(model=v)),
+        ("cli", "Command line",
+         lambda: "The engine's own default",
+         lambda: CFG.get_cli()["model"],
+         lambda v: CFG.set_cli(model=v) if v else CFG.unset_cli("model")),
+    )
+
+    def _build_models_card(self, parent):
+        """Settings card: the model each kind of job starts with when none is picked on it -
+        jobs started in this window (and from codegen, and a Retry on the default), review
+        requests from the queue, and `prism` on the command line."""
+        card = RoundedCard(parent)
+        card.pack(fill="x", pady=(0, 6))
+        ci = card.inner
+        ci.config(padx=12, pady=8)
+        self._lab(ci, "Default models", font=FONT_B, fg="text").pack(anchor="w")
+        self._lab(ci, "The model a job runs on when none is picked for it. Picking a model "
+                      "on a job still wins. Saved in ~/.prism/config.json (gui.model, "
+                      "queue.model, cli.model).").pack(anchor="w", pady=(0, 6))
+        grid = tk.Frame(ci, bg=PAL["card"])
+        grid.pack(fill="x")
+        self.default_model_pickers = {}
+        for r, (key, label, empty, get, _save) in enumerate(self._MODEL_DEFAULTS):
+            self._lab(grid, label, font=FONT_S, fg="text").grid(
+                row=r, column=0, sticky="w", padx=(0, 10), pady=2)
+            picker = Picker(grid, title="SELECT MODEL", empty_label=empty, group_key=None,
+                            empty_hint="Loading models…", field_height=26, field_chars=40,
+                            on_change=lambda v, k=key: self._save_default_model(k, v))
+            picker.grid(row=r, column=1, sticky="w", pady=2)
+            picker.set_custom(get())
+            RoundedButton(grid, text="Use default", style="ghost", height=26, width=100,
+                          font=FONT_XS,
+                          command=lambda k=key: self._save_default_model(k, "")).grid(
+                row=r, column=2, padx=(8, 0), pady=2)
+            self.default_model_pickers[key] = picker
+
+    def _save_default_model(self, key, value):
+        value = (value or "").strip()
+        for k, _label, _empty, _get, save in self._MODEL_DEFAULTS:
+            if k == key:
+                save(value)
+        self._refresh_default_models()
+        if key == "queue":
+            self._apply_queue_settings()          # the consumer keeps a copy
+        elif key == "gui":
+            # The New-job form starts on the new default from now on.
+            self.model_picker.set_custom(gui_default_model())
+
+    def _refresh_default_models(self):
+        """Show the saved values (set_models drops a value its list lacks; the empty
+        labels name defaults that depend on each other)."""
+        for key, _label, _empty, get, _save in self._MODEL_DEFAULTS:
+            picker = getattr(self, "default_model_pickers", {}).get(key)
+            if picker is not None:
+                picker.set_custom(get())
+
+    # ---------------- project instruction files ----------------
+    def _build_instructions_card(self, parent):
+        """Settings card: instruction files are a project's now (Projects → Edit). What is
+        left here is where they are set, and what a job outside any project follows."""
+        card = RoundedCard(parent)
+        card.pack(fill="x", pady=(0, 6))
+        ci = card.inner
+        ci.config(padx=12, pady=8)
+        self._lab(ci, "Project instruction files", font=FONT_B, fg="text").pack(anchor="w")
+        fallback = ", ".join(CFG.get_instruction_files()) or "none"
+        self._lab(ci, "Each project chooses the files its reviews enforce - AGENTS.md, "
+                      "CLAUDE.md, coding guidelines and so on - when it is created or edited. "
+                      f"A job outside any project follows: {fallback} (instruction_files in "
+                      "config.json).", font=FONT_S).pack(anchor="w", fill="x")
+        RoundedButton(ci, text="Open projects", command=self.show_projects,
+                      style="outline", height=28, width=130, font=FONT_S).pack(
+            anchor="w", pady=(6, 0))
 
     def _manual_wheel(self, e):
         step = -1 if (getattr(e, "delta", 0) > 0 or getattr(e, "num", 0) == 4) else 1
@@ -4888,18 +5153,12 @@ class App(tk.Tk):
             text="✓ main, master" + (f" + {len(extra)} more" if extra else " (always)"),
             fg=PAL["good"])
 
-    def _open_notifications(self):
-        dlg = getattr(self, "_notify_dialog", None)
-        if dlg is not None and dlg.winfo_exists():
-            dlg.lift()
-            dlg.focus_set()
-            return
-        self._notify_dialog = NotificationsDialog(self)
-
     def _open_jira_setup(self):
         JiraDialog(self, on_saved=self._refresh_jira_status)
 
     def _refresh_jira_status(self):
+        if not getattr(self, "_settings_built", True):
+            return
         s = JIRA.get_settings()
         why = JIRA.problem(s)
         host = s["url"].split("://", 1)[-1]
@@ -4911,6 +5170,8 @@ class App(tk.Tk):
         GDocsDialog(self, on_saved=self._refresh_gdocs_status)
 
     def _refresh_gdocs_status(self):
+        if not getattr(self, "_settings_built", True):
+            return
         s = GDOCS.get_settings()
         why = GDOCS.problem(s)
         self.gdocs_summary.config(
@@ -4951,6 +5212,8 @@ class App(tk.Tk):
         self._refresh_username_status()
 
     def _refresh_username_status(self):
+        if not getattr(self, "_settings_built", True):
+            return
         name = CFG.get_username()
         self.username_status.config(
             text="✓ Saved" if name else "Not set - login used",
@@ -4967,7 +5230,8 @@ class App(tk.Tk):
         name = NamePrompt(self, CFG.system_username()).result
         if name:
             CFG.set_username(name)
-            self.username_var.set(CFG.get_username())
+            if self._settings_built:
+                self.username_var.set(CFG.get_username())
             self._apply_window_title()
             self._refresh_username_status()
 
@@ -5009,6 +5273,8 @@ class App(tk.Tk):
             self._refresh_codegen_status()
 
     def _refresh_codegen_status(self):
+        if not getattr(self, "_settings_built", True):
+            return
         if self.codegen is not None:
             last = self._codegen_events[-1] if self._codegen_events else ""
             text = f"✓ Listening on 127.0.0.1:{self.codegen.port}" + (f"  ·  {last}" if last else "")
@@ -5089,6 +5355,8 @@ class App(tk.Tk):
         self._apply_queue_settings()
 
     def _refresh_queue_card(self):
+        if not getattr(self, "_settings_built", True):
+            return
         if not hasattr(self, "queue_status"):
             return
         settings, rq = CFG.get_queue(), self.review_queue
@@ -5152,13 +5420,29 @@ class App(tk.Tk):
                 DN.alert(DN.EVENT_PICKED_UP,
                          *DN.picked_up_message("queue", [j.label for j in taken]))
         now = time.time()
-        if now - self._queue_status_at >= 1:
+        # The status line is only worth updating while Settings is on screen
+        # (show_settings refreshes it on the way in).
+        if now - self._queue_status_at >= 1 and self.screen is self.settings_screen:
             self._queue_status_at = now
             self._refresh_queue_card()
 
     def show_help(self):
         self._close_pickers()
         self._show_screen(self.help_screen)
+
+    def show_settings(self):
+        self._close_pickers()
+        if not self._settings_built:
+            self._settings_built = True
+            self._build_settings_screen(self.settings_screen)
+            # What the models list already knows, for the pickers just built.
+            models = list(getattr(self.model_picker, "_models", []) or [])
+            if models:
+                for picker in self.default_model_pickers.values():
+                    picker.set_models(models)
+                self._refresh_default_models()
+        self._show_screen(self.settings_screen)
+        self._refresh_queue_card()
 
     # ---------------- screen 2: set up a new job ----------------
     def _build_new_tabs(self, parent):
@@ -5173,10 +5457,21 @@ class App(tk.Tk):
                                          font=FONT_B, command=lambda: self._show_new_tab("docs"))
         self.tab_pr_btn.pack(side="left", padx=(0, 6))
         self.tab_doc_btn.pack(side="left")
+        # The project the job goes into.
+        self.new_project_lb = tk.Label(bar, text="", font=FONT_S, bg=PAL["page"],
+                                       fg=PAL["muted"])
+        self.new_project_lb.pack(side="right")
         self.pr_form = tk.Frame(parent, bg=PAL["page"])
         self.doc_form = DocReviewForm(parent, self)
         self.new_tab = "pr"
         self._show_new_tab("pr", repaint=False)
+
+    def _paint_new_project(self):
+        p = self.current_project
+        self.new_project_lb.config(
+            text=f"Project: {p['name']}  ·  {_plural(len(p['instruction_files']), 'instruction file')}"
+            if p else "No project - reviews follow "
+            + (", ".join(CFG.get_instruction_files()) or "no instruction files"))
 
     def _show_new_tab(self, tab, repaint=True):
         self._close_pickers()
@@ -5298,7 +5593,7 @@ class App(tk.Tk):
         self.model_refresh.pack(side="right")
         self.model_count = self._lab(mhead, "loading…", font=FONT_XS, fg="muted")
         self.model_count.pack(side="right", padx=(0, 8))
-        self.model_picker = Picker(mi, title="SELECT MODEL", empty_label="Default model",
+        self.model_picker = Picker(mi, title="SELECT MODEL", empty_label=default_model_label,
                                    group_key=None, empty_hint="Loading models…")
         self.model_picker.pack(fill="x", pady=(6, 4))
         self.model_picker.set_custom(gui_default_model())
@@ -5385,7 +5680,7 @@ class App(tk.Tk):
         mi_ = mrow.inner
         mi_.config(padx=12, pady=5)
         self._lab(mi_, "MODEL", font=FONT_XS).pack(side="left", padx=(0, 10))
-        self.detail_model_picker = Picker(mi_, title="SELECT MODEL", empty_label="Default model",
+        self.detail_model_picker = Picker(mi_, title="SELECT MODEL", empty_label=default_model_label,
                                           group_key=None, empty_hint="Loading models…",
                                           field_height=26, field_chars=34)
         self.detail_model_picker.pack(side="left")
@@ -5513,6 +5808,7 @@ class App(tk.Tk):
         # only once a finished review has findings (see _render_glance).
         self.glance = FindingsGlance(lbody, on_pick=self._find_in_log)
         self._found_job = None
+        self._finding_lines = {}       # uid -> OUTPUT line, see _mark_findings
         self.glance_rule = tk.Frame(lbody, bg=PAL["border"], width=1)
         lbody.bind("<Configure>", lambda e: self.glance.fit(e.width), add="+")
         self.log = tk.Text(lbody, height=4, font=_mono(), bg=PAL["log_bg"],
@@ -5636,6 +5932,15 @@ class App(tk.Tk):
                 picker.set_custom(self._job_model(job))
         if getattr(self, "doc_form", None) is not None:
             self.doc_form.set_models(models)
+        for p in getattr(self, "default_model_pickers", {}).values():
+            p.set_models(models)
+        self._refresh_default_models()
+        # The project page's: set_models drops a value the list lacks, so put it back.
+        for p in (getattr(self, "pf_model", None), getattr(self, "pf_doc_model", None)):
+            if p is not None:
+                keep = p.get()
+                p.set_models(models)
+                p.set_custom(keep)
         n_prov = len({m.partition("/")[0] for m in models}) if models else 0
         if models:
             self._models_retries = 0
@@ -5781,13 +6086,18 @@ class App(tk.Tk):
         self._refresh_host()
 
     def _auto_guess(self, names):
-        """Pre-fill BE/FE mapping from generic folder-name conventions."""
+        """Pre-fill BE/FE mapping: the project's own when the folder is the project's,
+        else from generic folder-name conventions."""
         be_hit = next((n for n in names if _guess_role(n) == "BE"), "")
         fe_hit = next((n for n in names if _guess_role(n) == "FE"), "")
         if be_hit and not fe_hit and len(names) == 2:
             fe_hit = next(n for n in names if n != be_hit)
         if fe_hit and not be_hit and len(names) == 2:
             be_hit = next(n for n in names if n != fe_hit)
+        folder, roles = getattr(self, "_project_roles", ("", {}))
+        if folder and self.proj_var.get().strip() == folder:
+            be_hit = roles.get("BE") if roles.get("BE") in names else be_hit
+            fe_hit = roles.get("FE") if roles.get("FE") in names else fe_hit
         if be_hit:
             self.be_picker.set_custom(be_hit)
         if fe_hit:
@@ -5954,7 +6264,9 @@ class App(tk.Tk):
     # ---------------- navigation ----------------
     def _show_screen(self, screen):
         for s in (self.jobs_screen, self.new_screen, self.detail_screen,
-                  self.help_screen, self.cli_screen, self.cli_detail_screen):
+                  self.help_screen, self.settings_screen, self.cli_screen,
+                  self.cli_detail_screen, self.projects_screen,
+                  self.project_form_screen):
             if s is not screen and s.winfo_manager():
                 s.pack_forget()
         if not screen.winfo_manager():
@@ -5968,6 +6280,585 @@ class App(tk.Tk):
         elif not self.back_btn.winfo_manager():
             self.back_btn.pack(side="right", padx=(0, 10))
         self._repaint(screen)
+
+    # ---------------- projects: the level above jobs ----------------
+    def _reload_projects(self):
+        """Read projects.json again (after a save or delete): kept in memory, since the
+        jobs list consults it on every repaint."""
+        try:
+            self._projects = PJ.load_all()
+        except Exception:  # noqa: BLE001 - an unreadable file: no projects, PRISM carries on
+            self._projects = []
+        cur = getattr(self, "current_project", None)
+        self.current_project = next(
+            (p for p in self._projects if cur and p["id"] == cur["id"]), None) or (
+            PJ.last_shown() if self._projects else None)
+        return self._projects
+
+    def _project_of_job(self, job):
+        """The project a job is listed under (projects.owner_of), or None with none."""
+        return PJ.owner_of(job.spec, self._projects) if self._projects else None
+
+    def _in_current_project(self, job):
+        cur = self.current_project
+        if cur is None:
+            return True
+        owner = self._project_of_job(job)
+        return owner is None or owner["id"] == cur["id"]
+
+    def _build_project_bar(self, parent):
+        """The jobs screen's first line: which project's jobs these are (a breadcrumb back
+        to the projects list), or, with none yet, an invitation to create one."""
+        bar = tk.Frame(parent, bg=PAL["page"])
+        bar.pack(fill="x", pady=(0, 6))
+        self.project_bar = bar
+        self._paint_project_bar()
+
+    def _paint_project_bar(self):
+        bar = self.project_bar
+        for w in bar.winfo_children():
+            w.destroy()
+        cur = self.current_project
+        if cur is None:
+            tk.Label(bar, text="No project yet - create one to group your jobs and set the "
+                               "repositories and instruction files once for all of them.",
+                     font=FONT_XS, bg=PAL["page"], fg=PAL["muted"]).pack(side="left")
+            RoundedButton(bar, text="+  New project", command=self.show_new_project,
+                          style="outline", height=26, width=130, font=FONT_S).pack(side="right")
+            return
+        crumb = tk.Label(bar, text="PROJECTS", font=FONT_XS, bg=PAL["page"],
+                         fg=PAL["accent_text"], cursor="hand2")
+        crumb.pack(side="left")
+        crumb.bind("<Button-1>", lambda _e: self.show_projects())
+        tk.Label(bar, text="  /  ", font=FONT_XS, bg=PAL["page"],
+                 fg=PAL["muted"]).pack(side="left")
+        tk.Label(bar, text=cur["name"], font=FONT_B, bg=PAL["page"],
+                 fg=PAL["text"]).pack(side="left")
+        files = cur["instruction_files"]
+        tk.Label(bar, text=f"   {PJ.summary(cur)}  ·  "
+                           f"{_plural(len(files), 'instruction file')}",
+                 font=FONT_XS, bg=PAL["page"], fg=PAL["muted"]).pack(side="left")
+        edit = tk.Label(bar, text="Edit project", font=FONT_XS, bg=PAL["page"],
+                        fg=PAL["accent_text"], cursor="hand2")
+        edit.pack(side="right")
+        edit.bind("<Button-1>", lambda _e, p=cur: self.show_edit_project(p))
+
+    def open_project(self, project_id):
+        """Show one project's jobs."""
+        self.current_project = next(
+            (p for p in self._projects if p["id"] == project_id), self.current_project)
+        if self.current_project is not None:
+            try:
+                PJ.set_last_shown(self.current_project["id"])
+            except OSError:
+                pass
+        self._paint_project_bar()
+        self.show_jobs()
+
+    # ----- the projects list -----
+    def _build_projects_screen(self, parent):
+        head = tk.Frame(parent, bg=PAL["page"])
+        head.pack(fill="x", pady=(0, 8))
+        self.projects_hdr = tk.Label(head, text="PROJECTS", font=FONT_XS, bg=PAL["page"],
+                                     fg=PAL["muted"])
+        self.projects_hdr.pack(side="left")
+        RoundedButton(head, text="+  New project", command=self.show_new_project,
+                      style="primary", height=32, width=150,
+                      font=FONT_B).pack(side="right")
+        self.projects_list = ScrollFrame(parent)
+        self.projects_list.pack(fill="both", expand=True)
+
+    def show_projects(self):
+        self._close_pickers()
+        self.selected_job_id = None
+        self._show_screen(self.projects_screen)
+        self._refresh_projects_list()
+
+    def _refresh_projects_list(self):
+        inner = self.projects_list.inner
+        for w in inner.winfo_children():
+            w.destroy()
+        every = self._projects
+        self.projects_hdr.config(text=f"PROJECTS  ·  {len(every)}")
+        if not every:
+            tk.Label(inner, text="No projects yet.\n\nA project is the folder that holds your "
+                                 "repository - one (a mono-repo) or several side by side,\n"
+                                 "such as a backend and a frontend. PRISM finds the "
+                                 "repositories and their instruction files,\nand every pull-"
+                                 "request and document review in the project uses them.",
+                     font=FONT_S, bg=PAL["page"], fg=PAL["muted"],
+                     justify="center").pack(pady=40)
+            return
+        counts = {}
+        for job in self.manager.jobs.values():
+            owner = self._project_of_job(job)
+            if owner is not None:
+                c = counts.setdefault(owner["id"], [0, 0])
+                c[0] += 1
+                c[1] += 1 if job.is_active else 0
+        for p in every:
+            total, active = counts.get(p["id"], [0, 0])
+            row = ProjectRow(inner, p, total, active, on_open=self.open_project,
+                             on_edit=self.show_edit_project,
+                             current=self.current_project is not None
+                             and self.current_project["id"] == p["id"])
+            row.pack(fill="x", pady=(0, 6))
+        self._repaint(inner)
+
+    # ----- creating and editing a project -----
+    def _build_project_form_screen(self, parent):
+        """One page for a new project and for editing one: the folder (PRISM finds the
+        repositories in it and which is backend and frontend), the instruction files every
+        review enforces, and the defaults its jobs start with."""
+        lab, entry = self._lab, self._entry
+        arow = tk.Frame(parent, bg=PAL["page"])
+        arow.pack(side="bottom", fill="x", pady=(6, 0))
+        self.pf_save_btn = RoundedButton(arow, text="Save project", command=self._save_project,
+                                         style="primary", height=38, radius=10,
+                                         font=(_FAMILY, _pt(11), "bold"))
+        self.pf_save_btn.pack(side="left", fill="x", expand=True)
+        RoundedButton(arow, text="Cancel", command=self._cancel_project_form,
+                      style="outline", height=38, radius=10, font=FONT_B,
+                      width=120).pack(side="left", padx=(8, 0))
+        self.pf_delete_btn = RoundedButton(arow, text="Delete project",
+                                           command=self._delete_project, style="ghost",
+                                           height=38, radius=10, font=FONT_S, width=140)
+        head = tk.Frame(parent, bg=PAL["page"])
+        head.pack(fill="x", pady=(0, 8))
+        self.pf_title = tk.Label(head, text="NEW PROJECT", font=FONT_XS, bg=PAL["page"],
+                                 fg=PAL["muted"])
+        self.pf_title.pack(side="left")
+        scroll = ScrollFrame(parent)
+        scroll.pack(fill="both", expand=True)
+        body = scroll.inner
+
+        # ---- the project: name and folder ----
+        card = RoundedCard(body)
+        card.pack(fill="x", pady=(0, 6))
+        ci = card.inner
+        ci.config(padx=12, pady=8)
+        lab(ci, "Project", font=FONT_B, fg="text").pack(anchor="w")
+        lab(ci, "The folder holding the repository - a mono-repo - or the repositories side "
+                "by side, such as a backend and a frontend clone.").pack(anchor="w",
+                                                                           pady=(0, 6))
+        grid = tk.Frame(ci, bg=PAL["card"])
+        grid.pack(fill="x")
+        grid.columnconfigure(1, weight=1)
+        lab(grid, "Name", font=FONT_S, fg="text").grid(row=0, column=0, sticky="w",
+                                                        padx=(0, 10), pady=2)
+        self.pf_name_var = tk.StringVar()
+        entry(grid, self.pf_name_var).grid(row=0, column=1, sticky="ew", ipady=3, pady=2)
+        lab(grid, "Folder", font=FONT_S, fg="text").grid(row=1, column=0, sticky="w",
+                                                          padx=(0, 10), pady=2)
+        self.pf_folder_var = tk.StringVar()
+        entry(grid, self.pf_folder_var, mono=True).grid(row=1, column=1, sticky="ew",
+                                                        ipady=3, pady=2)
+        RoundedButton(grid, text="Browse", command=self._browse_project_folder,
+                      style="outline", height=30, width=100, font=FONT_S).grid(
+            row=1, column=2, padx=(8, 0), pady=2)
+        self.pf_hint = lab(ci, "", font=FONT_XS)
+        self.pf_hint.pack(anchor="w", pady=(6, 0))
+        # Multi-repo: which clone is the backend and which the frontend.
+        self.pf_map = tk.Frame(ci, bg=PAL["card"])
+        self.pf_be = Picker(self.pf_map, title="SELECT BACKEND CLONE",
+                            empty_label="Backend clone…", group_key=lambda m: "",
+                            empty_hint="No clones detected", field_height=26, field_chars=30)
+        self.pf_fe = Picker(self.pf_map, title="SELECT FRONTEND CLONE",
+                            empty_label="Frontend clone…", group_key=lambda m: "",
+                            empty_hint="No clones detected", field_height=26, field_chars=30)
+        lab(self.pf_map, "Backend", font=FONT_S, fg="text").pack(side="left", padx=(0, 8))
+        self.pf_be.pack(side="left")
+        lab(self.pf_map, "Frontend", font=FONT_S, fg="text").pack(side="left", padx=(16, 8))
+        self.pf_fe.pack(side="left")
+
+        # ---- instruction files ----
+        card = RoundedCard(body)
+        card.pack(fill="x", pady=(0, 6))
+        ci = card.inner
+        ci.config(padx=12, pady=8)
+        lab(ci, "Instruction files", font=FONT_B, fg="text").pack(anchor="w")
+        lab(ci, "Every review in this project reads these files - and any file they point "
+                "to - and reports what does not follow them. PRISM found the ones below in "
+                "the repositories; untick any that are not rules for the code.").pack(
+            anchor="w", pady=(0, 6))
+        self.pf_files_box = tk.Frame(ci, bg=PAL["card"])
+        self.pf_files_box.pack(fill="x")
+        add = tk.Frame(ci, bg=PAL["card"])
+        add.pack(fill="x", pady=(6, 0))
+        self.pf_add_var = tk.StringVar()
+        e = entry(add, self.pf_add_var, font=FONT_S, width=40)
+        e.pack(side="left", ipady=2)
+        e.bind("<Return>", lambda _e: self._add_project_file())
+        RoundedButton(add, text="Add", command=self._add_project_file, style="outline",
+                      height=26, width=70, font=FONT_S).pack(side="left", padx=(8, 0))
+        RoundedButton(add, text="Pick files…", command=self._pick_project_files,
+                      style="outline", height=26, width=110, font=FONT_S).pack(
+            side="left", padx=(8, 0))
+        lab(add, "A path from the project folder, a file name (any folder) or a pattern "
+                 "(*guidelines*.md).", font=FONT_XS).pack(side="left", padx=(10, 0))
+
+        # ---- the defaults its jobs start with ----
+        pair = tk.Frame(body, bg=PAL["page"])
+        pair.pack(fill="x", pady=(0, 6))
+        pair.columnconfigure(0, weight=1, uniform="pf")
+        pair.columnconfigure(1, weight=1, uniform="pf")
+        pr = RoundedCard(pair)
+        pr.grid(row=0, column=0, sticky="nsew", padx=(0, 3))
+        pi = pr.inner
+        pi.config(padx=12, pady=8)
+        lab(pi, "Pull-request reviews - defaults", font=FONT_B, fg="text").pack(anchor="w")
+        lab(pi, "What a new pull-request job in this project starts with. Each job can "
+                "still change them.").pack(anchor="w", pady=(0, 6))
+        self.pf_model = Picker(pi, title="SELECT MODEL", empty_label=default_model_label,
+                               group_key=None, empty_hint="Loading models…", field_height=26)
+        self.pf_model.pack(fill="x")
+        rrow = tk.Frame(pi, bg=PAL["card"])
+        rrow.pack(fill="x", pady=(6, 2))
+        lab(rrow, "Region", font=FONT_S, fg="text").pack(side="left", padx=(0, 8))
+        self.pf_region_var = tk.StringVar()
+        entry(rrow, self.pf_region_var, width=14).pack(side="left", ipady=2)
+        lab(rrow, "when the clone's remote does not name one", font=FONT_XS).pack(
+            side="left", padx=(8, 0))
+        self.pf_flags = {}
+        for key, text in (("do_review", "Agentic PR review"),
+                          ("do_update_desc", "Update PR description after review"),
+                          ("do_sync", "Sync with base branch when diverged"),
+                          ("do_merge", "Merge PR"),
+                          ("dry_run", "Dry run - skip writes and merges")):
+            var = tk.BooleanVar(value=key != "dry_run")
+            CheckRow(pi, text, var, muted=key == "dry_run").pack(anchor="w")
+            self.pf_flags[key] = var
+        lab(pi, "Custom instructions", font=FONT_S).pack(anchor="w", pady=(6, 2))
+        self.pf_instr = self._pf_text(pi)
+        dc = RoundedCard(pair)
+        dc.grid(row=0, column=1, sticky="nsew", padx=(3, 0))
+        di = dc.inner
+        di.config(padx=12, pady=8)
+        lab(di, "Document reviews - defaults", font=FONT_B, fg="text").pack(anchor="w")
+        lab(di, "What a new document review in this project starts with.").pack(
+            anchor="w", pady=(0, 6))
+        self.pf_doc_model = Picker(di, title="SELECT MODEL", empty_label=default_model_label,
+                                   group_key=None, empty_hint="Loading models…",
+                                   field_height=26)
+        self.pf_doc_model.pack(fill="x")
+        self.pf_roles = {}
+        self.pf_scrutiny = {}
+        levels = [(k, DR.SCRUTINY_LABELS[k]) for k in DR.SCRUTINY_LEVELS]
+        for key in DR.COMPREHENSIVE_ORDER:
+            row = tk.Frame(di, bg=PAL["card"])
+            row.pack(fill="x", pady=(4, 0))
+            var = tk.BooleanVar(value=True)
+            CheckRow(row, DR.PERSONAS[key]["label"], var).pack(side="left")
+            pick = ChoicePicker(row, levels, title=DR.PERSONAS[key]["label"].upper()
+                                + " - SCRUTINY", field_width=110)
+            pick.set(DR.DEFAULT_SCRUTINY)
+            pick.pack(side="right")
+            self.pf_roles[key], self.pf_scrutiny[key] = var, pick
+        qrow = tk.Frame(di, bg=PAL["card"])
+        qrow.pack(fill="x", pady=(6, 2))
+        lab(qrow, "Requirements", font=FONT_S, fg="text").pack(side="left", padx=(0, 8))
+        self.pf_req_var = tk.StringVar()
+        entry(qrow, self.pf_req_var, mono=True).pack(side="left", fill="x", expand=True,
+                                                     ipady=2)
+        RoundedButton(qrow, text="Browse", style="outline", height=26, width=80,
+                      font=FONT_XS, command=lambda: self._pick_folder(
+                          "Select the requirements folder", self.pf_req_var.get().strip()
+                          or self.pf_folder_var.get().strip(),
+                          self.pf_req_var.set)).pack(side="left", padx=(6, 0))
+        self.pf_doc_flags = {}
+        for key, text, default in (("doc_commit", "Commit the review comments", True),
+                                   ("doc_push", "Push the commit", True),
+                                   ("doc_dry_run", "Dry run - write nothing", False)):
+            var = tk.BooleanVar(value=default)
+            CheckRow(di, text, var, muted=key == "doc_dry_run").pack(anchor="w")
+            self.pf_doc_flags[key] = var
+        lab(di, "Custom instructions", font=FONT_S).pack(anchor="w", pady=(6, 2))
+        self.pf_doc_instr = self._pf_text(di)
+        self._pf_editing = None
+        self._pf_detected = {}
+        self._pf_file_vars = {}
+        self._pf_detect_job = None
+        self.pf_folder_var.trace_add("write", lambda *_a: self._schedule_project_detect())
+
+    def _pf_text(self, parent):
+        box = tk.Text(parent, height=3, width=1, font=FONT_S, bg=PAL["field"],
+                      fg=PAL["text"], insertbackground=PAL["text"], relief="flat",
+                      wrap="word", highlightthickness=1, highlightbackground=PAL["border"],
+                      highlightcolor=PAL["accent"])
+        box.pack(fill="x")
+        return box
+
+    def _pick_folder(self, title, start, apply):
+        """The platform's folder chooser (Tk's as the fallback), off the UI thread."""
+        if not folderpicker.native_available():
+            path = filedialog.askdirectory(title=title, initialdir=start or None)
+            if path:
+                apply(path)
+            return
+        box = {}
+        worker = threading.Thread(
+            target=lambda: box.update(path=folderpicker.pick_folder(title, start)),
+            daemon=True)
+        worker.start()
+
+        def poll():
+            if worker.is_alive():
+                self.after(100, poll)
+                return
+            path = box.get("path")
+            if path is None:
+                path = filedialog.askdirectory(title=title, initialdir=start or None)
+            if path:
+                apply(path)
+        self.after(100, poll)
+
+    def _browse_project_folder(self):
+        self._pick_folder("Select the project folder", self.pf_folder_var.get().strip(),
+                          self.pf_folder_var.set)
+
+    def show_new_project(self):
+        self._open_project_form(None)
+
+    def show_edit_project(self, project):
+        self._open_project_form(project)
+
+    def _open_project_form(self, project):
+        """Fill the form from `project` (None: a new one) and show it."""
+        self._close_pickers()
+        if not self._project_form_built:
+            self._build_project_form_screen(self.project_form_screen)
+            self._project_form_built = True
+            models = list(getattr(self.model_picker, "_models", []) or [])
+            if models:
+                self.pf_model.set_models(models)
+                self.pf_doc_model.set_models(models)
+        self._pf_editing = project
+        p = project or {}
+        d = p.get("defaults") or {}
+        self.pf_title.config(text="EDIT PROJECT" if project else "NEW PROJECT")
+        self.pf_save_btn.set_text("Save project" if project else "Create project")
+        if project:
+            if not self.pf_delete_btn.winfo_manager():
+                self.pf_delete_btn.pack(side="left", padx=(8, 0))
+        elif self.pf_delete_btn.winfo_manager():
+            self.pf_delete_btn.pack_forget()
+        self._pf_chosen = list(p.get("instruction_files") or []) if project else None
+        self._pf_detected = {}
+        self.pf_name_var.set(p.get("name") or "")
+        self.pf_folder_var.set(p.get("folder") or "")      # starts the detection
+        self.pf_model.set_custom(d.get("model") or "")
+        self.pf_region_var.set(d.get("region") or "")
+        for key, var in self.pf_flags.items():
+            var.set(d.get(key, key != "dry_run"))
+        self.pf_instr.delete("1.0", "end")
+        self.pf_instr.insert("1.0", d.get("custom_instructions") or "")
+        self.pf_doc_model.set_custom(d.get("doc_model") or "")
+        lenses = DR.lenses_of(d.get("doc_persona") or DR.DEFAULT_PERSONA)
+        for key, var in self.pf_roles.items():
+            var.set(key in lenses)
+            self.pf_scrutiny[key].set(DR.scrutiny_of(d.get("doc_scrutiny") or "", key))
+        self.pf_req_var.set(d.get("doc_requirements") or "")
+        for key, var in self.pf_doc_flags.items():
+            var.set(d.get(key, key != "doc_dry_run"))
+        self.pf_doc_instr.delete("1.0", "end")
+        self.pf_doc_instr.insert("1.0", d.get("doc_custom_instructions") or "")
+        self._show_screen(self.project_form_screen)
+        self._detect_project_now()
+
+    def _schedule_project_detect(self):
+        if self._pf_detect_job is not None:
+            try:
+                self.after_cancel(self._pf_detect_job)
+            except Exception:  # noqa: BLE001
+                pass
+        self._pf_detect_job = self.after(500, self._detect_project_now)
+
+    def _detect_project_now(self):
+        """Find the repositories and instruction files in the folder, in the background
+        (a large repository takes a moment), then show them."""
+        self._pf_detect_job = None
+        folder = self.pf_folder_var.get().strip()
+        if not folder:
+            self._show_project_detection(folder, PJ.detect(""))
+            return
+        self.pf_hint.config(text="Looking for repositories and instruction files…",
+                            fg=PAL["muted"])
+        box = {}
+        worker = threading.Thread(target=lambda: box.update(found=PJ.detect(folder)),
+                                  daemon=True)
+        worker.start()
+
+        def poll():
+            if worker.is_alive():
+                self.after(100, poll)
+            elif folder == self.pf_folder_var.get().strip():
+                self._show_project_detection(folder, box.get("found") or PJ.detect(""))
+        self.after(100, poll)
+
+    def _show_project_detection(self, folder, found):
+        self._pf_detected = found
+        repos = found["repos"]
+        if found["problem"]:
+            self.pf_hint.config(text=found["problem"], fg=PAL["warn" if folder else "muted"])
+        elif found["layout"] == PJ.LAYOUT_MULTI:
+            self.pf_hint.config(text=f"Multi-repo project: {len(repos)} clones. Confirm which "
+                                     f"is the backend and which the frontend.", fg=PAL["good"])
+        else:
+            self.pf_hint.config(text=f"Mono-repo project: {repos[0]['name']}.", fg=PAL["good"])
+        if folder and not self.pf_name_var.get().strip():
+            self.pf_name_var.set(Path(folder).name)
+        if found["layout"] == PJ.LAYOUT_MULTI:
+            names = [r["name"] for r in repos]
+            editing = self._pf_editing or {}
+            saved = {r["role"]: r["name"] for r in editing.get("repos") or []
+                     if editing.get("folder") == folder}
+            for picker, role in ((self.pf_be, PJ.ROLE_BE), (self.pf_fe, PJ.ROLE_FE)):
+                picker.set_models(names)
+                guess = next((r["name"] for r in repos if r["role"] == role), "")
+                picker.set_custom(saved.get(role) or guess)
+            if not self.pf_map.winfo_manager():
+                self.pf_map.pack(anchor="w", pady=(6, 0))
+        elif self.pf_map.winfo_manager():
+            self.pf_map.pack_forget()
+        # Instruction files: what was found, ticked when new (or when the project had
+        # it), plus what the project names that was not found (a pattern, a file in a
+        # folder too deep to scan) - ticked.
+        chosen = self._pf_chosen
+        for w in self.pf_files_box.winfo_children():
+            w.destroy()
+        self._pf_file_vars = {}
+        listed = list(found["instruction_files"])
+        listed += [f for f in (chosen or []) if f not in listed]
+        if not listed:
+            self._lab(self.pf_files_box, "None found. Add the files reviews should enforce "
+                                         "below.", font=FONT_S, fg="warn").pack(anchor="w")
+        for n, rel in enumerate(listed):
+            var = tk.BooleanVar(value=chosen is None or rel in chosen)
+            row = CheckRow(self.pf_files_box, rel, var)
+            row.grid(row=n // 2, column=n % 2, sticky="w", padx=(0, 24), pady=1)
+            self._pf_file_vars[rel] = var
+        self._repaint(self.project_form_screen)
+
+    def _project_files(self):
+        return [rel for rel, var in self._pf_file_vars.items() if var.get()]
+
+    def _add_project_file(self):
+        added = PJ.clean_files([x for x in re.split(r"[,\n]+", self.pf_add_var.get())])
+        if not added:
+            return
+        self._pf_chosen = self._project_files() + [a for a in added
+                                                   if a not in self._pf_file_vars]
+        self.pf_add_var.set("")
+        self._show_project_detection(self.pf_folder_var.get().strip(), self._pf_detected
+                                     or PJ.detect(""))
+
+    def _pick_project_files(self):
+        folder = self.pf_folder_var.get().strip()
+        if not Path(folder).is_dir():
+            show_warning(self, "Folder", "Pick the project folder first.")
+            return
+        paths = filedialog.askopenfilenames(
+            parent=self, title="Instruction files", initialdir=folder,
+            filetypes=[("Markdown and text", "*.md *.mdc *.markdown *.txt"), ("All", "*")])
+        rels = []
+        base = Path(folder).resolve()
+        for p in paths or ():
+            try:
+                rels.append(Path(p).resolve().relative_to(base).as_posix())
+            except ValueError:
+                show_warning(self, "Instruction files",
+                             f"{p} is not inside the project folder.")
+                return
+        if rels:
+            self.pf_add_var.set(", ".join(rels))
+            self._add_project_file()
+
+    def _project_from_form(self):
+        """The project the form describes, or (title, problem)."""
+        name = " ".join(self.pf_name_var.get().split())
+        folder = self.pf_folder_var.get().strip()
+        if not name:
+            return "Name", "Give the project a name."
+        if not Path(folder).is_dir():
+            return "Folder", "Pick the folder that holds the repository or repositories."
+        found = self._pf_detected or {}
+        if found.get("problem") or not found.get("repos"):
+            return "Folder", found.get("problem") or "No git clone in that folder."
+        if self._pf_detect_job is not None:
+            return "Folder", "Still looking at that folder - a moment."
+        repos = [dict(r) for r in found["repos"]]
+        if found["layout"] == PJ.LAYOUT_MULTI:
+            be, fe = self.pf_be.get().strip(), self.pf_fe.get().strip()
+            if not be and not fe:
+                return "Repositories", "Pick the backend clone, the frontend clone or both."
+            if be and be == fe:
+                return "Repositories", "Backend and frontend point to the same clone."
+            for r in repos:
+                r["role"] = (PJ.ROLE_BE if r["name"] == be else
+                             PJ.ROLE_FE if r["name"] == fe else PJ.ROLE_REPO)
+        roles = [k for k, v in self.pf_roles.items() if v.get()]
+        if not roles:
+            return "Document reviews", "Keep at least one reviewer role."
+        defaults = {
+            "model": self.pf_model.get(), "region": self.pf_region_var.get().strip(),
+            "custom_instructions": self.pf_instr.get("1.0", "end").strip(),
+            "doc_model": self.pf_doc_model.get(),
+            "doc_persona": DR.persona_of(roles),
+            "doc_scrutiny": DR.normalise_scrutiny(
+                {k: p.get() for k, p in self.pf_scrutiny.items()}),
+            "doc_requirements": self.pf_req_var.get().strip(),
+            "doc_custom_instructions": self.pf_doc_instr.get("1.0", "end").strip(),
+        }
+        defaults.update({k: v.get() for k, v in self.pf_flags.items()})
+        defaults.update({k: v.get() for k, v in self.pf_doc_flags.items()})
+        base = dict(self._pf_editing or {})
+        base.update(name=name, folder=folder, layout=found["layout"], repos=repos,
+                    instruction_files=self._project_files(), defaults=defaults)
+        return base
+
+    def _save_project(self):
+        project = self._project_from_form()
+        if isinstance(project, tuple):
+            show_warning(self, *project)
+            return
+        first = not self._projects
+        try:
+            saved = PJ.save(project)
+        except (OSError, ValueError) as e:
+            show_warning(self, "Project not saved", str(e))
+            return
+        self._reload_projects()
+        self.open_project(saved["id"])
+        if first and self.manager.jobs:
+            # Every job so far now belongs to it (projects.owner_of).
+            show_info(self, "Project created",
+                      f"{saved['name']} is your first project, so the jobs you already "
+                      f"have are listed in it.")
+
+    def _cancel_project_form(self):
+        if self._projects:
+            self.show_projects()
+        else:
+            self.show_jobs()
+
+    def _delete_project(self):
+        p = self._pf_editing
+        if not p:
+            return
+        others = [x for x in self._projects if x["id"] != p["id"]]
+        where = (f"They move to {others[0]['name']}, the first project."
+                 if others else "They stay in the jobs list.")
+        if not ask_confirm(self, "Delete project",
+                           f"Delete the project {p['name']}? Its jobs are not deleted. "
+                           f"{where}\n\nThe repositories and their files are not touched.",
+                           confirm="Delete project", cancel="Keep it", tone="bad"):
+            return
+        PJ.delete(p["id"])
+        if self.current_project and self.current_project["id"] == p["id"]:
+            self.current_project = None
+        self._reload_projects()
+        self._paint_project_bar()
+        self.show_projects() if self._projects else self.show_jobs()
 
     def _repaint(self, widget):
         """Settle geometry, re-apply content sizes, then redraw - in that order.
@@ -6010,6 +6901,29 @@ class App(tk.Tk):
                 except Exception:  # noqa: BLE001
                     pass
 
+    def _route_wheel(self, event):
+        """Scroll the list under the pointer (a ScrollFrame), from whichever of its
+        widgets the wheel event landed on. Text widgets and lists scroll themselves (their
+        own class binding has already run), and a popup with its own binding is left to
+        it - so nothing scrolls twice."""
+        w = event.widget
+        if isinstance(w, str):
+            try:
+                w = self.nametowidget(w)
+            except (KeyError, tk.TclError):
+                return
+        while w is not None:
+            target = getattr(w, "_wheel_target", None)
+            if target is not None:
+                try:
+                    target(event)
+                except tk.TclError:
+                    pass
+                return
+            if isinstance(w, (tk.Text, tk.Listbox, tk.Toplevel, tk.Tk)):
+                return
+            w = getattr(w, "master", None)
+
     def show_jobs(self):
         # Popups are position-anchored Toplevels; left open they would float
         # over a screen that no longer exists.
@@ -6018,6 +6932,7 @@ class App(tk.Tk):
         self._new_return = None
         self._show_screen(self.jobs_screen)
         self._refresh_jobs_list()
+        self._settle_jobs_list()          # macOS: repaint the rows it may have left blank
         self._refresh_pill()
 
     def show_cli(self):
@@ -6029,6 +6944,17 @@ class App(tk.Tk):
         self._refresh_pill()
 
     def show_new(self, spec=None):
+        project = self.current_project
+        if spec is None and project is not None:
+            # A new job in a project starts from the project's set-up, not the last job.
+            self._populate_from_project(project)
+            self.doc_form.reset()
+            self.doc_form.apply_project(project)
+            self._paint_new_project()
+            self._show_new_tab("docs" if self.jobs_kind == "docs" else "pr", repaint=False)
+            self._show_screen(self.new_screen)
+            return
+        self._paint_new_project()
         spec = spec or self.last_spec
         if spec is not None:
             if getattr(spec, "kind", "pr") == "docs":
@@ -6174,6 +7100,13 @@ class App(tk.Tk):
         form = getattr(self, "doc_form", None)
         if form is not None:
             pickers += form.pickers()
+        pickers += list(getattr(self, "default_model_pickers", {}).values())
+        pickers += [getattr(self, n, None) for n in ("pf_model", "pf_doc_model", "pf_be",
+                                                     "pf_fe")]
+        pickers += list(getattr(self, "pf_scrutiny", {}).values())
+        panel = getattr(self, "notifications_panel", None)
+        if panel is not None:
+            panel.close_pickers()
         for picker in pickers:
             if picker is not None:
                 picker.close()
@@ -6201,6 +7134,7 @@ class App(tk.Tk):
                 except Exception:  # noqa: BLE001
                     pass
         counts = {"pr": 0, "docs": 0}
+        elsewhere = None          # a project of another job the search matches
         for job in self.manager.jobs.values():
             row = self.rows.get(job.id)
             if row is None:
@@ -6210,7 +7144,10 @@ class App(tk.Tk):
                 self.rows[job.id] = row
                 created = True
             row.refresh()
-            if job.matches(query):
+            if job.matches(query) and not self._in_current_project(job):
+                if query and elsewhere is None:
+                    elsewhere = self._project_of_job(job)
+            elif job.matches(query):
                 kind = self._kind_of_job(job)
                 counts[kind] += 1
                 if kind == self.jobs_kind:
@@ -6227,7 +7164,8 @@ class App(tk.Tk):
         # Re-pack only when the order actually changed: this runs on every
         # job event, and needlessly re-packing every row would flicker.
         current = [w for w in inner.pack_slaves() if w is not self.jobs_empty]
-        if current != desired:
+        reordered = current != desired
+        if reordered:
             for w in current:
                 w.pack_forget()
             for w in desired:
@@ -6255,6 +7193,10 @@ class App(tk.Tk):
                 noun = o_one if n == 1 else o_many
                 verb = (" matches" if n == 1 else " match") if query else ""
                 text += f"\n\n{n} {noun}{verb} - click to see {'it' if n == 1 else 'them'}."
+            elif query and elsewhere is not None:
+                self._jobs_empty_action = ("project", elsewhere["id"])
+                text += (f"\n\nA job in the project {elsewhere['name']} does - click to "
+                         f"see it there.")
             elif query and any(CJ.matches(r, query) for r in self.cli_records):
                 self._jobs_empty_action = "cli"
                 text += "\n\nA command-line job does - click to see it in CLI jobs."
@@ -6267,7 +7209,9 @@ class App(tk.Tk):
             # Newly built rows have never had a <Configure>; draw them now
             # rather than wait for one.
             self._repaint(self.jobs_list.inner)
-        if self.screen is self.jobs_screen:
+        # Only when the list itself changed shape: a status or token count changing on
+        # a row needs none of it, and this runs on every job event.
+        if self.screen is self.jobs_screen and (created or reordered):
             self._settle_jobs_list()
 
     def _settle_jobs_list(self):
@@ -6277,7 +7221,13 @@ class App(tk.Tk):
         resized or scrolled. Re-map each row once things have settled (twice,
         because the first pass can itself land before Tk has finished laying
         out), debounced so a burst of job events costs one pass.
+
+        macOS only. X11 and Windows deliver <Configure> on map, so they never had the
+        problem - and there hiding and showing every row, twice per job event, is what
+        made the jobs list flash and the wheel stall on Linux.
         """
+        if not IS_MAC:
+            return
         pending = getattr(self, "_settle_jobs", None)
         if pending is not None:
             try:
@@ -6624,7 +7574,7 @@ class App(tk.Tk):
             if not self.gl_project_var.get().strip():
                 return "GitLab project", "Enter the GitLab project path (group/project)."
             if not GL.get_token(info["base_url"]):
-                return "GitLab token", ("No GitLab token. Save one under Help (it needs the api "
+                return "GitLab token", ("No GitLab token. Save one under Settings (it needs the api "
                                         "scope), or set GITLAB_TOKEN before starting PRISM.")
         elif not (info.get("region") or self.region_var.get().strip()):
             return "Region", "Enter the AWS region."
@@ -6678,13 +7628,38 @@ class App(tk.Tk):
             do_merge=self.mrg_var.get(),
             do_sync=self.syn_var.get(), dry_run=self.dry_var.get(),
             # Read fresh at job-creation time rather than cached at app
-            # startup, so saving a webhook in Help takes effect on the very
+            # startup, so saving a webhook in Settings takes effect on the very
             # next job without needing a restart - and still gets frozen
             # into this one job's own spec once created, same as everything
             # else here.
             webhook_url=CFG.get_webhook_url() or None,
             reviewer=CFG.effective_username(),
+            project_id=(self.current_project or {}).get("id", ""),
             custom_instructions=self.instr_text.get("1.0", "end").strip())
+
+    def _populate_from_project(self, project):
+        """Start the pull-request form from a project: its folder, its backend and
+        frontend clones, and its defaults (projects.py). Each stays editable."""
+        d = project["defaults"]
+        self._project_roles = (project["folder"], {r["role"]: r["name"]
+                                                   for r in project["repos"]})
+        if self.proj_var.get().strip() != project["folder"]:
+            self.proj_var.set(project["folder"])
+        self.region_var.set(d.get("region") or REGION_DEFAULT)
+        self.model_picker.set_custom(d.get("model") or gui_default_model())
+        self.rev_var.set(d.get("do_review", True))
+        upd = d.get("do_update_desc", True)
+        self.upd_var.set(upd and self.rev_var.get())
+        self._upd_before_review_off = upd
+        self.upd_row.set_enabled(self.rev_var.get())
+        self.syn_var.set(d.get("do_sync", True))
+        self.mrg_var.set(d.get("do_merge", True))
+        self.dry_var.set(d.get("dry_run", False))
+        self.instr_text.delete("1.0", "end")
+        self.instr_text.insert("1.0", d.get("custom_instructions") or "")
+        self._refresh_detection()
+        self.pr_entry.delete(0, "end")
+        _restore_placeholder(self.pr_entry)
 
     def _populate_form(self, spec):
         """Seed the form from a previous job - usually only the PR id changes."""
@@ -6931,7 +7906,29 @@ class App(tk.Tk):
             run.append(text)
         if run:
             self.log.insert("end", "\n".join(run) + "\n", run_tag or ())
+        self._mark_findings(job)
         self.log.see("end")
+
+    def _mark_findings(self, job):
+        """Show each finding's ID (P-AC2D5) on the line of OUTPUT it is reported on, and
+        remember those lines for the findings panel: a click there goes straight to it.
+
+        Only for a finished job (a running one's findings are not known yet). The IDs are
+        added to the screen, not to the saved transcript."""
+        self._finding_lines = {}
+        if not job.is_terminal or not (job.data or {}).get("findings"):
+            return
+        log = self.log
+        try:
+            items = GL_.items(job.data)
+            found = GL_.locate(log.get("1.0", "end-1c"), items)
+            log.tag_config("fid", foreground=PAL["accent_text"])
+            for uid, line in found.items():
+                col = GL_.tag_position(log.get(f"{line}.0", f"{line}.0 lineend"))
+                log.insert(f"{line}.{col}", f"[{uid}] ", "fid")
+            self._finding_lines = found
+        except Exception:  # noqa: BLE001 - the IDs are a help; the output must still show
+            self._finding_lines = {}
 
     # ---------------- findings at a glance ----------------
     def _render_glance(self, job):
@@ -6954,11 +7951,14 @@ class App(tk.Tk):
     def _find_in_log(self, item):
         """Scroll the output to a finding the panel was clicked on, and flash its line.
 
-        Never Tk's own Text.search: on output holding emoji it segfaults the process
-        (see glance.find_line). The text is read once and matched in Python."""
+        The line is the one its ID was shown on (_mark_findings); failing that it is
+        looked for again. Never Tk's own Text.search: on output holding emoji it
+        segfaults the process (see glance.locate) - the text is matched in Python."""
         log = self.log
         try:
-            line = GL_.find_line(log.get("1.0", "end-1c"), GL_.probes(item))
+            line = (getattr(self, "_finding_lines", None) or {}).get(item.get("uid"))
+            if line is None:
+                line = GL_.find_line(log.get("1.0", "end-1c"), item)
             if self._found_job is not None:
                 log.after_cancel(self._found_job)
                 self._found_job = None
@@ -7013,7 +8013,7 @@ class App(tk.Tk):
         title, body = DN.waiting_message(job.label, payload,
                                          kind=getattr(job.spec, "kind", "pr"),
                                          reminder=reminder)
-        # The tone chosen in Help → Notifications, then the notification (which adds no
+        # The tone chosen in Settings → Notifications, then the notification (which adds no
         # sound of its own); nothing at all when notifications are off there.
         DN.alert(DN.EVENT_NEEDS_INPUT, title, body)
         if reminder < self.WAIT_REMINDERS:

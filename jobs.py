@@ -22,6 +22,7 @@ import json
 import chat as chat_mod
 import chatsources
 import docreview
+import findings as findings_mod
 import jobid
 from pathutil import native_path
 from orchestrator import (INTERNAL_SUMMARY_KEYS, REGION_DEFAULT, Cancelled, RunControl,
@@ -88,8 +89,16 @@ class JobSpec:
     # The Google Chat thread a queued request came from: the finished-review card
     # answers there. "" (every other job) posts exactly as before.
     chat_thread: str = ""
+    # The project the job belongs to (projects.py) - "" for one started outside any
+    # project, which then counts as the first project's. And that project's instruction
+    # files as they were when the job was created (paths from the project folder, see
+    # projectrules.entries_for_repo); None: no project, the saved setting applies.
+    project_id: str = ""
+    instruction_files: tuple = None
 
     def __post_init__(self):
+        if self.instruction_files is not None:
+            object.__setattr__(self, "instruction_files", tuple(self.instruction_files))
         # Paths typed with either kind of slash are made valid for this OS.
         object.__setattr__(self, "project_dir", native_path(self.project_dir))
         if self.local_repo:
@@ -148,7 +157,9 @@ class JobSpec:
                     webhook_url=self.webhook_url,
                     custom_instructions=self.custom_instructions,
                     reviewer=self.reviewer, host=self.host, host_url=self.host_url,
-                    **({"chat_thread": self.chat_thread} if self.chat_thread else {}))
+                    **({"chat_thread": self.chat_thread} if self.chat_thread else {}),
+                    **({"instruction_files": self.instruction_files}
+                       if self.instruction_files is not None else {}))
 
 
 class AskBridge:
@@ -363,7 +374,10 @@ class Job:
             "standards": data.get("standards"),
             "merged": result.get("merged") if "merged" in result else None,
             "stopped": result.get("stopped") or None, "error": self.error,
-            "findings": data.get("findings") if data else None,
+            # Each with its ID (P-AC2D5), also for a job saved before findings had one.
+            "findings": (findings_mod.assign_uids(
+                [dict(f) for f in data.get("findings") or [] if isinstance(f, dict)])
+                if data else None),
             "documents": data.get("documents"),
             "output": [t for t, tag in self.log if tag not in ("tool",)],
         }
@@ -505,6 +519,14 @@ class JobManager:
         self._chat_runner = chat_runner or chat_mod.ask
         self._chat_sources = chatsources.for_job
         self.jobs = {}           # insertion-ordered; doubles as display order
+        # The model a job with none chosen runs on, named: a callable returning
+        # "provider/model" (the desktop sets config.default_model). None leaves such a
+        # job to the engine's own default, as before.
+        self.default_model = None
+        # The project a job belongs to and its instruction files: a callable
+        # (spec, new=) -> (project id, files) or None (the desktop sets
+        # projects.binding). None leaves specs as they are.
+        self.project_for = None
         self._next_id = 1
         self._runner = runner
         # Explicit None check, not `or`: a limit of 0 is meaningful
@@ -545,7 +567,39 @@ class JobManager:
                 return job
         return None
 
+    def _with_model(self, spec):
+        """`spec` with its model filled in when none was chosen, so every job - from the
+        form, the queue, codegen or a Retry - runs on the default model and says which."""
+        if getattr(spec, "model", None) or self.default_model is None:
+            return spec
+        try:
+            model = (self.default_model() or "").strip()
+        except Exception:  # noqa: BLE001 - an unreadable setting leaves the engine's
+            model = ""
+        return dataclasses.replace(spec, model=model) if model else spec
+
+    def _with_project(self, spec, refresh=False):
+        """`spec` tied to its project: the project's id when it has none, and the
+        project's instruction files - at creation, and again on a Retry (`refresh`), so
+        a project edited since applies to the next run."""
+        if self.project_for is None:
+            return spec
+        try:
+            hit = self.project_for(spec, new=not refresh)
+        except Exception:  # noqa: BLE001 - an unreadable projects file leaves the spec
+            return spec
+        if not hit:
+            return spec
+        pid, files = hit
+        changes = {}
+        if pid and pid != (getattr(spec, "project_id", "") or ""):
+            changes["project_id"] = pid
+        if refresh or getattr(spec, "instruction_files", None) is None:
+            changes["instruction_files"] = tuple(files)
+        return dataclasses.replace(spec, **changes) if changes else spec
+
     def create(self, spec):
+        spec = self._with_project(self._with_model(spec))
         dup = self.duplicate_of(spec)
         if dup is not None:
             raise DuplicateJob(
@@ -594,6 +648,7 @@ class JobManager:
             # The next iteration may use a different model; everything else
             # in the spec stays exactly as it was.
             spec = dataclasses.replace(spec, model=model or None)
+        spec = self._with_project(self._with_model(spec), refresh=True)
         dup = self.duplicate_of(spec)
         if dup is not None:
             raise DuplicateJob(

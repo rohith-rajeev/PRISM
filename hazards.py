@@ -9,7 +9,13 @@ instance of it, and anything of the same kind it is not listed, at the top sever
 `Critical` (or at least `High`) on a pull request, `Blocker` on a document.
 
 The catalogue is examples, not a whitelist: the reviewer is told to flag anything
-that would fail the same test. Stdlib only and free of Tkinter, so it is testable
+that would fail the same test.
+
+A Scan or an invasive data or infrastructure change (a new GSI, a key change, a large
+migration) is Critical by default - but some projects add GSIs as a matter of course.
+When the repository's own instruction files (projectrules.py) allow or require such a
+change, the reviewer follows them instead of blocking blindly; what one project's files
+allow is never carried over to another. Security hazards have no such exception. Stdlib only and free of Tkinter, so it is testable
 headlessly.
 """
 
@@ -105,7 +111,10 @@ PR_TEXT = (
     "infrastructure change above (a new or changed GSI or LSI, a key change, a table "
     "replaced, a large-table migration, stateful resources deleted), is CRITICAL wherever "
     "it is - it changes functionality, performance, cost or scalability for everyone "
-    "using that data. Any other hazard is Critical when it is on a request, API, event or "
+    "using that data - unless this repository's own instruction files (the PROJECT "
+    "INSTRUCTION FILES block) expressly allow or require that change: then follow them "
+    "(see INVASIVE OPERATIONS THE PROJECT'S FILES ALLOW) rather than block it. Any other "
+    "hazard is Critical when it is on a request, API, event or "
     "scheduled path, exposes or corrupts data, or grows with the data, and at least High "
     "anywhere else (a one-off script included, unless it is bounded and says why). "
     "Either one asks for changes. Give the concrete fix (for a Scan: a Query on the key "
@@ -122,6 +131,9 @@ DOC_TEXT = (
     "Blocker under the non-negotiables (category Security or Scalability) at every "
     "scrutiny level, naming the hazard and the design that avoids it (for a Scan: the "
     "key or existing index the access pattern needs; for a new GSI: why no existing key "
-    "or index serves it, and the backfill and write-cost plan). A document that leaves an "
+    "or index serves it, and the backfill and write-cost plan). The one exception: a Scan "
+    "or an invasive data or infrastructure change that this repository's own instruction "
+    "files expressly allow or require - then follow them (see INVASIVE OPERATIONS THE "
+    "PROJECT'S FILES ALLOW) rather than block it. A document that leaves an "
     "access pattern open where the obvious implementation is one of these is at least "
     "Major.")

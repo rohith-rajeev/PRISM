@@ -24,6 +24,7 @@ import jobs as J  # noqa: E402
 import jobstore as JS  # noqa: E402
 import notifier  # noqa: E402
 import orchestrator as O  # noqa: E402
+import config as CFG_  # noqa: E402
 import reviewqueue as RQ  # noqa: E402
 from test_review_queue import ARN, KEY, NOW, URL, Consumer, FakeSqs, Home  # noqa: E402,F401
 
@@ -47,7 +48,8 @@ class DefaultModels(Home):
         self.assertEqual({s.model for s in specs}, {"m/queue"})
         doc = RQ.parse_payload(self.doc_payload(), now=NOW)
         (spec,) = RQ.build_specs(doc, dict(self.settings, model=""), remote=remote)
-        self.assertIsNone(spec.model, "empty: the engine's default")
+        # v10.0: empty follows the desktop's default model, named (config.default_model).
+        self.assertEqual(spec.model, CFG_.default_model(), "empty: the desktop default")
 
 
 # ---- 5. which kinds a client takes ---------------------------------------------------------

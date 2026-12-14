@@ -103,7 +103,7 @@ class Wiring(unittest.TestCase):
     def test_doc_review_returns_statuses(self):
         src = (ROOT / "docreview.py").read_text(encoding="utf-8")
         self.assertIn('"statuses": all_statuses', src)
-        self.assertIn("glance.doc_statuses(lens, open_list, statuses)", src)
+        self.assertIn("glance.doc_statuses(\n                        lens, open_list, statuses,", src)
 
     def test_pr_reviewer_lists_previous_findings(self):
         text = (ROOT / "agents" / "pr-reviewer.md").read_text(encoding="utf-8")
@@ -132,8 +132,9 @@ class Widget(unittest.TestCase):
             self.assertTrue(panel.show(data))
             text = panel.text.get("1.0", "end")
             self.assertIn("BLOCKER · 1", text)
-            self.assertIn("DR-4 Gap", text)
-            self.assertNotIn("DR-1", text, "only the selected role's findings")
+            # v10.0: "[P-AC2DF] Gap" - the finding's own ID, then its kind.
+            self.assertRegex(text, r"\[P-[A-Z][A-Z0-9]{4}\] Gap")
+            self.assertEqual(text.count("[P-"), 1, "only the selected role's findings")
             self.assertEqual(len(panel.roles.winfo_children()), 2)
             panel._pick_role("ba")
             self.assertIn("MINOR · 1", panel.text.get("1.0", "end"))

@@ -23,20 +23,25 @@ LOG = "\n".join([
 
 
 class FindLine(unittest.TestCase):
-    def test_last_matching_line_with_emoji_around(self):
-        item = {"id": "F1", "description": "Refund amount computed from client input ✅."}
-        self.assertEqual(G.find_line(LOG, G.probes(item)), 5)
+    # v10.0: a finding is found on its own bullet (severity and text), not on the last
+    # line that happens to quote it - here the "Addressed" status line.
+    def test_the_bullet_wins_over_a_later_quote_with_emoji_around(self):
+        item = {"uid": "P-AAAAA", "id": "F1", "category": "high",
+                "description": "Refund amount computed from client input ✅."}
+        self.assertEqual(G.find_line(LOG, item), 3)
 
-    def test_document_id_is_the_most_precise_probe(self):
-        item = {"id": "DR-4", "description": "something else entirely"}
-        self.assertEqual(G.find_line(LOG, G.probes(item)), 4)
+    def test_document_comment_is_found_by_its_dr_id(self):
+        item = {"uid": "P-BBBBB", "id": "DR-4", "category": "blocker",
+                "description": "Refund lookup uses a Scan."}
+        self.assertEqual(G.find_line(LOG, item), 4)
 
     def test_case_is_ignored_and_misses_are_none(self):
-        self.assertEqual(G.find_line(LOG, ["REFUND LOOKUP"]), 4)
-        self.assertIsNone(G.find_line(LOG, ["not there"]))
-        self.assertIsNone(G.find_line("", ["x"]))
-        self.assertIsNone(G.find_line(LOG, []))
-        self.assertEqual(G.probes({}), [])
+        item = {"uid": "P-CCCCC", "id": "F9", "category": "low",
+                "description": "REFUND LOOKUP uses"}
+        self.assertEqual(G.find_line(LOG, item), 4)     # no bullet of its own: any line
+        self.assertIsNone(G.find_line(LOG, {"uid": "P-D", "description": "not there"}))
+        self.assertIsNone(G.find_line("", {"uid": "P-E", "description": "x"}))
+        self.assertIsNone(G.find_line(LOG, {}))
 
     def test_the_app_never_uses_tks_text_search(self):
         src = (ROOT / "app.py").read_text(encoding="utf-8")

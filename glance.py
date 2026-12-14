@@ -57,13 +57,15 @@ def pr_previous_statuses(report):
 
 
 # ---- documents: statuses of the comments the previous review left open -----------
-def doc_statuses(persona, open_list, statuses):
+def doc_statuses(persona, open_list, statuses, repo="", path=""):
     """Status records for one persona's incremental review.
 
     `open_list` is [(severity, DR-id, line)] the previous review left open and
     `statuses` {DR-id: resolved|partial|open|withdrawn} the reviewer's verdicts.
     Resolved and withdrawn comments are not in the new findings, so they carry their
-    severity and text from the earlier comment; the rest only mark a status."""
+    severity, text and ID (P-AC2D5, the same the earlier review gave them when `repo`
+    and `path` are the document's) from the earlier comment; the rest only mark a
+    status."""
     out = []
     by_id = {fid.upper(): (sev, line) for sev, fid, line in open_list or ()}
     for fid, status in (statuses or {}).items():
@@ -72,6 +74,9 @@ def doc_statuses(persona, open_list, statuses):
                "category": (sev or "").lower()}
         if status in (RESOLVED, WITHDRAWN):
             rec["description"] = _doc_line_text(line)
+            rec["uid"] = F.make_finding(
+                fid.upper(), F.KIND_DOC, rec["category"], rec["description"],
+                F._trace(repo=repo or None, path=path or None), persona=persona)["uid"]
         out.append(rec)
     return out
 
@@ -97,8 +102,9 @@ def personas(data):
 
 
 def items(data, persona=None):
-    """[{id, category, type, description, status, where}] for the panel, most severe
-    first; only `persona`'s when one is given."""
+    """[{uid, id, category, type, description, status, where}] for the panel, most
+    severe first; only `persona`'s when one is given. Every item has a "uid" (P-AC2D5):
+    a job saved before PRISM gave findings one gets the one it would have had."""
     data = data or {}
     marks = {}
     extra = []
@@ -107,27 +113,62 @@ def items(data, persona=None):
             continue
         status = s.get("status") if s.get("status") in STATUSES else OPEN
         if s.get("description") is not None and status in (RESOLVED, WITHDRAWN):
-            extra.append({"id": str(s.get("id") or ""), "category": s.get("category") or "",
+            extra.append({"uid": s.get("uid") if F.valid_uid(s.get("uid")) else "",
+                          "id": str(s.get("id") or ""), "category": s.get("category") or "",
                           "type": "", "description": s.get("description") or "",
-                          "status": status, "where": ""})
+                          "status": status, "where": "", "persona": s.get("persona")})
         else:
             marks[str(s.get("id") or "").upper()] = status
     out = []
-    for f in data.get("findings") or []:
-        if not isinstance(f, dict) or (persona and f.get("persona") != persona):
+    found = [dict(f) for f in data.get("findings") or [] if isinstance(f, dict)]
+    F.assign_uids(found)          # the whole job's, so IDs match across roles
+    for f in found:
+        if persona and f.get("persona") != persona:
             continue
         t = f.get("traceability") or {}
         where = t.get("section") or (
             f"{t['path']}:{t['line']}" if t.get("path") and t.get("line") else t.get("path"))
-        out.append({"id": str(f.get("id") or ""), "category": f.get("category") or "",
+        out.append({"uid": f["uid"], "id": str(f.get("id") or ""),
+                    "category": f.get("category") or "",
                     "type": f.get("type") or "", "description": f.get("description") or "",
                     "status": marks.get(str(f.get("id") or "").upper(), OPEN),
-                    "where": where or ""})
+                    "where": where or "", "persona": f.get("persona")})
     seen = {i["id"].upper() for i in out}
-    out += [e for e in extra if e["id"].upper() not in seen]
+    taken = {i["uid"] for i in out}
+    for e in extra:
+        if e["id"].upper() in seen:
+            continue
+        if not e["uid"] or e["uid"] in taken:
+            basis, salt = "\x1f".join((e["id"], e["category"], e["description"])), 0
+            e["uid"] = F.make_uid(basis)
+            while e["uid"] in taken:
+                salt += 1
+                e["uid"] = F.make_uid(basis, salt)
+        taken.add(e["uid"])
+        out.append(e)
     rank = {c: n for n, c in enumerate(ORDER)}
     return sorted(out, key=lambda i: (rank.get(i["category"], len(ORDER)),
                                       STATUSES.index(i["status"])))
+
+
+def label(item):
+    """The panel's line for a finding: "[P-AC2DF] Scalability" - its ID and what kind of
+    finding it is (a few of its words when the reviewer gave no kind)."""
+    kind = _short_kind((item or {}).get("type")) or _words((item or {}).get("description"))
+    uid = (item or {}).get("uid") or (item or {}).get("id") or ""
+    return f"[{uid}] {kind}".rstrip() if uid else kind
+
+
+def _short_kind(text):
+    """The kind of a finding without the location the reviewer ran into it:
+    "Compliance - commit messages (e.g." reads "Compliance"."""
+    text = " ".join(str(text or "").split())
+    return re.split(r"\s+[-–—]\s+|\s*[(,:;]", text, maxsplit=1)[0].strip()
+
+
+def _words(text, limit=14):
+    text = " ".join((text or "").split())
+    return text if len(text) <= limit else text[:limit].rstrip() + "…"
 
 
 def groups(data, persona=None):
@@ -148,32 +189,81 @@ def counts(data, persona=None):
 
 
 # ---- finding a clicked finding in the output -----------------------------------------
-def probes(item):
-    """The strings that locate a finding's line in the output, most precise first."""
-    out = []
-    fid = str((item or {}).get("id") or "")
-    if fid.upper().startswith("DR-"):
-        out += [f"] {fid}**", f"**{fid}**"]
-    desc = " ".join(str((item or {}).get("description") or "").split())
-    if desc:
-        out.append(desc[:40])
-    return [p for p in out if p.strip()]
+_PR_MARK_RE = re.compile(r"^\s*[-*]\s*(?:\[P-[A-Z0-9]{5}\]\s*)?\*\*\[(critical|high|medium|low|nit)\]",
+                         re.IGNORECASE)
+_DOC_MARK_RE = re.compile(r"^\s*[-*]\s*(?:\[P-[A-Z0-9]{5}\]\s*)?\*\*\[(blocker|major|minor|suggestion)\]"
+                          r"\s*(DR-\d+)\*\*", re.IGNORECASE)
+KEY_CHARS = 48
 
 
-def find_line(text, wanted):
-    """The 1-based number of the LAST line of `text` holding any of `wanted` (case
-    ignored, most precise probe first), or None.
+def _norm(text):
+    return " ".join(str(text or "").split()).lower()
 
-    Done in Python on purpose: Tk 8.6's own text search (`Text.search`, backwards and
-    case-insensitive) crashes the whole process with a segmentation fault on output
-    that holds emoji - every review's verdict line does - which is how clicking a
-    finding closed PRISM in v9.8."""
-    if not text or not wanted:
-        return None
+
+def _key(item):
+    """The start of a finding's text as it reads in the output, spacing evened out."""
+    return _norm((item or {}).get("description"))[:KEY_CHARS]
+
+
+def _is_mark_of(line, item):
+    """True when `line` is a finding bullet of `item`'s severity (and DR id, for a
+    document comment)."""
+    cat = str((item or {}).get("category") or "").lower()
+    m = _PR_MARK_RE.match(line)
+    if m:
+        return m.group(1).lower() == cat
+    m = _DOC_MARK_RE.match(line)
+    if m:
+        fid = str((item or {}).get("id") or "").upper()
+        return m.group(1).lower() == cat and (not fid.startswith("DR-")
+                                               or m.group(2).upper() == fid)
+    return False
+
+
+def locate(text, items):
+    """{uid: 1-based line} - the line of `text` (the job's OUTPUT) where each finding in
+    `items` is reported, for the ones that can be found.
+
+    A finding is found on the bullet line the reviewer wrote it on: one of its severity
+    (and, for a document comment, its DR id) whose text holds the start of the
+    finding's, spacing evened out (the output keeps the reviewer's own spacing, the
+    finding has it collapsed). When the review was printed more than once the last
+    copy wins - the final report comes last - and no two findings share a line, so two
+    findings that begin alike ("Non-compliance with ...") each land on their own.
+    Falls back to any line holding the text when no bullet does.
+
+    Done in Python on purpose: Tk 8.6's own text search crashes the whole process with
+    a segmentation fault on output that holds emoji (every verdict line does), which is
+    how clicking a finding closed PRISM in v9.8."""
+    if not text or not items:
+        return {}
     lines = text.split("\n")
-    for probe in wanted:
-        low = probe.lower()
-        for n in range(len(lines) - 1, -1, -1):
-            if low in lines[n].lower():
-                return n + 1
-    return None
+    norm = [_norm(ln) for ln in lines]
+    used, out = set(), {}
+    for strict in (True, False):
+        for it in items:
+            uid = (it or {}).get("uid")
+            key = _key(it)
+            if not uid or uid in out or not key:
+                continue
+            for n in range(len(lines) - 1, -1, -1):
+                if n in used or key not in norm[n]:
+                    continue
+                if strict and not _is_mark_of(lines[n], it):
+                    continue
+                out[uid] = n + 1
+                used.add(n)
+                break
+    return out
+
+
+def find_line(text, item):
+    """The 1-based line of `text` where `item` is reported, or None (see locate)."""
+    return locate(text, [item]).get((item or {}).get("uid")) if item else None
+
+
+def tag_position(line_text):
+    """Where on a finding's output line its ID is shown: after the bullet ("- "), so the
+    line reads "- [P-AC2D5] **[High] ...". The column, 0 for a line with no bullet."""
+    m = re.match(r"^\s*[-*]\s+", line_text or "")
+    return m.end() if m else 0
