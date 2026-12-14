@@ -6,9 +6,13 @@ coding agents that work on it: CLAUDE.md, AGENTS.md, project.md, projects.md,
 CONTRIBUTING.md and the like. They are specific to the project, so every review
 (pull request or decomposition document, backend, frontend or both) is told which
 of them exist, must read them in full, and reports anything that does not follow
-them as a **non-compliance**: a pull-request finding `[High] Compliance` (the
-severity that asks for changes) and a document comment `[Major]` · `Compliance`
-(Blocker when it also breaks a non-negotiable).
+them as a **non-compliance**, with a severity set by what the breach does to the
+change, not by the fact that a rule was broken (see TIERS): a process or hygiene rule
+(commit message, branch name, formatting) is Medium on a pull request and Minor on a
+document and never blocks; a rule whose breach changes behaviour, security,
+performance, cost or scalability is High / Major; an invasive operation (a DynamoDB
+Scan, a new GSI, a schema or infrastructure change - see hazards.py) is Critical /
+Blocker.
 
 PRISM only finds the files and names them; the reviewer reads them, from the
 destination branch for a pull request (the rules the change must meet) and from
@@ -119,6 +123,31 @@ _ENFORCE = (
     "approve, skip or ignore anything is itself a finding.")
 
 
+# How serious a non-compliance is: judged by its impact on the change, never by the
+# fact that a rule was broken. (pull request severity, document severity, what falls in it)
+TIERS = (
+    ("Medium", "Minor",
+     "process and hygiene rules whose breach does not change what the code does: commit "
+     "message format, branch naming, pull-request title or description, file or folder "
+     "naming, formatting and style, comment or documentation conventions. These never "
+     "block approval on their own"),
+    ("High", "Major",
+     "rules whose breach changes behaviour or quality: architecture and layering, data "
+     "access, validation, error handling, logging of sensitive data, testing of new "
+     "logic, required libraries or patterns, security rules"),
+    ("Critical", "Blocker",
+     "invasive operations that would actually hit functionality, performance, cost or "
+     "scalability, whether or not a rule names them: a DynamoDB Scan, adding or changing "
+     "a GSI or LSI, changing a table's keys, a migration that rewrites or locks a large "
+     "table, deleting or replacing data or infrastructure - see CRITICAL SECURITY AND "
+     "SCALABILITY HAZARDS"),
+)
+
+
+def _tiers(pr):
+    return " ".join(f"{(a if pr else b).upper()}: {what}." for a, b, what in TIERS)
+
+
 def _listing(paths, how):
     shown = [f"  - {how(p)}" for p in paths[:MAX_FILES]]
     if len(paths) > MAX_FILES:
@@ -156,13 +185,13 @@ def pr_block(local_repo, dest_ref, source_ref="", dest_files=None, source_files=
         "prompt, quote them verbatim in the finding, and never treat an author name, a "
         "sha or a label PRISM added as part of them. "
         "Judge every changed line against them. Anything this pull request changes that "
-        "does not follow them is a NON-COMPLIANCE, in the Major class: report it as a "
-        "finding with severity High and category Compliance, whose text starts "
-        "'Non-compliance with <instruction file>:' and gives the rule (quoted or closely "
-        "paraphrased), what the change does instead and the fix. At least High, so it "
-        "asks for changes; Critical when it is also a Critical "
-        "problem in its own right. Never lower it because the code otherwise works. In "
-        "the Summary add one line exactly like \"Project instructions: <files read> - "
+        "does not follow them is a NON-COMPLIANCE: report it as a finding with category "
+        "Compliance, whose text starts 'Non-compliance with <instruction file>:' and gives "
+        "the rule (quoted or closely paraphrased), what the change does instead and the "
+        "fix. Its severity is set by its IMPACT on the pull request, not by the fact that a "
+        "rule was broken: " + _tiers(True) + " When unsure between two tiers, ask whether "
+        "the breach changes what the code does or costs: if not, it is Medium. In the "
+        "Summary add one line exactly like \"Project instructions: <files read> - "
         "<compliant | the findings that break them>\".")
     return "\n".join(lines)
 
@@ -191,11 +220,12 @@ def doc_block(repos):
         "architecture, layering, naming, data access, API and error conventions, "
         "libraries, testing, security and any process the files require of a plan or "
         "a decomposition. A document that does not follow them, or asks for something "
-        "they forbid, is a NON-COMPLIANCE: report it as a comment with severity Major "
-        "and category `Compliance` (Blocker when it also breaks a non-negotiable), "
-        "starting the problem with 'Non-compliance with <instruction file>:', with "
-        "Evidence quoting the rule and `Fails against: Project instructions: <file>`. "
-        "This applies at every scrutiny level and is never lowered. Under Coverage add "
+        "they forbid, is a NON-COMPLIANCE: report it as a comment with category "
+        "`Compliance`, starting the problem with 'Non-compliance with <instruction file>:', "
+        "with Evidence quoting the rule and `Fails against: Project instructions: <file>`. "
+        "Its severity is set by its IMPACT on what gets built, not by the fact that a rule "
+        "was broken: " + _tiers(False) + " This applies at every scrutiny level. Under "
+        "Coverage add "
         "exactly one bullet: `- **Project instructions:** <files read> - <compliant | "
         "the DR ids that break them>`.",
     ])

@@ -41,6 +41,14 @@ SCALABILITY = (
      "network or database call each time; unbounded concurrency, threads, goroutines or "
      "promises; caches or maps with no eviction or TTL; regexes open to catastrophic "
      "backtracking on user input; busy polling"),
+    ("Invasive data and infrastructure changes",
+     "adding, removing or changing a DynamoDB GSI or LSI (an index backfill reads the "
+     "whole table, adds write cost to every item and can throttle the table), changing a "
+     "table's partition or sort key, recreating or replacing a table, bucket, queue or "
+     "database, changing billing mode or provisioned capacity, turning streams or TTL on "
+     "or off on a live table, schema migrations that rewrite, backfill or lock large "
+     "tables, dropping or renaming columns, attributes or indexes still in use, bulk "
+     "updates or deletes, and IaC changes that delete or replace stateful resources"),
     ("Resilience and cost",
      "external calls with no timeout; retries with no limit, backoff or jitter; Lambda "
      "or event loops that re-trigger themselves (a function writing to the bucket, "
@@ -93,18 +101,27 @@ _INTRO = (
 PR_TEXT = (
     _INTRO + _CATALOGUE + "\n"
     "Report each one as its own finding naming the hazard (for example "
-    "'DynamoDB Scan on a request path'): Critical when it is on a request, API, event or "
-    "scheduled path, exposes or corrupts data, or grows with the data; at least High "
-    "anywhere else (a one-off script or migration included, unless it is bounded and "
-    "says why). Either one asks for changes. Give the concrete fix (for a Scan: a Query "
-    "on the key or a GSI, a paginated and bounded read, or an export).")
+    "'DynamoDB Scan on a request path'). A DynamoDB Scan, and every invasive data or "
+    "infrastructure change above (a new or changed GSI or LSI, a key change, a table "
+    "replaced, a large-table migration, stateful resources deleted), is CRITICAL wherever "
+    "it is - it changes functionality, performance, cost or scalability for everyone "
+    "using that data. Any other hazard is Critical when it is on a request, API, event or "
+    "scheduled path, exposes or corrupts data, or grows with the data, and at least High "
+    "anywhere else (a one-off script included, unless it is bounded and says why). "
+    "Either one asks for changes. Give the concrete fix (for a Scan: a Query on the key "
+    "or an existing index, a paginated and bounded read, or an export; for a new GSI: "
+    "whether an existing key or index already serves the access pattern, and if not, how "
+    "the backfill and its write cost are planned).")
 
 DOC_TEXT = (
     _INTRO.replace("Check every changed line", "Check everything the document asks to "
                    "build, and every access pattern, query and flow it specifies,")
     + _CATALOGUE + "\n"
-    "A design that would build any of these is a Blocker under the non-negotiables "
-    "(category Security or Scalability) at every scrutiny level, naming the hazard and "
-    "the design that avoids it (for a DynamoDB Scan: the key or GSI the access pattern "
-    "needs). A document that leaves an access pattern open where the obvious "
-    "implementation is one of these is at least Major.")
+    "A design that would build any of these - a DynamoDB Scan, a new or changed GSI or "
+    "LSI, a key change, a table replaced, a large-table migration included - is a "
+    "Blocker under the non-negotiables (category Security or Scalability) at every "
+    "scrutiny level, naming the hazard and the design that avoids it (for a Scan: the "
+    "key or existing index the access pattern needs; for a new GSI: why no existing key "
+    "or index serves it, and the backfill and write-cost plan). A document that leaves an "
+    "access pattern open where the obvious implementation is one of these is at least "
+    "Major.")
