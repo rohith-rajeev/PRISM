@@ -4,6 +4,18 @@ What changed in each release, for people using PRISM - not a commit log.
 This file is what the in-app "check for updates" screen shows for a new
 release, so keep entries short and about what you'd actually notice.
 
+## v9.9
+
+- **Coding-guideline findings are graded by their impact.** Breaking a process or hygiene
+  rule - a commit message or branch name in the wrong form, formatting, documentation
+  conventions - is now Medium on a pull request (Minor on a document) and no longer
+  blocks approval on its own. A breach that changes behaviour or quality is still High
+  (Major on a document).
+- **Invasive operations are always Critical.** A DynamoDB `scan()`, adding or changing a
+  GSI or LSI, changing a table's keys, replacing a table, migrations that rewrite or lock
+  large tables, and deleting stateful infrastructure are flagged Critical wherever they
+  appear (a Blocker in a document), whether or not the project's guidelines mention them.
+
 ## v9.8.2
 
 - **Notification tones.** PRISM now notifies you when a review request is picked up

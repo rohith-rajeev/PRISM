@@ -71,7 +71,7 @@ class Blocks(unittest.TestCase):
         self.assertIn("Added by this pull request", text)
         self.assertIn("api/AGENTS.md", text)
         self.assertIn("NON-COMPLIANCE", text)
-        self.assertIn("severity High and category Compliance", text)
+        self.assertIn("category Compliance", text)          # v9.9: severity by impact
         self.assertIn("Project instructions:", text)
         self.assertEqual(PR.pr_block("/c", "main", "f", dest_files=[], source_files=[]), "")
 
@@ -82,7 +82,7 @@ class Blocks(unittest.TestCase):
             text = PR.doc_block([("Backend", be), ("Frontend", fe)])
             self.assertIn(f"{be}/CLAUDE.md", text)
             self.assertIn(f"{fe}/projects.md", text)
-            self.assertIn("severity Major", text)
+            self.assertIn("MAJOR:", text)                   # v9.9: severity by impact
             self.assertIn("`Compliance`", text)
             self.assertEqual(PR.doc_block([("Backend", "/no/such")]), "")
 
