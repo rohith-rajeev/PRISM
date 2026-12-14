@@ -4,6 +4,50 @@ What changed in each release, for people using PRISM - not a commit log.
 This file is what the in-app "check for updates" screen shows for a new
 release, so keep entries short and about what you'd actually notice.
 
+## v10.0
+
+- **Projects.** A project is the level above your jobs: the folder holding your repository
+  (a mono-repo) or your repositories side by side (backend and frontend). Create one with
+  **Projects → + New project** and pick the folder. PRISM finds the repositories, which one
+  is the backend and which the frontend, and the instruction files in them (`AGENTS.md`,
+  `CLAUDE.md`, `PROJECT.md`, coding guidelines and the like). Untick any that are not
+  rules, or add more. Every pull-request and document review in the project enforces those
+  files. A project also holds the defaults its new jobs start with: model, region, stages,
+  custom instructions, reviewer roles, scrutiny, requirements. Each job can still change
+  them. The jobs list shows one project's jobs (click **PROJECTS** above it to switch), and
+  **New job** starts already set up for that project. Jobs you had before are listed in
+  your first project. A command-line job in a project's repository uses that project's
+  instruction files too.
+- **Every finding has its own ID**, like `P-AC2D5`. The findings panel lists each one as
+  `[P-AC2D5] Scalability`, the same ID is shown on the finding's line in OUTPUT, and it
+  is in `prism jobs --json` (`uid`) and in what the live chat knows about the job. The
+  same finding keeps its ID when the same pull request or document is reviewed again.
+- **Clicking a finding goes to the right place.** Findings that start alike ("Non-compliance
+  with …") or whose text was spaced differently no longer jump to the wrong line, or
+  nowhere.
+- **Smoother on Linux.** The jobs list no longer flashes while reviews run, and the mouse
+  wheel scrolls lists wherever the pointer is, including over a job's row.
+- **Starts faster.** The window opens complete instead of drawing itself piece by piece,
+  and pages you have not opened yet (Settings, the new-job form, a project's page) are
+  set up when you first open them, not at every start: PRISM puts about a third as many
+  windows on screen at start as v9.9 did.
+- **Queue requests use the default model**, and the model picker names it:
+  *Default model (opencode/big-pickle)* instead of just "Default model".
+- **Settings.** Everything you set up now lives under the new **Settings** button: your name,
+  webhooks, the GitLab token, protected branches, Jira, Google Docs, the code-generation
+  link, the review queue, and **Notifications** (now a section of the page, not a pop-up),
+  plus a new **Default models** section, which picks
+  the model for desktop jobs, queue requests and the command line (the `config.json` keys
+  still work). **Help** now holds only the user manual (and *Check for updates*).
+- **You choose the project instruction files**, per project (above). A file they point to
+  is read too. A job outside every project honours `AGENTS.md`, or what
+  `prism config set instruction_files` says.
+- **Invasive operations follow the project's own rules.** A new GSI, a DynamoDB `Scan` or
+  another invasive change is still Critical by default. When the repository's chosen
+  instruction files allow or require it, the review follows them instead of blocking it
+  blindly. What one project allows is never applied to another, and security hazards have
+  no such exception.
+
 ## v9.9
 
 - **Coding-guideline findings are graded by their impact.** Breaking a process or hygiene

@@ -35,6 +35,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import config as CFG  # noqa: E402
+import projects as PJ  # noqa: E402
 import chat as CHAT  # noqa: E402
 import chatsources as CHS  # noqa: E402
 import cli_jobs as CJ  # noqa: E402
@@ -714,11 +715,30 @@ def _install_signals(control, reporter):
                 pass        # not the main thread; the stop file still works
 
 
+def with_project(spec):
+    """The spec with the instruction files of the desktop project its repository is in
+    (projects.py) - the same files a desktop job there enforces. Outside every project,
+    or with none set up, it is unchanged: `instruction_files` in config.json applies."""
+    if getattr(spec, "instruction_files", None) is not None:
+        return spec
+    try:
+        every = PJ.load_all()
+        hit = next(filter(None, (PJ.for_repo(r, every) for r in PJ.repo_paths(spec))),
+                   None) if every else None
+    except Exception:  # noqa: BLE001 - an unreadable projects file changes nothing
+        return spec
+    if hit is None:
+        return spec
+    return dataclasses.replace(spec, project_id=hit["id"],
+                               instruction_files=tuple(hit["instruction_files"]))
+
+
 def execute(spec, job_id=None, quiet=False, runner=None, interactive=None):
     """Run one job in this process and return an exit code."""
     job_id = job_id or CJ.new_id()
     # A document job brings its own pipeline; a pull request uses full_pipeline.
     runner = runner or getattr(spec, "runner", None) or full_pipeline
+    spec = with_project(spec)
     dup = CJ.find_duplicate(spec)
     if dup is not None and dup.get("id") != job_id:
         print(f"{spec.label} is already being reviewed (job {dup['id']}).", file=sys.stderr)
@@ -1023,6 +1043,8 @@ CONFIG_KEYS_HELP = list(CFG.CLI_TEXT_KEYS) + list(CFG.CLI_FLAG_KEYS) + [
     # The default model of the desktop's New-job forms and of jobs from the queue
     # (`model` above is the command line's own).
     "gui.model", "queue.model", "queue.scrutiny",
+    # The project instruction files every review honours (projectrules.py).
+    "instruction_files",
     "jira_url", "jira_email", "jira_token"]
 
 
@@ -1569,6 +1591,8 @@ def cmd_config(args):
         print(f"{'gui.model':<13} {CFG.get_gui()['model'] or '-'}")
         print(f"{'queue.model':<13} {CFG.get_queue()['model'] or '-'}")
         print(f"{'queue.scrutiny':<13} {CFG.get_queue()['scrutiny'] or '-'}")
+        print(f"{'instruction_files':<13} "
+              f"{', '.join(CFG.get_instruction_files()) or '- (none enforced)'}")
         jira = JIRA.get_settings()
         print(f"{'jira_url':<13} {jira['url'] or '-'}")
         print(f"{'jira_email':<13} {jira['email'] or '-'}")
@@ -1598,6 +1622,10 @@ def cmd_config(args):
             CFG.set_queue(model="")
         elif key == "queue.scrutiny":
             CFG.set_queue(scrutiny="")
+        elif key == "instruction_files":
+            CFG.set_instruction_files(None)
+            print(f"{key} unset - back to {', '.join(CFG.DEFAULT_INSTRUCTION_FILES)}.")
+            return EXIT_OK
         elif key in ("jira_url", "jira_email"):
             JIRA.set_settings(**{key[5:]: ""})
         elif key == "jira_token":
@@ -1630,6 +1658,12 @@ def cmd_config(args):
         CFG.set_gui(model=text.strip())
     elif key == "queue.model":
         CFG.set_queue(model=text.strip())
+    elif key == "instruction_files":
+        saved = CFG.set_instruction_files(text)
+        if not saved:
+            raise UsageError("No usable entry. Give file names, paths or patterns separated "
+                             "by commas, e.g. \"AGENTS.md, CLAUDE.md\".")
+        text = ", ".join(saved)
     elif key == "queue.scrutiny":
         try:
             CFG.set_queue(scrutiny=DR.normalise_scrutiny(text, strict=True))

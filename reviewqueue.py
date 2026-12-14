@@ -13,7 +13,7 @@ The queue and the producer are provisioned outside this repository.
 
 Design rules, all about not disturbing the rest of PRISM:
 
-* Off by default. No thread calls AWS unless the person turned it on in Help,
+* Off by default. No thread calls AWS unless the person turned it on in Settings,
   saved a queue ARN and a signing key, and told PRISM which clones to use.
 * Nothing unsigned runs. Each message body is an envelope whose payload is
   signed with HMAC-SHA256 under a key handed out offline. A message that does
@@ -501,7 +501,7 @@ def build_specs(req, settings, remote=_remote):
     """The job specs for a request, on this machine. Raises Rejected.
 
     Runs on the consumer's thread (it reads git). Read fresh each time, so a
-    webhook or name saved in Help applies to the next request, as with the forms.
+    webhook or name saved in Settings applies to the next request, as with the forms.
     """
     project = settings.get("project_dir") or ""
     if not Path(project).is_dir():
@@ -511,8 +511,10 @@ def build_specs(req, settings, remote=_remote):
                        f"{'pull-request' if req.type == TYPE_PR else 'document'} reviews "
                        f"(Set up → Take) - leaving it for a colleague who does.")
     reviewer = config.effective_username()
-    # The model queue jobs run on: `queue.model` in config.json ("" = engine default).
-    model = (settings.get("model") or "").strip() or None
+    # The model queue jobs run on: `queue.model` in config.json, else the desktop's
+    # default model (`gui.model`, else PRISM's built-in one) - named, so the job page and
+    # the log say which model ran.
+    model = (settings.get("model") or "").strip() or config.default_model()
     if req.type == TYPE_PR:
         specs = []
         for item in req.pull_requests:
@@ -581,7 +583,7 @@ def _git_email():
 def reviewer_identity(settings, git_email=_git_email, hostname=socket.gethostname):
     """(name, contact, machine) of whoever runs this PRISM, for the chat.
 
-    The name is the one PRISM signs every review with (Help → Your name). The contact
+    The name is the one PRISM signs every review with (Settings → Your name). The contact
     is Set up → Your contact, else git's user.email - how a colleague reaches them.
     The machine is the host name, so two PRISMs of one person can be told apart.
     """
@@ -844,7 +846,7 @@ class QueueConsumer:
         return self.settings.get("enabled") is True and not readiness(self.settings, self.key)
 
     def reconfigure(self, settings, key):
-        """New settings from Help. Held requests keep the queue they came from."""
+        """New settings from Settings. Held requests keep the queue they came from."""
         with self._lock:
             self.settings, self.key = dict(settings), key
             self.error = ""
@@ -1207,7 +1209,7 @@ class QueueConsumer:
         message = picked_up_message(req, listed, reviewer_identity(settings), already)
         ok = self._post(hook, message, thread=req.chat_thread, what="the picked-up notice")
         if not ok:
-            self.note("Could not tell the chat who took the request (see the webhook in Help).")
+            self.note("Could not tell the chat who took the request (see the webhook in Settings).")
 
     def _send_alert(self, kind, thread, text):
         hook = (config.get_webhook_url() if kind == TYPE_PR else config.get_docs_webhook_url()) \

@@ -281,9 +281,9 @@ is reported at SHALLOW, MEDIUM and DEEP alike, and is a **Blocker** (never below
 
 **Project instruction files.** When the prompt has a **PROJECT INSTRUCTION FILES** block,
 the repositories selected (backend, frontend or both) carry their own instructions:
-CLAUDE.md, AGENTS.md, project.md, projects.md, coding guidelines and the like. Read every
-file listed in full and check the document, and everything it asks to build, against
-them. Anything that does not follow them is a **non-compliance**: a comment of category
+AGENTS.md and whichever other files the person chose (CLAUDE.md, coding guidelines and
+the like). Read every file listed in full, and any file it points to for its rules, and
+check the document, and everything it asks to build, against them. Anything that does not follow them is a **non-compliance**: a comment of category
 `Compliance`, starting "Non-compliance with <file>:", at every scrutiny level, graded by
 its **impact** on what gets built: **Minor** for process and hygiene rules (commit
 message or branch naming, formatting, documentation conventions), **Major** when it
@@ -296,6 +296,10 @@ that would build one of the **CRITICAL SECURITY AND SCALABILITY HAZARDS** the pr
 (for example a DynamoDB `Scan`, a new or changed GSI or LSI, a key change, a large-table
 migration, unbounded queries, N+1 access, injection, missing authorization, wildcard
 IAM), or anything of the same kind, is a **Blocker** under security or scalability above.
+The one exception is a `Scan` or an invasive data or infrastructure change that this
+repository's own instruction files expressly allow or require: follow them instead of
+blocking blindly, and check the design does what they ask. What one project's files
+allow never carries over to another.
 
 Test: would it realistically cause a security hole, an outage or slowdown at production
 scale, or break something that works today? Then it is a non-negotiable at any level. A

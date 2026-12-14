@@ -143,7 +143,7 @@ def main(out_dir):
     pump(root, 1.0)
     ok &= grab(root, out / f"help-{sys.platform}.png")
 
-    # Help -> Reviews from the queue -> Set up...: a dialog whose status text once
+    # Settings -> Reviews from the queue -> Set up...: a dialog whose status text once
     # sat on top of its fields and buttons. Captured and checked for overlaps.
     queue_dialog = A.QueueSetupDialog(root, root)
     pump(queue_dialog, 1.0)

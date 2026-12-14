@@ -15,7 +15,7 @@ Read-only by construction:
 * Use a token of an account that can only *browse* the project, and PRISM cannot
   do more than read even with someone else's code.
 
-Settings (Help → Jira, or `prism config set jira_url|jira_email|jira_token`):
+Settings (Settings → Jira, or `prism config set jira_url|jira_email|jira_token`):
 
 * `jira.url` in config.json - the site, e.g. https://your-team.atlassian.net
 * `jira.email` - Jira Cloud signs in with email + API token. Leave it empty for
@@ -158,10 +158,10 @@ def problem(settings=None):
     """Why Jira cannot be read from this machine, or None."""
     s = settings or get_settings()
     if not s.get("url"):
-        return ("No Jira address saved - set it in Help → Jira "
+        return ("No Jira address saved - set it in Settings → Jira "
                 "(or `prism config set jira_url https://your-team.atlassian.net`).")
     if not s.get("token"):
-        return ("No Jira token saved - set it in Help → Jira "
+        return ("No Jira token saved - set it in Settings → Jira "
                 "(or `prism config set jira_token <token>`).")
     return None
 

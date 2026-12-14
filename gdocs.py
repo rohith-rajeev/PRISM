@@ -20,7 +20,7 @@ What is read depends on the link, which PRISM keeps exactly as it was pasted (v9
 a link naming a tab (…/edit?tab=t.abc12) is that tab and the tabs nested under it; a
 link without one, or a bare id, is the whole document, every tab.
 
-Signing in (Help → Google Docs, or `prism gdocs …`):
+Signing in (Settings → Google Docs, or `prism gdocs …`):
 
 * The sign-in app is a "Desktop app" OAuth client in a Google Cloud project of the
   team's own (no billing needed - the Docs API is free). Its downloaded client file is
@@ -269,13 +269,13 @@ def problem(settings=None):
     s = settings or get_settings()
     if not s.get("client_id"):
         return ("Google Docs is not set up - load the sign-in app's client file in "
-                "Help → Google Docs (or `prism gdocs client <file>`).")
+                "Settings → Google Docs (or `prism gdocs client <file>`).")
     if not s.get("signed_in_as"):
-        return ("Not signed in to Google - sign in from Help → Google Docs "
+        return ("Not signed in to Google - sign in from Settings → Google Docs "
                 "(or `prism gdocs sign-in <email>`).")
     if s.get("email") and s["signed_in_as"].lower() != s["email"].lower():
         return (f"Signed in to Google as {s['signed_in_as']}, not {s['email']} - "
-                f"sign in again from Help → Google Docs.")
+                f"sign in again from Settings → Google Docs.")
     return None
 
 
@@ -310,7 +310,7 @@ def _post_form(url, form, opener=None, timeout=TIMEOUT):
         code, text = _error_text(e)
         if code == "invalid_grant":
             raise GDocsError("The Google sign-in has expired or was withdrawn - sign in "
-                             "again from Help → Google Docs.") from None
+                             "again from Settings → Google Docs.") from None
         raise GDocsError(f"Google refused the sign-in ({code or e.code}"
                          + (f": {text}" if text else "") + ").") from None
     except (urllib.error.URLError, OSError) as e:
@@ -553,7 +553,7 @@ def _http_reason(code, status="", text=""):
         return ("The Google Docs API is not turned on for the sign-in app's Google Cloud "
                 "project (403) - enable it there (it is free).")
     return {
-        401: "Google refused the sign-in (401) - sign in again from Help → Google Docs.",
+        401: "Google refused the sign-in (401) - sign in again from Settings → Google Docs.",
         403: "This Google account may not open that document (403) - ask its owner to "
              "share it with you.",
         404: "Google Docs has no such document, or this account cannot see it (404).",
