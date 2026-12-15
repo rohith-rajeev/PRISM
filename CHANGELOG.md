@@ -4,6 +4,18 @@ What changed in each release, for people using PRISM - not a commit log.
 This file is what the in-app "check for updates" screen shows for a new
 release, so keep entries short and about what you'd actually notice.
 
+## v10.1.4
+
+Stability updates.
+
+- **Incremental reviews check the latest Jira tickets and Google Docs.** A retry or a
+  later review read the ticket fresh but was told to rely on the earlier review, so a
+  contradiction the BA had since fixed in Jira stayed open. Each review now records which
+  version of every ticket and Google Doc it read; the next one is shown exactly what
+  changed in them and re-checks the earlier comments against the fresh copy. A comment
+  the update answers is marked Resolved.
+- Jira and Google Docs are always asked for the current version, never a cached copy.
+
 ## v10.1.3
 
 The v10.1.2 feature, published: v10.1.2's Windows build stopped in its own test run (a
