@@ -4,6 +4,12 @@ What changed in each release, for people using PRISM - not a commit log.
 This file is what the in-app "check for updates" screen shows for a new
 release, so keep entries short and about what you'd actually notice.
 
+## v10.1.3
+
+The v10.1.2 feature, published: v10.1.2's Windows build stopped in its own test run (a
+test left a closed window to be cleaned up on another thread), so v10.1.2 itself was
+never released. Everything listed under v10.1.2 below is in this version.
+
 ## v10.1.2
 
 - **Retry asks how to run the job again.** `↻ Retry` opens a window that starts on what
