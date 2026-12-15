@@ -346,6 +346,11 @@ it. The token is kept in `~/.prism/jira-token`, readable only by you. A ticket t
 can't be read stops the review before any model time is spent, and says which.
 From a terminal: `prism docs … --jira ABC-123`.
 
+Every review reads the tickets and Google Docs fresh, a retry or a later incremental
+review too. An incremental review is told exactly what changed in them since the last
+review and re-checks the earlier comments against the current text: when the BA fixes
+the ticket instead of the document, the comment it answers is marked Resolved.
+
 Requirements in Google Docs? Paste the document's link into **Google Docs** under the
 Jira ID - several separated by commas. What is read follows the link, which PRISM keeps
 exactly as pasted: a link to one tab (`…/edit?tab=t.…`) reads that tab and the tabs

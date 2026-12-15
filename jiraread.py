@@ -200,7 +200,8 @@ class JiraClient:
             url += "?" + urllib.parse.urlencode(params)
         req = urllib.request.Request(url, method="GET", headers={
             "Authorization": self._auth(), "Accept": "application/json",
-            "User-Agent": "PRISM"})
+            # Always the ticket as it is now, never a copy a proxy kept.
+            "Cache-Control": "no-cache", "Pragma": "no-cache", "User-Agent": "PRISM"})
         try:
             from updater import _ssl_context  # noqa: PLC0415 - the same CA bundle as updates
             resp = self.opener(req, timeout=self.timeout, context=_ssl_context())
