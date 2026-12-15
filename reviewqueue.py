@@ -89,8 +89,13 @@ _ARN_RE = re.compile(r"^arn:(aws[a-z-]*):sqs:([a-z]{2}(?:-[a-z]+)+-\d):(\d{12}):
 # request (two jobs) - never more reviews at once than the rate limits allow, and
 # never work hoarded here while colleagues' PRISMs sit idle.
 MAX_REQUESTS = 2
-VISIBILITY = 900                   # seconds a taken request stays hidden from other clients
-HEARTBEAT = 300                    # how often a running request's hold is renewed
+# A taken request stays hidden from other clients this long, and the hold is renewed
+# every HEARTBEAT while this PRISM works on it - from a background thread, so a busy
+# window does not let it lapse. Short on purpose: a PRISM that is killed (force-quit, a
+# crash, a laptop shut) cannot hand back what it held, and the request then waits out
+# the rest of the hold before anyone else can take it - up to 15 minutes before v10.1.
+VISIBILITY = 300
+HEARTBEAT = 60
 RELEASE_DELAY = 120                # a request this client cannot take goes back after this
 # A request of a kind this client does not take (Set up → "Take"): handed back sooner,
 # so a colleague who takes that kind gets it quickly. Only happens on a queue that

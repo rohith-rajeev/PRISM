@@ -403,6 +403,10 @@ PyInstaller can't cross-compile, so each OS builds on its own machine - push to
 `main`/`develop` and the bundled GitHub Actions workflow builds all three and
 uploads them as artifacts. See [`desktop/README.md`](desktop/README.md).
 
+On Linux, PRISM turns off the X input method (ibus, fcitx) in its window: waiting on it
+for every widget made it take a minute or more to start under Xwayland. To compose text
+through an input method in PRISM's fields, start it with `PRISM_INPUT_METHOD=1`.
+
 ## Command line
 
 The same pipeline and safety gates as the desktop app, with no window and no
