@@ -120,3 +120,100 @@ def agents_dir(unpacked, durable=None):
         return unpacked
     durable = Path(durable) if durable is not None else durable_dir()
     return durable if durable.is_dir() and any(durable.glob("*.md")) else None
+
+
+# ---- unpack folders left behind -------------------------------------------------
+
+STALE_AFTER = 600        # seconds: younger folders may still be unpacking
+
+
+def _mapped_dirs(parent, proc="/proc"):
+    """The unpack folders under `parent` that some live process has files mapped from.
+
+    Every running one-file build maps its own libpython from its unpack folder, so a
+    folder no process maps is one no PRISM is using. None when /proc cannot be read
+    (another OS, or a /proc mounted hidepid): the caller then deletes nothing.
+    """
+    prefix = str(parent).rstrip("/") + "/"
+    used = set()
+    try:
+        pids = [p for p in os.listdir(proc) if p.isdigit()]
+    except OSError:
+        return None
+    for pid in pids:
+        try:
+            with open(os.path.join(proc, pid, "maps"), "rb") as fh:
+                data = fh.read()
+        except OSError:
+            continue        # gone, or not ours to read
+        for line in data.decode("utf-8", "replace").splitlines():
+            at = line.find(prefix)
+            if at != -1:
+                rest = line[at + len(prefix):]
+                used.add(rest.split("/", 1)[0])
+    return used
+
+
+def sweep_stale(own=None, frozen=None, now=None, proc="/proc", remove=shutil.rmtree):
+    """Delete this build's unpack folders that a killed PRISM left behind.
+
+    A one-file build unpacks about 60 MB into the temp folder and deletes it on a
+    normal exit; a PRISM that is killed (force-quit, a crash, a logout) leaves it
+    there. On Linux /tmp is often held in RAM, so each one costs memory until the next
+    reboot. A folder is deleted only if all of these hold: it sits beside this run's
+    own, is named _MEI*, belongs to this user, holds PRISM's agents and manual, is
+    older than STALE_AFTER, and no running process has a file of it mapped.
+
+    Linux only; never raises. Returns the folders deleted.
+    """
+    import time
+    if not (getattr(sys, "frozen", False) if frozen is None else frozen):
+        return []
+    if not sys.platform.startswith("linux") and proc == "/proc":
+        return []
+    own = Path(own if own is not None else getattr(sys, "_MEIPASS", ""))
+    if not own.name.startswith("_MEI"):
+        return []
+    parent = own.parent
+    used = _mapped_dirs(parent, proc)
+    # A /proc that does not show even this process's own folder cannot be trusted
+    # to show the others: delete nothing.
+    if used is None or own.name not in used:
+        return []
+    now = time.time() if now is None else now
+    gone = []
+    try:
+        candidates = list(parent.iterdir())
+    except OSError:
+        return []
+    for d in candidates:
+        try:
+            if (not d.name.startswith("_MEI") or d.name == own.name or d.name in used
+                    or d.is_symlink() or not d.is_dir()):
+                continue
+            st = d.stat()
+            if st.st_uid != os.getuid() or now - st.st_mtime < STALE_AFTER:
+                continue
+            if not ((d / "agents").is_dir() and (d / "docs" / "MANUAL.md").is_file()):
+                continue        # not PRISM's
+            remove(str(d))
+            gone.append(str(d))
+        except OSError:
+            continue
+    return gone
+
+
+def sweep_stale_later(delay=5.0):
+    """sweep_stale on a background thread, a few seconds after start-up."""
+    import threading
+
+    def run():
+        import time
+        time.sleep(delay)
+        try:
+            sweep_stale()
+        except Exception:  # noqa: BLE001 - housekeeping must never hurt the app
+            pass
+
+    if getattr(sys, "frozen", False) and sys.platform.startswith("linux"):
+        threading.Thread(target=run, name="prism-sweep", daemon=True).start()

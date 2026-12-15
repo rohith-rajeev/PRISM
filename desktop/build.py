@@ -232,6 +232,11 @@ def main():
         cmd += ["--icon", str(icon)]
     if sys.platform == "darwin":
         cmd += ["--osx-bundle-identifier", "dev.prism.desktop"]
+    if sys.platform.startswith("linux"):
+        # A one-file build unpacks itself into the temp folder at every start, and on
+        # most Linux desktops /tmp is held in RAM: without debug symbols the bundled
+        # Python library and the rest unpack to much less.
+        cmd += ["--strip"]
     cmd.append(str(ROOT / "app.py"))
 
     print("$ " + " ".join(str(c) for c in cmd))

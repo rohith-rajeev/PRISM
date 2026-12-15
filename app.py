@@ -162,6 +162,29 @@ FONT_XS = (_FAMILY, _pt(8))
 TITLE_F = (_FAMILY, _pt(16), "bold")
 
 
+def _quiet_input_method(root, environ=None):
+    """Stop Tk talking to the X input method (XIM) for every widget it creates.
+
+    On X11 Tk opens an input context per window and waits on the input-method server
+    (ibus, fcitx) each time. Under Wayland's Xwayland that wait was measured at
+    100-250 ms per widget: a few hundred widgets, and PRISM took a minute or two to
+    show its jobs. Without XIM the same start takes under a second. Plain typing,
+    shortcuts and pasting are unaffected; composing text through an input method
+    (CJK, some Indic layouts) is not available in PRISM's fields unless the
+    PRISM_INPUT_METHOD=1 environment variable is set. A no-op off X11.
+    """
+    env = os.environ if environ is None else environ
+    if env.get("PRISM_INPUT_METHOD", "").strip().lower() in ("1", "true", "yes", "on"):
+        return False
+    try:
+        if root.tk.call("tk", "windowingsystem") != "x11":
+            return False
+        root.tk.call("tk", "useinputmethods", 0)
+        return True
+    except tk.TclError:
+        return False
+
+
 def _resolve_fonts():
     """Re-pick the family now that Tk can tell us what is installed.
 
@@ -4257,6 +4280,8 @@ class App(tk.Tk):
 
     def __init__(self):
         super().__init__(className="prism")
+        # Before any widget: on X11 every widget otherwise waits on the input method.
+        _quiet_input_method(self)
         # Built hidden, shown once complete: a window mapped while its hundreds of
         # widgets are still being added has the display (and on X11 the window manager)
         # lay out and draw every intermediate state - slow, flickering, and on some
@@ -4458,6 +4483,8 @@ class App(tk.Tk):
         self.proj_var.trace_add("write", self._on_proj_changed)
         self._load_models_async()
         self.show_jobs()
+        # A packaged Linux build: free the unpack folders of PRISMs that were killed.
+        bundle.sweep_stale_later()
 
     # ---------------- screen 1: the jobs list ----------------
     def _build_jobs_screen(self, parent):

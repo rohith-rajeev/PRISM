@@ -826,5 +826,10 @@ Turns off coloured output.
 Set to 0 to stop PRISM's desktop notifications and their tones (a job waiting for an
 answer or for approval to merge, a review request picked up). The PRISM window's
 Settings \(-> Notifications turns them off too, and picks the tone for each event.
+.TP
+.B PRISM_INPUT_METHOD
+Desktop window on Linux (X11 and Xwayland) only. Set to 1 to keep the X input method
+(ibus, fcitx) for PRISM's text fields. PRISM turns it off by default, because waiting on
+it for every widget can make the window take a minute or more to start.
 .SH SEE ALSO
 The README and docs/MANUAL.md in the PRISM repository.

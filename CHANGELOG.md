@@ -4,6 +4,27 @@ What changed in each release, for people using PRISM - not a commit log.
 This file is what the in-app "check for updates" screen shows for a new
 release, so keep entries short and about what you'd actually notice.
 
+## v10.1
+
+A stability hotfix for slow starts and memory on Linux.
+
+- **Starts in about a second on Linux.** On X11 and Xwayland, Tk waited on the input
+  method (ibus, fcitx) for every part of the window it drew: up to a quarter of a second
+  each, so PRISM could take a minute or two to show your jobs, freeze while a review
+  request from the queue was being added, and feel laggy throughout. PRISM no longer uses
+  the X input method. Typing, shortcuts and pasting are unchanged. If you compose text
+  through an input method, start PRISM with `PRISM_INPUT_METHOD=1`.
+- **Less memory on Linux.** The Linux build unpacks itself into the temporary folder,
+  which most Linux desktops hold in memory, and a PRISM that was force-quit or crashed
+  left that copy behind until the next reboot (about 60 MB each). PRISM now removes the
+  copies no running PRISM is using, a few seconds after it starts. The Linux build is
+  also smaller (debugging symbols are left out), so each start unpacks less.
+- **Review requests from the queue** are taken as soon as they arrive again: the queue is
+  read in the background, but its requests become jobs in the window, so a window stuck
+  starting up held them back. And a request held by a PRISM that was force-quit or
+  crashed goes to another reviewer after at most 5 minutes, not 15: a running PRISM now
+  renews its hold every minute, with a shorter hold each time.
+
 ## v10.0
 
 - **Projects.** A project is the level above your jobs: the folder holding your repository
