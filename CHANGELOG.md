@@ -4,6 +4,17 @@ What changed in each release, for people using PRISM - not a commit log.
 This file is what the in-app "check for updates" screen shows for a new
 release, so keep entries short and about what you'd actually notice.
 
+## v10.1.2
+
+- **Retry asks how to run the job again.** `↻ Retry` opens a window that starts on what
+  the job used: pick another **model**, switch the **steps** on or off (the New-job
+  form's checkboxes: review, update the PR description, sync, merge, dry run; for a
+  document review commit, push, dry run) and, for a document review, the **reviewer
+  roles**. A line says what the run will do. To merge a pull request whose findings you
+  accept, untick **Agentic PR review** and keep **Merge PR**: PRISM syncs if needed and
+  merges without reviewing again (a protected branch or a large change still asks a
+  person first). The choices stay with the job for later retries.
+
 ## v10.1.1
 
 The v10.1 fixes, published: v10.1's Windows build stopped on a test that only applies
