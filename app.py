@@ -1401,13 +1401,26 @@ class RetryDialog(tk.Toplevel):
 
     def _ok(self):
         self.result = self.choices()
-        self.model_picker.close()
-        self.destroy()
+        self._close()
 
     def _cancel(self):
         self.result = None
+        self._close()
+
+    def _close(self):
+        """Destroy the window and let go of its Tk variables now, on the UI thread.
+
+        The checkboxes and the window refer to each other, so left alone they wait for
+        Python's cycle collector, which may run on any thread: a Tk variable freed off
+        the UI thread aborts Tcl on Windows ("async handler deleted by the wrong
+        thread"). Freed here, they go at once and in the right place.
+        """
         self.model_picker.close()
-        self.destroy()
+        for row in self.rows.values():
+            row._on_change = None
+        self.rows, self.vars, self.role_btns = {}, {}, {}
+        if self.winfo_exists():
+            self.destroy()
 
 
 class NamePrompt(tk.Toplevel):
