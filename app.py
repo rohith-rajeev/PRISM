@@ -1243,6 +1243,173 @@ class Dialog(tk.Toplevel):
         self.destroy()
 
 
+class RetryDialog(tk.Toplevel):
+    """Retry → how to run it again: the model, the steps and (a document review) the
+    reviewer roles, set up from the job, changed here, then Retry.
+
+    The steps are the New-job form's own checkboxes, with its rules: no PR description
+    without a review, no push without a commit. E.g. a review whose findings a person
+    accepts, run again with the review and the description update off: PRISM then only
+    syncs and merges, as if approved (protected branches still ask a person first).
+
+    `result` is {"model", "persona", "options"} on Retry, None when cancelled.
+    """
+
+    PR_STEPS = (("do_review", "Agentic PR review"),
+                ("do_update_desc", "Update PR description after review"),
+                ("do_sync", "Sync with base branch when diverged"),
+                ("do_merge", "Merge PR"),
+                ("dry_run", "Dry run - skip writes and merges"))
+    DOC_STEPS = (("do_commit", "Commit the review comments"),
+                 ("do_push", "Push the commit to the remote"),
+                 ("dry_run", "Dry run - write nothing"))
+
+    def __init__(self, parent, job, models, model="", persona=None, wait=True):
+        super().__init__(parent)
+        self.withdraw()
+        self.title("Retry")
+        self.configure(bg=PAL["page"])
+        self.resizable(False, False)
+        self.transient(parent)
+        self.result = None
+        spec = job.spec
+        self.is_docs = getattr(spec, "kind", "pr") == "docs"
+        card = RoundedCard(self, outline_key="accent")
+        card.pack(fill="both", expand=True, padx=10, pady=10)
+        inner = card.inner
+        inner.config(padx=18, pady=14)
+
+        def caption(text, top=12):
+            tk.Label(inner, text=text, font=FONT_XS, bg=PAL["card"], fg=PAL["muted"],
+                     anchor="w").pack(fill="x", pady=(top, 4))
+
+        tk.Label(inner, text=f"Retry {job.label}", font=(_FAMILY, _pt(12), "bold"),
+                 bg=PAL["card"], fg=PAL["text"], anchor="w", justify="left",
+                 wraplength=460).pack(fill="x")
+        tk.Label(inner, text="Runs this job again, in place, with what you choose here. "
+                             "The choices stay with the job for later runs.",
+                 font=FONT_S, bg=PAL["card"], fg=PAL["muted"], anchor="w",
+                 justify="left", wraplength=460).pack(fill="x", pady=(2, 0))
+
+        caption("MODEL")
+        self.model_picker = Picker(inner, title="SELECT MODEL", empty_label=default_model_label,
+                                   group_key=None, empty_hint="Loading models…",
+                                   field_height=28, field_chars=40)
+        self.model_picker.set_models(models)
+        self.model_picker.set_custom(model or "")
+        self.model_picker.pack(anchor="w")
+
+        self.persona = None
+        self.role_btns = {}
+        if self.is_docs:
+            caption("REVIEWER ROLES")
+            rrow = tk.Frame(inner, bg=PAL["card"])
+            rrow.pack(anchor="w")
+            for key, width in (("ba", 132), ("architect", 100), ("qa", 60)):
+                btn = RoundedButton(rrow, text=DR.PERSONAS[key]["label"], height=26,
+                                    width=width, font=FONT_XS,
+                                    command=lambda k=key: self._toggle_role(k))
+                btn.pack(side="left", padx=(0, 6))
+                self.role_btns[key] = btn
+            try:
+                start = DR.normalise_persona(persona or spec.persona)
+            except ValueError:
+                start = DR.DEFAULT_PERSONA
+            self._set_persona(start)
+
+        caption("STEPS")
+        self.vars, self.rows = {}, {}
+        for key, text in (self.DOC_STEPS if self.is_docs else self.PR_STEPS):
+            var = tk.BooleanVar(value=bool(getattr(spec, key)))
+            row = CheckRow(inner, text, var, muted=key == "dry_run",
+                           on_change=self._sync)
+            row.pack(anchor="w")
+            self.vars[key], self.rows[key] = var, row
+        self.note = tk.Label(inner, text="", font=FONT_XS, bg=PAL["card"], fg=PAL["muted"],
+                             anchor="w", justify="left", wraplength=460)
+        self.note.pack(fill="x", pady=(8, 0))
+        self._sync()
+
+        row = tk.Frame(inner, bg=PAL["card"])
+        row.pack(fill="x", pady=(14, 0))
+        RoundedButton(row, text="Cancel", height=32, width=110, font=FONT_B,
+                      command=self._cancel).pack(side="right")
+        RoundedButton(row, text="↻  Retry", height=32, width=130, font=FONT_B,
+                      style="primary", command=self._ok).pack(side="right", padx=(0, 8))
+        self.bind("<Escape>", lambda _e: self._cancel())
+        self.protocol("WM_DELETE_WINDOW", self._cancel)
+        self.update_idletasks()
+        try:
+            x = parent.winfo_rootx() + (parent.winfo_width() - self.winfo_reqwidth()) // 2
+            y = parent.winfo_rooty() + (parent.winfo_height() - self.winfo_reqheight()) // 3
+        except Exception:  # noqa: BLE001
+            x = y = 200
+        self.geometry(f"+{max(0, x)}+{max(0, y)}")
+        self.deiconify()
+        if wait:
+            self.grab_set()
+            self.wait_window(self)
+
+    # ----- reviewer roles (a document review) -----
+    def _toggle_role(self, key):
+        picked = set(DR.lenses_of(self.persona)) ^ {key}
+        if picked:                       # the last role left on stays on
+            self._set_persona(DR.persona_of(picked))
+
+    def _set_persona(self, persona):
+        self.persona = persona
+        lenses = DR.lenses_of(persona)
+        for k, btn in self.role_btns.items():
+            btn.set_selected(k in lenses)
+
+    # ----- steps -----
+    def _sync(self):
+        """The form's rules, and a line on what the run will do."""
+        v = {k: var.get() for k, var in self.vars.items()}
+        if self.is_docs:
+            self.rows["do_push"].set_enabled(v["do_commit"])
+            if v["dry_run"]:
+                text = "Dry run: reviews and shows the comments, writes nothing."
+            elif not v["do_commit"]:
+                text = "Reviews and writes the comments into your clone; nothing is committed."
+            elif not v["do_push"]:
+                text = "Commits the review comments in your clone; nothing is pushed."
+            else:
+                text = "Reviews, commits the comments and pushes them."
+        else:
+            self.rows["do_update_desc"].set_enabled(v["do_review"])
+            if v["dry_run"]:
+                text = "Dry run: nothing is written to the pull request and nothing is merged."
+            elif not v["do_review"] and v["do_merge"]:
+                text = ("No review: PRISM syncs if needed and merges, as if approved. "
+                        "A protected branch or a large change still asks a person first.")
+            elif not v["do_review"]:
+                text = "No review and no merge: only syncs the branch if it has diverged."
+            elif v["do_merge"]:
+                text = "Reviews again and merges only if the new verdict allows it."
+            else:
+                text = "Reviews again; does not merge."
+        self.note.config(text=text)
+
+    def choices(self):
+        v = {k: var.get() for k, var in self.vars.items()}
+        if self.is_docs:
+            v["do_push"] = v["do_push"] and v["do_commit"]
+        else:
+            v["do_update_desc"] = v["do_update_desc"] and v["do_review"]
+        return {"model": self.model_picker.get(), "persona": self.persona, "options": v}
+
+    def _ok(self):
+        self.result = self.choices()
+        self.model_picker.close()
+        self.destroy()
+
+    def _cancel(self):
+        self.result = None
+        self.model_picker.close()
+        self.destroy()
+
+
 class NamePrompt(tk.Toplevel):
     """The one-time "what is your name" box, in PRISM's own palette.
 
@@ -7809,13 +7976,21 @@ class App(tk.Tk):
         id and flags, no form to refill. The new job's own review picks up
         automatically where PRISM's last one left off (see JobManager.retry)."""
         job = self.manager.jobs.get(job_id)
-        model, persona = J.KEEP_MODEL, None
-        if job is not None and job_id == self.selected_job_id and self.screen is self.detail_screen:
+        if job is None or not job.is_terminal:
+            return
+        model, persona = self._job_model(job), None
+        if job_id == self.selected_job_id and self.screen is self.detail_screen:
             model = self.detail_model_picker.get()      # "" = the default model
             if getattr(job.spec, "kind", "pr") == "docs":
                 persona = self.detail_persona           # the role picked on this page
+        # How to run it again: the model, the steps and the roles, asked in a pop-up.
+        chosen = self._ask_retry(job, model, persona)
+        if chosen is None:
+            return
         try:
-            new_job = self.manager.retry(job_id, model=model, persona=persona)
+            new_job = self.manager.retry(job_id, model=chosen["model"],
+                                         persona=chosen["persona"],
+                                         options=chosen["options"])
         except (J.DuplicateJob, ValueError) as e:
             show_warning(self, "Cannot retry" if isinstance(e, ValueError)
                          else "Already running", str(e))
@@ -7827,6 +8002,12 @@ class App(tk.Tk):
         self._refresh_jobs_list()
         self._refresh_pill()
         self.show_detail(new_job.id)
+
+    def _ask_retry(self, job, model, persona):
+        """The Retry pop-up (RetryDialog): its choices, or None when cancelled."""
+        self._close_pickers()
+        models = list(getattr(self.model_picker, "_models", []) or [])
+        return RetryDialog(self, job, models, model=model, persona=persona).result
 
     def _retry_current_job(self):
         if self.selected_job_id is not None:

@@ -843,6 +843,9 @@ class Desktop(Isolated):
         app.detail_role_btns["architect"]._click(None)          # on: BA + Architect
         self.assertEqual(app.detail_persona, "ba+architect")
         app.detail_role_btns["ba"]._click(None)                 # off: Architect alone
+        # The Retry pop-up (v10.1.2), answered with what it starts on: the page's choices.
+        app._ask_retry = lambda job, model, persona: {"model": model, "persona": persona,
+                                                      "options": {}}
         app._retry_current_job()
         self.assertEqual(docs.spec.persona, "architect")
         self.assertEqual(docs.job_id, first)                     # same job, same ID
