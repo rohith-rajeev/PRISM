@@ -613,7 +613,35 @@ class JobManager:
             self._save(job)
         return job
 
-    def retry(self, job_id, model=KEEP_MODEL, persona=None):
+    # The steps a Retry may switch on or off, per kind of job (JobManager.retry's
+    # `options`): the same checkboxes as the New-job form.
+    RETRY_OPTIONS = {"pr": ("do_review", "do_update_desc", "do_sync", "do_merge", "dry_run"),
+                     "docs": ("do_commit", "do_push", "dry_run")}
+
+    @classmethod
+    def retry_options(cls, spec, options):
+        """`spec` with the steps in `options` ({name: bool}) switched as asked.
+
+        Only the kind's own steps (RETRY_OPTIONS); ValueError for any other name. The
+        form's rules hold: no PR description without a review, no push without a
+        commit. Unchanged values leave the spec as it is.
+        """
+        kind = getattr(spec, "kind", "pr")
+        allowed = cls.RETRY_OPTIONS["docs" if kind == "docs" else "pr"]
+        unknown = sorted(set(options) - set(allowed))
+        if unknown:
+            raise ValueError(f"Not a step of this job: {', '.join(unknown)}.")
+        changes = {k: bool(v) for k, v in options.items() if bool(v) != getattr(spec, k)}
+        merged = {k: changes.get(k, getattr(spec, k)) for k in allowed}
+        if kind == "docs":
+            if not merged["do_commit"] and merged["do_push"]:
+                changes["do_push"] = False
+        elif not merged["do_review"] and merged["do_update_desc"]:
+            changes["do_update_desc"] = False
+        changes = {k: v for k, v in changes.items() if v != getattr(spec, k)}
+        return dataclasses.replace(spec, **changes) if changes else spec
+
+    def retry(self, job_id, model=KEEP_MODEL, persona=None, options=None):
         """Rerun a finished job in place - same id, row and spec.
 
         Same repo, PR id, flags and model - nothing to retype, and nothing
@@ -628,6 +656,11 @@ class JobManager:
         of docreview.PERSONAS; None keeps the job's own. ValueError for an unknown
         role, or a role given for a pull request, which has none.
 
+        `options` ({step: bool}, see RETRY_OPTIONS) switches steps on or off for this
+        and later runs - e.g. a review whose findings a person accepts, retried with
+        the review and the description update off, so it only syncs and merges.
+        ValueError for a step the job does not have.
+
         None for a job that isn't finished yet (nothing to retry) or doesn't
         exist. Raises DuplicateJob exactly like create() when another active
         job already covers this PR - retry is not a way around that guard.
@@ -638,6 +671,8 @@ class JobManager:
         if job is None or not job.is_terminal:
             return None
         spec = job.spec
+        if options:
+            spec = self.retry_options(spec, options)
         if persona is not None:
             if getattr(spec, "kind", "pr") != "docs":
                 raise ValueError("Only a document review has a reviewer role.")

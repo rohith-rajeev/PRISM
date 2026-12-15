@@ -138,7 +138,7 @@ chosen, and the review states its conclusion on each (PRISM warns if one is
 missing). Each persona's reviews are tracked separately in the document, so running
 the Architect again follows up the Architect's earlier comments. To rerun a finished
 review as another persona, pick it under **Reviewer role** on the job's page and press
-Retry (`prism retry <id> --persona architect` in a terminal).
+Retry (`prism retry <id> --persona architect` in a terminal). **Retry** opens a window that sets how the job runs again: the model, the steps (review, update the PR description, sync, merge, dry run; for documents commit, push, dry run) and, for documents, the reviewer roles. Untick the review and keep Merge to merge a pull request whose findings you accept.
 
 **Security standards, on top of every review.** Every review - pull request or document - also validates the change against **OWASP ASVS** and the **OWASP Top 10** (application code), the **CIS AWS Foundations Benchmark / AWS Foundational Security Best Practices** (infrastructure) and **NIST SSDF** (the SDLC). It is an added layer: the review itself is unchanged. The report gives one conclusion per standard - `met`, the findings that break it, or `n/a` with why - on a *Standards* line, which goes into the PR description, or into the document's Coverage. A pull-request report without it is asked for it once; a standard still left out is named in the log so you can check it yourself.
 

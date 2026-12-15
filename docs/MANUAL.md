@@ -583,11 +583,28 @@ same row, same repo, PR id and settings; nothing to retype, and nothing new
 added to the list. Its previous log and verdict are cleared and it goes
 straight back to queued (or running, if a slot is free).
 
-On a job's own page you can change what the retry uses first: the **model**, and
-for a document review the **reviewer role** (Business Analyst, Architect or QA) -
-pick one, then press `↻ Retry` to rerun the same documents as that role. Each role's
-reviews are tracked separately, so the rerun follows up that role's own earlier
-comments, if it has any. A retry from the jobs list keeps the job's model and role.
+`↻ Retry` opens a small window first: how to run the job again. It starts on what
+the job used, and you can change:
+
+- the **model**;
+- the **steps** - the same checkboxes as the New-job form. For a pull request: Agentic
+  PR review, Update PR description after review, Sync with base branch, Merge PR and
+  Dry run. For a document review: Commit the review comments, Push the commit and Dry
+  run. As in the form, a PR description needs a review, and a push needs a commit;
+- for a document review, the **reviewer roles** (Business Analyst, Architect, QA). Each
+  role's reviews are tracked separately, so the rerun follows up that role's own
+  earlier comments, if it has any.
+
+A line under the steps says what the run will do. Press `↻ Retry` to run it, or
+**Cancel** to leave the job as it is. The choices stay with the job for its later
+retries. The model and role picked on the job's own page are where the window starts.
+
+**Merging after a review you accept.** PRISM reported a couple of findings, and you
+judge it fine to merge anyway: click `↻ Retry`, untick **Agentic PR review** (Update PR
+description goes with it), keep **Merge PR**, and press `↻ Retry`. PRISM does not review
+again; it syncs the branch if needed and merges, as an approval of yours. A protected
+branch or a large change still asks a person first, as always.
+
 From a terminal: `prism retry <id> --persona architect`.
 
 This is the normal way to handle "Request changes": fix the PR, come back,
