@@ -139,7 +139,7 @@ class Dialog(Isolated):
 
     def dialog(self, job, **kw):
         d = self.A.RetryDialog(self.app, job, ["opencode/a", "opencode/b"], wait=False, **kw)
-        self.addCleanup(lambda: d.winfo_exists() and d.destroy())
+        self.addCleanup(d._close)
         self.settle()
         return d
 
@@ -189,6 +189,16 @@ class Dialog(Isolated):
         self.assertIs(seen["job"], job)
         self.assertFalse(job.spec.do_review)
         self.assertEqual(job.status, J.QUEUED)
+
+    def test_closing_drops_its_variables(self):
+        job = self.app.manager.create(pr_spec())
+        job.status = J.DONE
+        d = self.dialog(job)
+        d._cancel()
+        self.app.update()
+        self.assertIsNone(d.result)
+        self.assertFalse(d.winfo_exists())
+        self.assertEqual((d.vars, d.rows), ({}, {}))
 
     def test_cancel_leaves_the_job_alone(self):
         app = self.app
