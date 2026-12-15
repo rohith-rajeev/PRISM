@@ -4,6 +4,7 @@ Every test points CONFIG_DIR at a temporary directory so nothing here touches
 the real ~/.prism of the machine running the suite.
 """
 import argparse
+import gc
 import io
 import json
 import os
@@ -28,6 +29,11 @@ ROOT = Path(__file__).resolve().parent.parent
 
 class Isolated(unittest.TestCase):
     def setUp(self):
+        # Runs last: a test that built a Tk window leaves it in reference cycles, and a
+        # later collection on another thread would free its Tcl interpreter there -
+        # which aborts the whole run on Windows ("Tcl_AsyncDelete: async handler deleted
+        # by the wrong thread"). Collected here, on the main thread, it cannot.
+        self.addCleanup(gc.collect)
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.home = Path(self._tmp.name)
