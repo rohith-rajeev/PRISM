@@ -4,6 +4,12 @@ What changed in each release, for people using PRISM - not a commit log.
 This file is what the in-app "check for updates" screen shows for a new
 release, so keep entries short and about what you'd actually notice.
 
+## v10.1.1
+
+The v10.1 fixes, published: v10.1's Windows build stopped on a test that only applies
+on Linux, so v10.1 itself was never released. Nothing else changed. Everything listed
+under v10.1 below is in this version.
+
 ## v10.1
 
 A stability hotfix for slow starts and memory on Linux.
