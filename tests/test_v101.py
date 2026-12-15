@@ -72,6 +72,8 @@ class InputMethod(unittest.TestCase):
         self.assertLess(quiet, widget)
 
 
+@unittest.skipUnless(sys.platform.startswith("linux"),
+                     "Linux only: the sweep reads /proc, and PRISM runs it only on Linux")
 class Sweep(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
