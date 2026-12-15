@@ -518,7 +518,8 @@ class GDocsClient:
         token = token or self.token_source()
         req = urllib.request.Request(url, method="GET", headers={
             "Authorization": "Bearer " + token, "Accept": "application/json",
-            "User-Agent": "PRISM"})
+            # Always the document as it is now, never a copy a proxy kept.
+            "Cache-Control": "no-cache", "Pragma": "no-cache", "User-Agent": "PRISM"})
         try:
             resp = self.opener(req, timeout=self.timeout, context=_ctx())
         except urllib.error.HTTPError as e:
