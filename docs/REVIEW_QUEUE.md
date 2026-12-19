@@ -143,7 +143,8 @@ Each message body is one signed **envelope** (below), sent with
 | `jira_ids` | `doc-review`, optional: up to 10 Jira keys (`ABC-123`) read as the requirements. The taking PRISM reads them with its own read-only Jira token; a client without Jira set up hands the request back for one that has it. An invalid key deletes the request. |
 | `google_docs` | `doc-review`, optional: up to 10 Google Docs links (`https://docs.google.com/document/d/<id>/…`) or bare document ids, read as requirements next to any Jira tickets. Only Google Docs documents are accepted (no Sheets, Slides, Drive files or other addresses), and PRISM sends only the document id to the Google Docs API, never the link itself. Each link is kept exactly as given: one naming a tab (`?tab=t.…`) is read as that tab and the tabs under it, one without a tab as the whole document. The taking PRISM reads them read-only with its own Google sign-in (Settings → Google Docs); a client that is not signed in hands the request back for one that is. A document it cannot open (not shared with that reviewer) fails the review with the reason. An invalid link deletes the request. |
 | `chat_thread` | optional: the Chat thread the request came from (`spaces/<id>/threads/<id>`). The taking PRISM replies there with who picked it up, and posts the finished cards there. Anything else is ignored. |
-| `requested_by_id` | optional: the requester's Chat user (`users/<id>`), mentioned in that reply. Anything else is ignored. |
+| `requested_by_id` | optional: the requester's Chat user (`users/<id>`), mentioned in that reply and above the finished cards (the review result, or the "could not be reviewed" card), so Chat notifies them. Anything else is ignored. |
+| `notes` | optional: notes and decisions the requester wrote with the request, up to 2,000 characters of text (control characters removed; any other type is ignored). The job runs with them as its custom instructions, labelled as the requester's: they steer what the reviewer looks at, and cannot change the report format, the verdict rules or the merge gates. The "picked up" message repeats them. |
 
 `target` is `BE` or `FE` (`Backend` and `Frontend` are also accepted). It means
 whichever clone that PRISM user mapped as Backend or Frontend. Repository names
@@ -179,6 +180,11 @@ Google Docs: <Google Docs link(s), optional, comma separated>
 
 `Jira:` and `Google Docs:` are optional; both may be given. The documents are
 then reviewed against those tickets and Google Docs as requirements.
+
+Any request may also carry a `Notes:` line (`Decisions:` and `Instructions:` work
+too): free text, running over following lines up to the next field line (`BE:`,
+`FE:`, `Branch:`, `Docs:`, `Jira:`, `Google Docs:`). The bot cuts it out before reading
+the rest, and sends it as the payload's `notes`.
 
 For the bot (any language), the essentials are:
 

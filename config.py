@@ -305,6 +305,34 @@ def set_gui(**changes):
     save(cfg)
 
 
+def get_last_folder():
+    """The working folder last chosen on a New-job form, if it is still a folder, else "".
+
+    Remembered so the forms start where the person was working after a restart. It is
+    only ever a folder they picked or reviewed in themselves, never one PRISM found."""
+    raw = load().get("gui")
+    value = raw.get("project_dir") if isinstance(raw, dict) else ""
+    try:
+        return value if isinstance(value, str) and value and Path(value).is_dir() else ""
+    except OSError:
+        return ""
+
+
+def set_last_folder(folder):
+    """Remember `folder` as the working folder to start from next time. Best-effort."""
+    folder = (folder or "").strip()
+    try:
+        if not folder or not Path(folder).is_dir() or folder == get_last_folder():
+            return
+        cfg = load()
+        current = dict(cfg.get("gui")) if isinstance(cfg.get("gui"), dict) else {}
+        current["project_dir"] = folder
+        cfg["gui"] = current
+        save(cfg)
+    except Exception:  # noqa: BLE001 - a setting that cannot be saved is not worth a failure
+        pass
+
+
 # ---- project instruction files ------------------------------------------------------
 # Which of a repository's instruction files every review honours (projectrules.py), as
 # file names ("AGENTS.md" - that name in any folder), repository paths

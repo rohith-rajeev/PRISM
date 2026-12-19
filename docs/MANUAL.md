@@ -541,7 +541,8 @@ Two rules keep things safe:
   branch still take turns.
 
 The pull-request form remembers your last job's settings, so reviewing five PRs in
-one repo usually means changing only the PR id. The **Document review** form does
+one repo usually means changing only the PR id. The working folder you last picked or
+reviewed in is remembered across restarts too (if it still exists). The **Document review** form does
 not: once a review starts, the request is cleared - owner, documents, requirements,
 instructions and stages - and `+ New job` always opens it that way. What stays is
 how and where you work: the **reviewer role**, the **model**, and the working folder
@@ -731,6 +732,15 @@ Also in Set up:
   line with their links); they are read as the requirements, so Jira (Settings → Jira)
   and Google Docs (Settings → Google Docs) must be set up on a PRISM that takes document
   requests. A PRISM that isn't hands such a request back for a colleague's that is.
+- Any request (pull-request or document) may carry **notes and decisions**: a
+  `Notes:` line (or `Decisions:`, `Instructions:`), which may run over several lines, up
+  to the next `BE:`, `FE:`, `Jira:`... line. The reviewer gets them as custom
+  instructions - for example `Notes: the PI toggle is out of scope; focus on the
+  migration` - and the "picked up" message repeats them. They steer what is looked at;
+  they never change the report format, the verdict rules or the merge gates.
+- When the review finishes, the card in the thread @mentions the person who asked and
+  summarises what was found: the findings by severity, the kinds of issue, and the most
+  serious ones.
 
 Untick **Take reviews from the queue** whenever you don't want PRISM to take requests:
 it stops taking new ones at once (any already running here finish) and keeps your queue,
@@ -927,7 +937,7 @@ PRISM is deliberately cautious:
 | `Review engine is not installed or not on PATH` | Install `opencode`, or make sure it's on your PATH |
 | `AccessDenied` or an expired token | Log in to AWS again, then re-run the job |
 | `⏳ Still working - 3m10s since the reviewer last reported` | Normal. Models sometimes pause for minutes between steps. PRISM keeps waiting and only stops a review that has been silent for 10 minutes or has run for 45 |
-| `(partial review)` next to a verdict | The review had to be stopped (the model stalled or ran out of time) and reported what it had covered. Its findings are written, but PRISM won't merge it automatically. Retry the job to finish it |
+| `(partial review)` next to a verdict | The review had to be stopped (the model stalled or ran out of time) and reported what it had covered. Its findings are written. PRISM asks a person whether to merge on what was reviewed (you can say no); it never merges one by itself. Retry the job to finish it instead |
 | `The review did not finish` | The model gave no usable answer even when asked to wrap up. Nothing was changed on the pull request. Retry - the model's provider may be slow right now |
 | `The review did not examine this pull request …` | The reviewer couldn't read the changes (usually a failed `git fetch`, expired credentials, or a blocked shell), so there is no verdict. Nothing was written or merged. Check `git fetch origin <branch>` works in the clone, then press **Retry** |
 | `PRISM could not fetch the pull request's branches … nothing to review` | The fetch failed and the clone doesn't have the PR's latest commit. The review never started. Fix the connection or credentials, then **Retry** |

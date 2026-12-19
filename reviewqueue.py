@@ -77,6 +77,7 @@ MAX_TTL = 7 * 24 * 3600            # and none may claim to live longer
 CLOCK_SKEW = 300                   # tolerated difference between the bot's clock and ours
 MAX_FILES = 40
 MAX_NAME = 120
+MAX_NOTES = 2000                   # characters of notes and decisions with a request
 
 _ID_RE = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
 _ARN_RE = re.compile(r"^arn:(aws[a-z-]*):sqs:([a-z]{2}(?:-[a-z]+)+-\d):(\d{12}):"
@@ -286,6 +287,9 @@ class Request:
     requested_by_id: str = ""
     jira_ids: tuple = ()
     gdoc_ids: tuple = ()
+    # Notes and decisions the requester wrote with the request: steer the review as custom
+    # instructions (see clean_notes).
+    notes: str = ""
 
     @property
     def summary(self):
@@ -334,6 +338,18 @@ def _file(value):
     return "/".join(parts)
 
 
+def clean_notes(value):
+    """The requester's notes as custom instructions: text only, control characters gone,
+    at most MAX_NOTES characters. A wrong type or an empty value is no notes, not an error:
+    notes only steer the review, they never decide what is reviewed."""
+    if not isinstance(value, str):
+        return ""
+    text = "".join(c for c in value.replace("\r\n", "\n").replace("\r", "\n")
+                   if c == "\n" or c == "\t" or ord(c) >= 32)
+    text = "\n".join(line.rstrip() for line in text.strip().split("\n"))
+    return text[:MAX_NOTES].rstrip()
+
+
 def parse_payload(data, now=None):
     """A Request from a verified payload, or raise Rejected (final)."""
     now = time.time() if now is None else now
@@ -357,7 +373,8 @@ def parse_payload(data, now=None):
     extra = {"chat_thread": data.get("chat_thread") if notifier.valid_thread(
                  data.get("chat_thread")) else "",
              "requested_by_id": data.get("requested_by_id") if notifier.valid_user(
-                 data.get("requested_by_id")) else ""}
+                 data.get("requested_by_id")) else "",
+             "notes": clean_notes(data.get("notes"))}
     if kind == TYPE_PR:
         items = data.get("pull_requests")
         if not isinstance(items, list) or not 1 <= len(items) <= len(TARGETS):
@@ -502,6 +519,16 @@ def _clone(settings, target):
     return path
 
 
+def notes_instructions(notes):
+    """The notes as the custom instructions of a job, labelled as the requester's. The
+    pipeline frames every custom instruction as steering that never changes the report
+    format, the read-only rules or the verdict, and the merge gates are code, not prompt."""
+    notes = (notes or "").strip()
+    if not notes:
+        return ""
+    return "Notes from the person who requested this review, written in chat:\n" + notes
+
+
 def build_specs(req, settings, remote=_remote):
     """The job specs for a request, on this machine. Raises Rejected.
 
@@ -542,7 +569,9 @@ def build_specs(req, settings, remote=_remote):
                 do_merge=bool(settings.get("auto_merge")), do_sync=True, dry_run=False,
                 model=model,
                 webhook_url=config.get_webhook_url() or None, reviewer=reviewer,
-                origin="queue", origin_ref=req.request_id, chat_thread=req.chat_thread))
+                origin="queue", origin_ref=req.request_id, chat_thread=req.chat_thread,
+                chat_user=req.requested_by_id,
+                custom_instructions=notes_instructions(req.notes)))
         return specs
     targets = []
     for item in req.documents:
@@ -558,6 +587,7 @@ def build_specs(req, settings, remote=_remote):
     spec = DR.DocJobSpec(
         owner=req.owner, project_dir=project, targets=tuple(targets),
         jira_ids=req.jira_ids, gdoc_ids=req.gdoc_ids, chat_thread=req.chat_thread,
+        chat_user=req.requested_by_id, custom_instructions=notes_instructions(req.notes),
         persona=req.persona or DR.DEFAULT_PERSONA,
         # Never from the request: this machine's own default (`queue.scrutiny` in
         # config.json, else the `scrutiny` default the New-job form and the CLI use).
@@ -650,6 +680,9 @@ def picked_up_message(req, jobs, identity, already=False):
     if req.gdoc_ids:
         rows.append(row("description", "Requirements (Google Docs)",
                         "\n".join(GDOCS.link(d) for d in req.gdoc_ids)))
+    if req.notes:
+        shown = req.notes if len(req.notes) <= 300 else req.notes[:299].rstrip() + "…"
+        rows.append(row("sticky_note_2", "Your notes (steering the review)", shown))
     rows.append(row("person", "Requested by", req.requested_by or "-"))
     rows.append(row("how_to_reg", "Reviewer", reviewer_label(identity)))
     for what, job_id in jobs:
