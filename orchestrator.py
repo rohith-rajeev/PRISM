@@ -519,6 +519,11 @@ class ReviewResult:
     # The report's conclusion per security standard (see security.py), "" without one.
     standards: str = ""
 
+    def verdict_allows_merge(self) -> bool:
+        """The verdict alone would let the PR merge (a cut-short review aside)."""
+        return (self.verdict_key in ("approve", "approve-with-comments", "skipped")
+                and not self.incomplete_reason)
+
     def merge_allowed(self) -> bool:
         v = self.verdict_key
         # A large change may be merged too, but only once a person approves it: the
@@ -4151,8 +4156,9 @@ def _run_pipeline(project_dir, repo_name, pr_id, local_repo=None,
             review.verdict_raw = ((review.verdict_raw or review.verdict_key) +
                                   " (partial review)")
             emit("⚠ This review was cut short, so parts of the pull request were not "
-                 "examined. PRISM will write the findings it has but will not merge it "
-                 "automatically - retry the job to finish the review.")
+                 "examined. PRISM will write the findings it has. It merges only if a "
+                 "person approves it after reading them - or retry the job to finish "
+                 "the review.")
         late_count = count_late_findings(review.findings)
         if late_count:
             emit(f"⚠ {late_count} late finding(s): defects in code an earlier review had "
@@ -4260,15 +4266,10 @@ def _run_pipeline(project_dir, repo_name, pr_id, local_repo=None,
         return {"review": review, "merged": False, "stopped": "merge-disabled",
                 "tokens": meter.total()}
 
-    if getattr(review, "partial", False):
-        emit("\n■ The review was cut short - not merging automatically. Retry the job to "
-             "finish it, or merge by hand if you are satisfied.")
-        pg(STAGE_MERGE_CHECK, "skipped")
-        pg(STAGE_MERGE, "skipped")
-        return {"review": review, "merged": False, "stopped": "partial-review",
-                "tokens": meter.total()}
-
-    if not review.merge_allowed():
+    # A review cut short is not trusted to merge on its own, but it is not thrown away: a
+    # person is asked, below, whether to merge it on the findings it has.
+    partial = bool(getattr(review, "partial", False))
+    if not (review.merge_allowed() or (partial and review.verdict_allows_merge())):
         emit(f"\n⛔ Verdict is '{review.verdict_raw}' - NOT merging (needs changes/blocked). Done.")
         pg(STAGE_MERGE_CHECK, "skipped")
         pg(STAGE_MERGE, "skipped")
@@ -4418,7 +4419,7 @@ def _run_pipeline(project_dir, repo_name, pr_id, local_repo=None,
     if do_review:
         needs, impact_num = _needs_approval(review)
         large = getattr(review, "scale", "") == SCALE_LARGE
-        if needs or protected:
+        if needs or protected or partial:
             ck()
             shown = f"{impact_num}/10" if impact_num is not None else "an unknown score"
             if needs:
@@ -4427,8 +4428,13 @@ def _run_pipeline(project_dir, repo_name, pr_id, local_repo=None,
                      f"the merge.")
             if protected:
                 emit(f"\n⚠ {protected} - pausing for a person to approve the merge.")
+            if partial:
+                emit("\n⚠ The review was cut short - pausing for a person to decide "
+                     "whether to merge on the findings it has.")
             question = (
                 protected_line
+                + ("REVIEW CUT SHORT: parts of this pull request were not examined, so "
+                   "this verdict covers only what was read.\n" if partial else "")
                 + ("LARGE OR EXPENSIVE CHANGE" + (f": {review.scale_reason}"
                                                   if review.scale_reason else "") + "\n"
                    if large else "")
@@ -4454,6 +4460,7 @@ def _run_pipeline(project_dir, repo_name, pr_id, local_repo=None,
                 pg(STAGE_MERGE, "skipped")
                 return {"review": review, "merged": False,
                         "stopped": ("high-impact-not-confirmed" if needs
+                                    else "partial-review" if partial
                                     else "protected-branch-not-confirmed"),
                         "tokens": meter.total()}
             emit("▸ Merge confirmed.")
@@ -4588,7 +4595,8 @@ def _approval_state(review, stopped):
         return None
     if getattr(review, "person_approved", False):
         return "approved"
-    if stopped in ("high-impact-not-confirmed", "protected-branch-not-confirmed"):
+    if stopped in ("high-impact-not-confirmed", "protected-branch-not-confirmed",
+                   "partial-review"):
         return "unasked" if getattr(review, "approval_unasked", False) else "not-approved"
     needs, _n = _needs_approval(review)
     needs = needs or bool(getattr(review, "protected_reason", "")
@@ -4603,7 +4611,7 @@ def full_pipeline(project_dir, repo_name, pr_id, local_repo=None,
                   emit=_emit_plain, control=None, ask=None,
                   custom_instructions="", get_note=None, reviewer="",
                   host=HOST_CODECOMMIT, host_url="", job_id=None, chat_thread="",
-                  instruction_files=None):
+                  instruction_files=None, chat_user=""):
     """Run the pipeline (see _run_pipeline), then post a brief outcome
     summary to Google Chat if a webhook is configured.
 
@@ -4642,7 +4650,7 @@ def full_pipeline(project_dir, repo_name, pr_id, local_repo=None,
     except Exception as exc:
         if webhook_url and not dry_run and not (control and control.cancelled()):
             notifier.post_failure(
-                webhook_url, exc, emit=emit, thread=chat_thread,
+                webhook_url, exc, emit=emit, thread=chat_thread, mention=chat_user,
                 title=f"MR !{pr_id}" if host == HOST_GITLAB else f"PR #{pr_id}",
                 subtitle=repo_name, reviewer=config.clean_username(reviewer) or None,
                 job_id=job_id)
@@ -4675,5 +4683,7 @@ def full_pipeline(project_dir, repo_name, pr_id, local_repo=None,
             approval=_approval_state(review, result.get("stopped")),
             protected=(getattr(review, "protected_reason", "")
                        or protected_branch(pr_info.get("destinationReference"))) or None,
+            partial=bool(getattr(review, "partial", False)),
+            findings=result["findings"], mention=chat_user,
             **({"ref": f"MR !{pr_id}"} if host == HOST_GITLAB else {}))
     return result

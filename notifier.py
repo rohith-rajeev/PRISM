@@ -54,10 +54,108 @@ def _display_author(author_arn):
     return author_arn.rsplit("/", 1)[-1] if author_arn else author_arn
 
 
+# ---- what the review found, for the chat ----------------------------------------------
+# The card carries a short read of the findings, so a developer sees what kind of
+# problems there are without opening PRISM: how many of each severity, what kinds (the
+# reviewer's own labels: Security, Gap, ...), and the few worst ones in a line each.
+_SEVERITY_ORDER = ("critical", "high", "medium", "low", "nit",
+                   "blocker", "major", "minor", "suggestion")
+_SERIOUS = ("critical", "high", "blocker", "major")
+TOP_ISSUES = 3
+ISSUE_MAX = 110
+TYPES_SHOWN = 5
+
+
+def findings_counts(findings):
+    """{category: count} from structured findings (findings.py), most severe first."""
+    seen = {}
+    for f in findings or ():
+        cat = str((f or {}).get("category") or "").lower()
+        if cat:
+            seen[cat] = seen.get(cat, 0) + 1
+    return {c: seen[c] for c in _SEVERITY_ORDER if c in seen}
+
+
+def counts_line(counts):
+    """"1 critical, 2 high, 3 medium" - or "No findings"."""
+    plural = {"nit": "nits", "suggestion": "suggestions", "blocker": "blockers"}
+    bits = [f"{n} {plural.get(c, c) if n != 1 else c}" for c, n in (counts or {}).items()]
+    return ", ".join(bits) or "No findings"
+
+
+def types_line(findings, limit=TYPES_SHOWN):
+    """"Security 2, Performance 1" - the reviewer's labels by how often they occur."""
+    seen = {}
+    for f in findings or ():
+        label = " ".join(str((f or {}).get("type") or "").split()).title()
+        if label:
+            seen[label] = seen.get(label, 0) + 1
+    ranked = sorted(seen.items(), key=lambda kv: (-kv[1], kv[0]))
+    shown = ", ".join(f"{k} {n}" for k, n in ranked[:limit])
+    return shown + (f" and {len(ranked) - limit} more" if len(ranked) > limit else "")
+
+
+def _one_line(text, limit=ISSUE_MAX):
+    text = " ".join(str(text or "").split())
+    if len(text) <= limit:
+        return text
+    cut = text[:limit]
+    return (cut[:cut.rindex(" ")] if " " in cut[limit // 2:] else cut).rstrip(" ,;:-") + " …"
+
+
+def top_issues(findings, limit=TOP_ISSUES):
+    """The most severe findings (critical/high, blocker/major) as short lines."""
+    rows = [f for f in findings or () if str((f or {}).get("category") or "").lower()
+            in _SERIOUS]
+    rows.sort(key=lambda f: _SEVERITY_ORDER.index(str(f["category"]).lower()))
+    out = []
+    for f in rows[:limit]:
+        where = ((f.get("traceability") or {}).get("path") or "")
+        where = where.replace("\\", "/").rsplit("/", 1)[-1]
+        kind = " ".join(str(f.get("type") or "").split()).title()
+        head = " · ".join(x for x in (kind, where) if x)
+        out.append((str(f["category"]).title(), head, _one_line(f.get("description"))))
+    return out
+
+
+def issue_widgets(findings):
+    """One row per most-serious finding: severity and what is wrong, kind and file beneath."""
+    widgets = []
+    for sev, head, text in top_issues(findings):
+        row = {"startIcon": _icon("priority_high"), "wrapText": True,
+               "text": f"<b>{_esc(sev)}</b> - {_esc(text)}"}
+        if head:
+            row["bottomLabel"] = head      # plain text in Chat: not escaped
+        widgets.append({"decoratedText": row})
+    return widgets
+
+
+def findings_widgets(findings):
+    """The card rows that summarise `findings` ([] when there are none to summarise)."""
+    if not findings:
+        return []
+    widgets = [_row("Findings", _esc(counts_line(findings_counts(findings))), "bug_report")]
+    kinds = types_line(findings)
+    if kinds:
+        widgets.append(_row("Types of issue", _esc(kinds), "category"))
+    return widgets + issue_widgets(findings)
+
+
+def mention_text(mention, what):
+    """The line above a finished card: it @mentions whoever asked, so Chat notifies them.
+
+    `mention` is a Chat user ("users/123", see valid_user); with none (a job started in
+    PRISM itself) there is nobody to tell and no line."""
+    if not valid_user(mention):
+        return ""
+    return f"<{mention}> {what}"
+
+
+
 def build_card(repo_name, pr_id, do_review, verdict_raw=None, verdict_key=None,
               impact_score=None, merged=None, reason=None, author=None,
               source=None, dest=None, reviewer=None, ref=None, job_id=None, scale=None,
-              approval=None, protected=None):
+              approval=None, protected=None, partial=False, findings=None):
     """A small Google Chat card: one header line, a few widget rows.
 
     Kept to this shape deliberately - a card that scrolls off a phone screen
@@ -97,8 +195,11 @@ def build_card(repo_name, pr_id, do_review, verdict_raw=None, verdict_key=None,
             "topLabel": "Review", "text": "No verdict parsed"}})
 
     sections = [{"widgets": widgets}]
+    found = findings_widgets(findings) if do_review else []
+    if found:
+        sections.append({"header": "What the review found", "widgets": found})
     tail = []
-    note = approval_note(scale, approval, impact_score, protected)
+    note = approval_note(scale, approval, impact_score, protected, partial)
     if note:
         # A flat Material warning icon, like the card's other icons - not an emoji.
         tail.append({"decoratedText": {"startIcon": _icon("warning"), "text": _esc(note),
@@ -116,7 +217,7 @@ def build_card(repo_name, pr_id, do_review, verdict_raw=None, verdict_key=None,
     }
 
 
-def approval_note(scale=None, approval=None, impact=None, protected=None):
+def approval_note(scale=None, approval=None, impact=None, protected=None, partial=False):
     """The card's note on a change that needs a person to approve its merge, or "".
 
     `approval` is "approved", "not-approved", "unasked", "needed" or None (see
@@ -130,6 +231,8 @@ def approval_note(scale=None, approval=None, impact=None, protected=None):
         head = "Large or expensive change" + (f" (impact {score})" if score else "")
     elif protected and approval:
         head = f"Protected branch ({protected})"
+    elif partial and approval:
+        head = "Review cut short (parts of the pull request were not examined)"
     elif approval in ("approved", "not-approved", "unasked"):
         head = "High impact" + (f" ({score})" if score else "")
     else:
@@ -191,9 +294,11 @@ def _send(webhook_url, message, emit, what, thread=""):
     return True
 
 
-def _post(webhook_url, card, card_id, emit, what, thread=""):
-    return _send(webhook_url, {"cardsV2": [{"cardId": card_id, "card": card}]}, emit, what,
-                 thread)
+def _post(webhook_url, card, card_id, emit, what, thread="", text=""):
+    message = {"cardsV2": [{"cardId": card_id, "card": card}]}
+    if text:
+        message["text"] = text
+    return _send(webhook_url, message, emit, what, thread)
 
 
 def post_message(webhook_url, message, emit=None, thread="", what="a message"):
@@ -221,10 +326,13 @@ def post_summary(webhook_url, emit=None, **card_kwargs):
     if not webhook_url:
         return False
     thread = card_kwargs.pop("thread", "")
+    mention = card_kwargs.pop("mention", "")
+    ref = card_kwargs.get("ref") or f"PR #{card_kwargs.get('pr_id')}"
     card = build_card(repo_name=card_kwargs.pop("repo_name"),
                       pr_id=card_kwargs.pop("pr_id"),
                       do_review=card_kwargs.pop("do_review"), **card_kwargs)
-    return _post(webhook_url, card, "prism-summary", emit, "summary", thread)
+    return _post(webhook_url, card, "prism-summary", emit, "summary", thread,
+                 text=mention_text(mention, f"your review of {ref} has finished."))
 
 
 # ---- document reviews ----------------------------------------------------------
@@ -318,7 +426,7 @@ def _pair(left, right):
 
 def build_doc_card(persona, owner="", reviewer="", decision="", impact=None,
                    impact_reason="", counts=None, targets=(), job_id=None, outcome=None,
-                   not_reviewed=0, decision_reason="", reviews=()):
+                   not_reviewed=0, decision_reason="", reviews=(), findings=None):
     """The card for one document review.
 
     1. Decision - title, the owner as the subtitle, and the decision as an icon with
@@ -398,6 +506,12 @@ def build_doc_card(persona, owner="", reviewer="", decision="", impact=None,
             # Plain text in Chat: not escaped.
             "bottomLabel": " · ".join(b for b in bits if b), "wrapText": True}})
     sections = [{"widgets": summary}]
+    kinds = types_line(findings)
+    if kinds:
+        summary.append(_row("Types of issue", _esc(kinds), "category"))
+    issues = issue_widgets(findings)
+    if issues:
+        sections.append({"header": "Most serious comments", "widgets": issues})
     if by_role:
         sections.append({"header": "Reviews by role", "widgets": by_role})
     if docs:
@@ -418,6 +532,7 @@ def post_doc_summary(webhook_url, emit=None, **card_kwargs):
     if not webhook_url:
         return False
     thread = card_kwargs.pop("thread", "")
+    mention = card_kwargs.pop("mention", "")
     try:
         card = build_doc_card(**card_kwargs)
     except Exception as exc:  # noqa: BLE001 - a malformed notice must not fail a finished review
@@ -425,7 +540,7 @@ def post_doc_summary(webhook_url, emit=None, **card_kwargs):
             emit(f"⚠ Could not build the Google Chat notification: {exc}")
         return False
     return _post(webhook_url, card, "prism-doc-summary", emit, "document review summary",
-                 thread)
+                 thread, text=mention_text(mention, "your document review has finished."))
 
 
 # ---- a run that could not be done ----------------------------------------------
@@ -527,7 +642,7 @@ def build_failure_card(title, subtitle, headline, detail, reviewer=None, job_id=
             "sections": [{"widgets": widgets}, {"widgets": tail}]}
 
 
-def post_failure(webhook_url, exc, emit=None, thread="", **card_kwargs):
+def post_failure(webhook_url, exc, emit=None, thread="", mention="", **card_kwargs):
     """Tell the chat a run could not be done, when the cause is the request's.
 
     Best-effort and never raises, like every post here; True only when a card was
@@ -544,4 +659,5 @@ def post_failure(webhook_url, exc, emit=None, thread="", **card_kwargs):
         if emit:
             emit(f"⚠ Could not build the Google Chat notification: {e}")
         return False
-    return _post(webhook_url, card, "prism-failure", emit, "the failure", thread)
+    return _post(webhook_url, card, "prism-failure", emit, "the failure", thread,
+                 text=mention_text(mention, "your review could not be done."))

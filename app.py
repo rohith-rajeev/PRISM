@@ -36,6 +36,7 @@ from orchestrator import (  # noqa: E402
     STAGE_REVIEW, STAGE_DESCRIBE, STAGE_MERGE_CHECK, STAGE_SYNC, STAGE_MERGE,
 )
 import config as CFG  # noqa: E402
+import materialicons as MI  # noqa: E402
 import gdocs as GDOCS  # noqa: E402
 import desktopnotify as DN  # noqa: E402
 import tones as TN  # noqa: E402
@@ -2684,6 +2685,39 @@ class JobRow(RoundedCard):
             self.del_btn.set_enabled(True)
 
 
+class IconCanvas(tk.Canvas):
+    """A Material icon (materialicons.py) drawn at `size` pixels in a theme colour.
+
+    Repainted from `_draw`, which `_repaint` calls on every screen change, so it follows
+    the theme like the cards around it."""
+
+    def __init__(self, parent, name, size=16, fg_key="muted", bg_key="card"):
+        super().__init__(parent, width=size, height=size, bd=0, highlightthickness=0,
+                         bg=PAL[bg_key])
+        self.name, self.size, self._fg_key, self._bg_key = name, size, fg_key, bg_key
+        self._draw()
+
+    def _draw(self):
+        self.delete("all")
+        self.config(bg=PAL[self._bg_key])
+        colour, k = PAL[self._fg_key], self.size / MI.GRID
+        width = max(1.3, 1.6 * k)
+        for kind, pts, filled in MI.shapes(self.name):
+            xy = [c * k for p in pts for c in p]
+            fill = colour if filled else ""
+            if kind == "line":
+                self.create_line(*xy, fill=colour, width=width, capstyle="round",
+                                 joinstyle="round")
+            elif kind == "poly":
+                self.create_polygon(*xy, fill=fill, outline=colour, width=width,
+                                    joinstyle="round")
+            elif kind == "oval":
+                self.create_oval(*xy, fill=fill, outline=colour, width=width)
+            elif kind == "arc":
+                self.create_arc(*xy, start=0, extent=180, style="chord", fill=fill,
+                                outline=colour, width=width)
+
+
 class Tooltip:
     """Small hover note for a widget, shown after a short pause.
 
@@ -4059,8 +4093,10 @@ class DocReviewForm(tk.Frame):
         self._dialog(lambda: folderpicker.pick_folder(title, start), finish)
 
     def _browse(self):
-        self._browse_folder("Select project root folder", self.proj_var.get().strip(),
-                            self.proj_var.set)
+        def chosen(folder):
+            self.proj_var.set(folder)
+            CFG.set_last_folder(folder)
+        self._browse_folder("Select project root folder", self.proj_var.get().strip(), chosen)
 
     def _clone_paths(self):
         """Roots a picked path may be made relative to: the chosen clones, then the
@@ -4371,6 +4407,7 @@ class DocReviewForm(tk.Frame):
                 files=DR.parse_files(c["files"].get("1.0", "end")),
                 uploads=self._uploads_of(role)))
         proj = self.proj_var.get().strip()
+        CFG.set_last_folder(proj)
         return DR.DocJobSpec(
             owner=self.owner_var.get(),
             project_dir=proj if Path(proj).is_dir() else "", targets=tuple(targets),
@@ -5866,9 +5903,15 @@ class App(tk.Tk):
         # When the job last ran, in faint type: "27 mins ago", "2 days ago".
         self.detail_ago = tk.Label(ti, text="", font=FONT_XS, bg=PAL["card"],
                                    fg=PAL["muted"], anchor="w")
-        self.detail_ago.grid(row=2, column=0, sticky="w")
+        self.detail_ago.grid(row=3, column=0, sticky="w")
+        # What the job is, one fact to a cell with its Material icon - not one long line.
+        self.detail_facts = tk.Frame(ti, bg=PAL["card"])
+        self.detail_facts.grid(row=1, column=0, sticky="ew", pady=(6, 0))
+        self.detail_facts.columnconfigure(0, weight=1, uniform="facts")
+        self.detail_facts.columnconfigure(1, weight=1, uniform="facts")
+        self._facts_shown = None
         actions = tk.Frame(ti, bg=PAL["card"])
-        actions.grid(row=1, column=0, sticky="w", pady=(6, 0))
+        actions.grid(row=2, column=0, sticky="w", pady=(8, 0))
         self.stop_btn = RoundedButton(actions, text="■  Stop", command=self._stop,
                                       style="outline", height=30, width=110,
                                       font=FONT_S)
@@ -6207,6 +6250,7 @@ class App(tk.Tk):
         if d:
             self.repo_var.set("")
             self.proj_var.set(d)  # the trace re-runs detection
+            CFG.set_last_folder(d)
             self._refresh_detection()
 
     def _on_proj_changed(self, *_a):
@@ -7808,6 +7852,7 @@ class App(tk.Tk):
             return None
         pr = _entry_value(self.pr_entry).strip().lstrip("#!")
         proj = self.proj_var.get().strip()
+        CFG.set_last_folder(proj)
         if self.mode == "multi":
             picked = self._mapping()[self.target_var.get() or "BE"]
             repo, local_repo = Path(picked[1]).name, picked[1]
@@ -8063,6 +8108,45 @@ class App(tk.Tk):
         self.manager.pump()
         self._refresh_pill()
 
+    # ---------------- the job page's heading and facts ----------------
+    _WIDE_FACTS = ("Notes", "Branches")
+
+    def _paint_detail_head(self, job):
+        """The job's title, then its facts (jobs.Job.detail_facts) as a tidy grid of
+        icon + caption + value. Repainted only when the facts changed: this runs again
+        when the pipeline reports the branches and the author."""
+        self.detail_title.config(text=job.label)
+        facts = job.detail_facts()
+        if facts == self._facts_shown:
+            return
+        self._facts_shown = facts
+        box = self.detail_facts
+        for w in box.winfo_children():
+            w.destroy()
+        cells, col, row = 0, 0, 0
+        for icon, caption, value in facts:
+            wide = caption in self._WIDE_FACTS or len(value) > 44
+            if wide and col:
+                row, col = row + 1, 0
+            cell = tk.Frame(box, bg=PAL["card"])
+            cell.grid(row=row, column=col, columnspan=2 if wide else 1, sticky="ew",
+                      padx=(0, 14), pady=3)
+            IconCanvas(cell, icon, size=18, fg_key="accent_text").pack(side="left",
+                                                                      anchor="n",
+                                                                      padx=(0, 8), pady=1)
+            text = tk.Frame(cell, bg=PAL["card"])
+            text.pack(side="left", fill="x", expand=True)
+            self._lab(text, caption.upper(), font=FONT_XS).pack(anchor="w")
+            shown = tk.Label(text, text=value, font=FONT_S, bg=PAL["card"], fg=PAL["text"],
+                             anchor="w", justify="left")
+            shown.pack(anchor="w", fill="x")
+            _wrap_to_width(shown)
+            if wide or col == 1:
+                row, col = row + 1, 0
+            else:
+                col = 1
+            cells += 1
+
     # ---------------- rendering a job onto the detail widgets ----------------
     def _render_job(self, job):
         """Full repaint of the detail screen from the model.
@@ -8070,7 +8154,7 @@ class App(tk.Tk):
         Everything here reads the Job rather than replaying events, so a job
         that ran entirely while another was on screen shows up correctly.
         """
-        self.detail_title.config(text=job.summary_line())
+        self._paint_detail_head(job)
         self.detail_ago.config(text=job.executed_ago())
         self.stage_state = dict(job.stages)
         self.seg.reset(stages=_relevant_stages(job.spec))
@@ -8520,7 +8604,7 @@ class App(tk.Tk):
                 job.dest = meta.get("dest") or ""
                 job.author = meta.get("author") or ""
                 if shown:
-                    self.detail_title.config(text=job.summary_line())
+                    self._paint_detail_head(job)
                 return True
             text = line.strip()
             if tag is None:
@@ -8623,7 +8707,11 @@ class _BadgeProxy:
 
 
 def _default_project_dir():
-    """Working folder to start on: deliberately none.
+    """Working folder to start on: the one the person last chose, else none (v10.1.5).
+
+    A restart used to leave the form empty and the person re-picked the same folder every
+    day. Now the folder they last picked or reviewed in is remembered (config.get_last_folder)
+    - their own explicit choice, never a guess. With no choice yet it is still empty:
 
     PRISM used to guess - the parent of the checkout from source, the current
     directory when packaged. Launched from a desktop shortcut the working
@@ -8633,7 +8721,7 @@ def _default_project_dir():
     chose, and naming a CodeCommit repo off the back of it, is not a guess the
     tool should be making. Start empty and wait for an explicit choice.
     """
-    return ""
+    return CFG.get_last_folder()
 
 
 def _add_placeholder(entry, text):
