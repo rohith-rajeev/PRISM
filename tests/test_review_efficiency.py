@@ -530,6 +530,27 @@ else:                                         # a healthy review
         self.assertTrue(any("cut short" in m for m in self.said))
         self.assertIsNone(o._locally_confirmed_reviewed_commit("repo", "7"))
 
+    def test_a_cut_short_review_asks_a_person_instead_of_giving_up(self):
+        self.engine(stall=True)
+        asked = []
+        res = self.run_pipeline(ask=lambda q, choices=None: asked.append(q) or "proceed")
+        self.assertEqual(len(asked), 1)
+        self.assertIn("REVIEW CUT SHORT", asked[0])
+        self.assertTrue(res["merged"])
+        self.assertEqual(self.merged, [1])
+        self.assertIn("(partial review)", self.written["v"])
+        # Still not recorded as a review of the whole change.
+        self.assertIsNone(o._locally_confirmed_reviewed_commit("repo", "7"))
+        self.assertEqual(o._approval_state(res["review"], res.get("stopped")), "approved")
+
+    def test_a_cut_short_review_a_person_declines_is_not_merged(self):
+        self.engine(stall=True)
+        res = self.run_pipeline(ask=lambda q, choices=None: "abort")
+        self.assertFalse(res["merged"])
+        self.assertEqual(res["stopped"], "partial-review")
+        self.assertEqual(self.merged, [])
+        self.assertEqual(o._approval_state(res["review"], res["stopped"]), "not-approved")
+
     def test_a_healthy_review_is_untouched_by_all_of_this(self):
         self.engine(stall=False)
         asked = []

@@ -65,7 +65,7 @@ def preflight():
                 "prism_cli.py", "cli_jobs.py", "folderpicker.py", "docreview.py", "bundle.py",
                 "pathutil.py", "winproc.py", "diagnostics.py", "extract.py", "findings.py",
                 "chat.py", "gitlab.py", "officewrite.py", "jobid.py", "security.py", "projectrules.py", "projects.py", "hazards.py", "glance.py", "tones.py",
-                "chatsources.py", "reviewqueue.py", "jiraread.py", "gdocs.py", "desktopnotify.py", "jobstore.py",
+                "chatsources.py", "reviewqueue.py", "jiraread.py", "gdocs.py", "desktopnotify.py", "jobstore.py", "materialicons.py",
                 "version.py", Path("agents") / "pr-reviewer.md",
                 Path("agents") / "doc-reviewer.md",
                 Path("docs") / "MANUAL.md"):
@@ -213,6 +213,7 @@ def main():
         "--hidden-import", "gdocs",
         "--hidden-import", "desktopnotify",
         "--hidden-import", "jobstore",
+        "--hidden-import", "materialicons",
         "--hidden-import", "prism_cli",
         "--hidden-import", "cli_jobs",
         "--hidden-import", "folderpicker",

@@ -524,6 +524,8 @@ class DocJobSpec:
     # The Google Chat thread a queued request came from ("spaces/…/threads/…"), so
     # the finished-review card can answer there. "" posts as before.
     chat_thread: str = ""
+    # Who asked in that chat ("users/123"): the finished card @mentions them.
+    chat_user: str = ""
     # How deep each reviewer role looks (see normalise_scrutiny): "" = Medium for all.
     scrutiny: str = ""
     # The project the job belongs to (projects.py) - "" for one started outside any
@@ -606,8 +608,8 @@ class DocJobSpec:
         return dict(project_dir=self.project_dir, targets=self.targets,
                     requirements_path=self.requirements_path, persona=self.persona,
                     model=self.model, jira_ids=self.jira_ids, gdoc_ids=self.gdoc_ids,
-                    chat_thread=self.chat_thread, scrutiny=self.scrutiny,
-                    do_commit=self.do_commit, do_push=self.do_push,
+                    chat_thread=self.chat_thread, chat_user=self.chat_user,
+                    scrutiny=self.scrutiny, do_commit=self.do_commit, do_push=self.do_push,
                     dry_run=self.dry_run, custom_instructions=self.custom_instructions,
                     webhook_url=self.webhook_url, reviewer=self.reviewer, owner=self.owner,
                     **({"instruction_files": self.instruction_files}
@@ -2121,7 +2123,7 @@ def _pipeline(project_dir, targets, requirements_path="", model=None,
               progress=None, emit=_emit_plain, control=None, ask=None, get_note=None,
               persona="ba", reviewer="", webhook_url=None, owner="",
               job_id=None, jira_ids=(), gdoc_ids=(), chat_thread="", scrutiny="",
-              instruction_files=None):
+              instruction_files=None, chat_user=""):
     """Review -> write -> commit -> push, for every document of every target.
 
     A document is a path on a branch (written into a temporary worktree, committed and
@@ -2145,7 +2147,8 @@ def _pipeline(project_dir, targets, requirements_path="", model=None,
                          get_note=get_note, persona=persona, reviewer=reviewer,
                          webhook_url=webhook_url, owner=owner, job_id=job_id,
                          jira_ids=jira_ids, gdoc_ids=gdoc_ids, chat_thread=chat_thread,
-                         scrutiny=scrutiny, instruction_files=instruction_files)
+                         scrutiny=scrutiny, instruction_files=instruction_files,
+                         chat_user=chat_user)
     except Exception as exc:
         if webhook_url and not dry_run and not (control and control.cancelled()):
             targets = tuple(targets)
@@ -2153,7 +2156,7 @@ def _pipeline(project_dir, targets, requirements_path="", model=None,
                 (f"{t.label} {t.branch}" if t.has_repo else t.label) for t in targets))
             n = sum(len(t.files) + len(t.uploads) for t in targets)
             notifier.post_failure(
-                webhook_url, exc, emit=emit, thread=chat_thread,
+                webhook_url, exc, emit=emit, thread=chat_thread, mention=chat_user,
                 title="Document review", subtitle=(labels or f"{n} document(s)")[:120],
                 reviewer=config.clean_username(reviewer) or None, job_id=job_id)
         raise
@@ -2164,7 +2167,7 @@ def _run_docs(project_dir, targets, requirements_path="", model=None,
               progress=None, emit=_emit_plain, control=None, ask=None, get_note=None,
               persona="ba", reviewer="", webhook_url=None, owner="",
               job_id=None, jira_ids=(), gdoc_ids=(), chat_thread="", scrutiny="",
-              instruction_files=None):
+              instruction_files=None, chat_user=""):
     """The document pipeline itself (see _pipeline, which tells the chat of a failure).
 
     `instruction_files`: the job's project's (see projectrules.entries_for_repo), or None
@@ -2823,7 +2826,8 @@ def _run_docs(project_dir, targets, requirements_path="", model=None,
     all_pushed = bool(committed) and len(pushed) == len(committed)
     if webhook_url and not dry_run:
         notifier.post_doc_summary(
-            webhook_url, emit=emit, thread=chat_thread,
+            webhook_url, emit=emit, thread=chat_thread, mention=chat_user,
+            findings=all_findings,
             **_notice(persona, reviewer, owner, job_id, targets, results, worst, impact,
                       reason, len(failed), do_commit, bool(committed), all_pushed, copies))
     elif webhook_url:

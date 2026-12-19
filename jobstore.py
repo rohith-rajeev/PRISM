@@ -70,6 +70,7 @@ def spec_to_dict(spec):
     data.update(origin=getattr(spec, "origin", "manual") or "manual",
                 origin_ref=getattr(spec, "origin_ref", "") or "",
                 chat_thread=getattr(spec, "chat_thread", "") or "",
+                chat_user=getattr(spec, "chat_user", "") or "",
                 # The project (projects.py) and its instruction files at creation.
                 project_id=getattr(spec, "project_id", "") or "")
     files = getattr(spec, "instruction_files", None)
@@ -90,6 +91,7 @@ def spec_from_dict(data):
         spec, origin=str(data.get("origin") or "manual"),
         origin_ref=str(data.get("origin_ref") or ""),
         chat_thread=str(data.get("chat_thread") or ""),
+        chat_user=str(data.get("chat_user") or ""),
         project_id=str(data.get("project_id") or ""),
         instruction_files=(tuple(str(f) for f in data["instruction_files"] if isinstance(f, str))
                            if isinstance(data.get("instruction_files"), list) else None),
