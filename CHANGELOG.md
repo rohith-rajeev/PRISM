@@ -6,40 +6,18 @@ release, so keep entries short and about what you'd actually notice.
 
 ## v10.1.6
 
-The v10.1.5 release, published: v10.1.5's macOS build stopped in its own test run (the
-taller job-page header left no room for the output pane at the test's window size), so
-v10.1.5 itself was never released. Everything listed under v10.1.5 below is in this
-version, and the job page's facts grid is now compact (one line per fact, about half the
-height) so the output keeps its room on every platform.
+Stability updates.
 
-## v10.1.5
-
-- **A review that was cut short asks you instead of stopping.** When the model stalled or
-  ran out of time, PRISM wrote the findings it had and refused to merge, leaving only
-  "retry". It now asks a person whether to merge on what was reviewed (the question says
-  the review was cut short), like it does for a large change or a protected branch. Say no,
-  or have nobody to ask, and nothing is merged. The review is still never recorded as a
-  review of the whole change.
-- **PRISM remembers your working folder.** The New-job forms start on the folder you last
-  picked or reviewed in, so a restart no longer means choosing it again. A folder that has
-  since been removed is simply not offered; with none chosen yet the form is empty, as before.
-- **The chat card says what the review found.** Pull-request and document cards now show
-  the findings by severity ("1 critical, 2 high, 3 medium"), the kinds of issue the
-  reviewer named ("Security 2, Performance 1"), and the few most serious findings in a line
-  each, so the analysis is readable without opening PRISM.
-- **The person who asked is @mentioned when the result is posted** - the finished card, and
-  the "could not be reviewed" card - so Chat notifies them. (The "picked up" message
-  already did.) Reviews started in PRISM itself have no one to mention.
-- **Notes and decisions with a review request.** Write `Notes: ...` (also `Decisions:`,
-  `Instructions:`, `Additional notes and decisions:`) in the chat request, and the reviewer
-  gets them as custom instructions, up to 2,000 characters; the "picked up" message repeats
-  them. They steer what is examined; they cannot change the report format, the verdict
-  rules or the merge gates. Needs the chat bot updated to the matching version.
-- **A tidier job page.** The one run-on line under a job's title (kind, repositories, file
-  count, job ID, branches, "via queue", reviewer role, owner, Jira, Google Docs...) is now
-  a grid, one fact to a cell with a Material icon: job ID, review, each branch, owner,
-  requested via, Jira, Google Docs, options and notes - for pull-request and document
-  reviews alike.
+- **A review that was cut short asks you instead of stopping.** If the model stalled or ran
+  out of time, PRISM now asks a person whether to merge on the findings it has, rather than
+  only suggesting a retry. Say no, or have nobody to ask, and nothing is merged.
+- **PRISM remembers your working folder** across restarts, so you no longer pick it again.
+- **Chat results are easier to act on.** The card summarises the findings by severity and
+  kind of issue, lists the most serious ones, and @mentions the person who asked.
+- **Notes with a review request.** Add `Notes:` to a chat request and the reviewer uses it
+  as custom instructions.
+- **A tidier job page.** Job details are laid out one fact per line with icons, for pull
+  request and document reviews alike.
 
 ## v10.1.4
 
