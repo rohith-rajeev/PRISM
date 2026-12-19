@@ -829,7 +829,8 @@ disagrees with `version.py`.
   retried. This is enforced in code, not left to the reviewer's instructions.
 - A review that has to be stopped (the model stalled, or it ran out of time) ends
   as a clearly marked partial report: the findings are written, but it is never
-  merged automatically and never recorded as "reviewed".
+  merged automatically (a person is asked whether to merge on what was reviewed) and never
+  recorded as "reviewed".
 - Closing the window asks first whenever any job exists - PRISM keeps nothing
   on disk, so that is the only copy of your verdicts - and defaults to *No*.
 - A sync refuses to start on a dirty working tree, refuses to push commits that

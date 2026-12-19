@@ -17,6 +17,7 @@ same file. Keep the copy under prism-gchat-integration/function identical to thi
 Contract: `interpret(text)` never raises and returns a `Reading`:
 
     kind            "pr", "doc" or "" (could not tell)
+    notes           what follows "Notes:" / "Decisions:" / "Instructions:" - steers the review
     pull_requests   [{"target": "BE", "pr_id": "214"}]            (kind "pr")
     documents       [{"target": "BE", "branch": "x", "files": []}]   (kind "doc")
     jira, google_docs
@@ -65,6 +66,7 @@ class Reading:
     google_docs: list = field(default_factory=list)
     problems: list = field(default_factory=list)
     assumed: list = field(default_factory=list)
+    notes: str = ""
 
     @property
     def ok(self):
@@ -385,10 +387,51 @@ def _kind(text, prs, files, branches):
 
 
 # ---- the reading ------------------------------------------------------------------------
+# ---- notes and decisions ----------------------------------------------------------------
+# "Notes: focus on the auth changes; we decided to keep the old API" - written with the
+# request, they steer the review (PRISM hands them to the reviewer as custom instructions).
+# They are cut out before anything else is read, so a branch or a path mentioned in them is
+# never mistaken for the request's own.
+MAX_NOTES = 2000
+_NOTE_MARK = re.compile(
+    r"(?im)(?:^|(?<=[.!?;])[ \t]+)[ \t]*(?:[-*•>]\s*)?[*_]*"
+    r"(?:(?:additional|extra|custom)\s+)?"
+    r"(?:notes?(?:\s*(?:and|&|/|,)\s*decisions?)?|decisions?(?:\s*(?:and|&|/|,)\s*notes?)?|"
+    r"instructions?|context|steering)"
+    r"[*_]*[ \t]*:[*_]*[ \t]*")
+# A line that starts another part of the request ends the notes.
+_FIELD_LINE = re.compile(
+    r"(?im)^[ \t]*(?:[-*•>]\s*)?[*_]*"
+    r"(?:be|fe|backend|frontend|branch|docs?|documents?|jira(?:\s*ids?)?|tickets?|"
+    r"google\s*docs?|g\s*docs?|persona|owner|(?:pr|pull\s*requests?|docs?|documents?)\s*reviews?)"
+    r"[*_]*[ \t]*:")
+
+
+def split_notes(text):
+    """(the request without its notes, the notes). Never raises; notes are "" if none."""
+    try:
+        text = str(text or "")
+        m = _NOTE_MARK.search(text)
+        if not m:
+            return text, ""
+        rest = text[m.end():]
+        end = _FIELD_LINE.search(rest)
+        notes, after = (rest[:end.start()], rest[end.start():]) if end else (rest, "")
+        notes = _CHAT_LINK.sub(r"\1", notes)
+        notes = re.sub(r"<users/\d+>", "", notes)
+        notes = "\n".join(line.strip() for line in notes.strip().splitlines()).strip()
+        return (text[:m.start()].rstrip() + "\n" + after).strip("\n"), notes[:MAX_NOTES].rstrip()
+    except Exception:  # noqa: BLE001 - never worse than "no notes"
+        return str(text or ""), ""
+
+
 def interpret(text):
     """A Reading of free-form request text. Never raises."""
     try:
-        return _interpret(text)
+        body, notes = split_notes(text)
+        reading = _interpret(body)
+        reading.notes = notes
+        return reading
     except Exception as e:  # noqa: BLE001 - a parser bug must read as "could not tell"
         return Reading(problems=[f"I could not read that message ({type(e).__name__})."])
 

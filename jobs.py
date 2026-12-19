@@ -89,6 +89,8 @@ class JobSpec:
     # The Google Chat thread a queued request came from: the finished-review card
     # answers there. "" (every other job) posts exactly as before.
     chat_thread: str = ""
+    # Who asked in that chat ("users/123"): the finished card @mentions them. "" = nobody.
+    chat_user: str = ""
     # The project the job belongs to (projects.py) - "" for one started outside any
     # project, which then counts as the first project's. And that project's instruction
     # files as they were when the job was created (paths from the project folder, see
@@ -158,6 +160,7 @@ class JobSpec:
                     custom_instructions=self.custom_instructions,
                     reviewer=self.reviewer, host=self.host, host_url=self.host_url,
                     **({"chat_thread": self.chat_thread} if self.chat_thread else {}),
+                    **({"chat_user": self.chat_user} if self.chat_user else {}),
                     **({"instruction_files": self.instruction_files}
                        if self.instruction_files is not None else {}))
 
@@ -399,6 +402,61 @@ class Job:
         """"27 mins ago", "2 days ago"; "started 3 mins ago" while it is still running."""
         words = time_ago(self.last_executed, now)
         return words if self.is_terminal else f"started {words}"
+
+    def detail_facts(self):
+        """What a job page lists under its title, as [(icon, label, value)].
+
+        `icon` is a Material icon name (see materialicons.py). One fact per line, so a
+        pull-request review and a document review each read as a short list instead of one
+        run-on line; empty values are left out. Read on the UI thread, like the rest."""
+        spec = self.spec
+        docs = getattr(spec, "kind", "pr") == "docs"
+        facts = [("tag", "Job ID", self.job_id)]
+        via = ([("inbox", "Requested via",
+                 "Review queue" if spec.origin == "queue" else "Codegen")]
+               if spec.origin in ("codegen", "queue") else [])
+        if docs:
+            level = (docreview.scrutiny_label(spec.scrutiny, spec.persona)
+                     if spec.scrutiny else "")
+            facts.append(("rate_review", "Review",
+                          f"{docreview.persona_label(spec.persona)} review"
+                          + (f" · {level} scrutiny" if level else "")))
+            for t in spec.targets:
+                if t.has_repo:
+                    facts.append(("call_split", f"{t.label} branch", t.branch))
+                else:
+                    facts.append(("folder_off", t.label, "no repository"))
+            if spec.owner:
+                facts.append(("person", "Owner", spec.owner))
+            facts += via
+            if spec.jira_ids:
+                facts.append(("assignment", "Jira", ", ".join(spec.jira_ids)))
+            if spec.gdoc_ids:
+                n = len(spec.gdoc_ids)
+                facts.append(("description", "Google Docs", f"{n} Google Doc{'' if n == 1 else 's'}"))
+            if not spec.has_requirements:
+                facts.append(("warning", "Requirements", "none attached"))
+            options = (["no commit"] if not spec.do_commit else
+                       ["no push"] if not spec.do_push else [])
+            options += ["dry run"] if spec.dry_run else []
+        else:
+            facts.append(("dns", "Host", "GitLab" if spec.is_gitlab else spec.region))
+            if self.branches:
+                facts.append(("call_split", "Branches", self.branches))
+            if self.author:
+                facts.append(("person", "Author", self.author))
+            facts += via
+            options = [text for text, on in (("no review", not spec.do_review),
+                                             ("dry run", spec.dry_run),
+                                             ("no auto-merge", not spec.do_merge)) if on]
+        if options:
+            facts.append(("tune", "Options", " · ".join(o.capitalize() if i == 0 else o
+                                                          for i, o in enumerate(options))))
+        notes = " ".join((getattr(spec, "custom_instructions", "") or "").split())
+        if notes:
+            facts.append(("sticky_note_2", "Notes",
+                          notes if len(notes) <= 240 else notes[:239].rstrip() + "…"))
+        return facts
 
     def summary_line(self):
         """One-line description for the detail screen header."""
