@@ -4,6 +4,14 @@ What changed in each release, for people using PRISM - not a commit log.
 This file is what the in-app "check for updates" screen shows for a new
 release, so keep entries short and about what you'd actually notice.
 
+## v10.1.6
+
+The v10.1.5 release, published: v10.1.5's macOS build stopped in its own test run (the
+taller job-page header left no room for the output pane at the test's window size), so
+v10.1.5 itself was never released. Everything listed under v10.1.5 below is in this
+version, and the job page's facts grid is now compact (one line per fact, about half the
+height) so the output keeps its room on every platform.
+
 ## v10.1.5
 
 - **A review that was cut short asks you instead of stopping.** When the model stalled or
