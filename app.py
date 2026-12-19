@@ -5906,12 +5906,12 @@ class App(tk.Tk):
         self.detail_ago.grid(row=3, column=0, sticky="w")
         # What the job is, one fact to a cell with its Material icon - not one long line.
         self.detail_facts = tk.Frame(ti, bg=PAL["card"])
-        self.detail_facts.grid(row=1, column=0, sticky="ew", pady=(6, 0))
+        self.detail_facts.grid(row=1, column=0, sticky="ew", pady=(4, 0))
         self.detail_facts.columnconfigure(0, weight=1, uniform="facts")
         self.detail_facts.columnconfigure(1, weight=1, uniform="facts")
         self._facts_shown = None
         actions = tk.Frame(ti, bg=PAL["card"])
-        actions.grid(row=2, column=0, sticky="w", pady=(8, 0))
+        actions.grid(row=2, column=0, sticky="w", pady=(6, 0))
         self.stop_btn = RoundedButton(actions, text="■  Stop", command=self._stop,
                                       style="outline", height=30, width=110,
                                       font=FONT_S)
@@ -8125,22 +8125,21 @@ class App(tk.Tk):
             w.destroy()
         cells, col, row = 0, 0, 0
         for icon, caption, value in facts:
-            wide = caption in self._WIDE_FACTS or len(value) > 44
+            wide = caption in self._WIDE_FACTS or len(value) > 36
             if wide and col:
                 row, col = row + 1, 0
             cell = tk.Frame(box, bg=PAL["card"])
             cell.grid(row=row, column=col, columnspan=2 if wide else 1, sticky="ew",
-                      padx=(0, 14), pady=3)
-            IconCanvas(cell, icon, size=18, fg_key="accent_text").pack(side="left",
+                      padx=(0, 14), pady=1)
+            IconCanvas(cell, icon, size=16, fg_key="accent_text").pack(side="left",
                                                                       anchor="n",
-                                                                      padx=(0, 8), pady=1)
-            text = tk.Frame(cell, bg=PAL["card"])
-            text.pack(side="left", fill="x", expand=True)
-            self._lab(text, caption.upper(), font=FONT_XS).pack(anchor="w")
-            shown = tk.Label(text, text=value, font=FONT_S, bg=PAL["card"], fg=PAL["text"],
+                                                                      padx=(0, 6), pady=1)
+            self._lab(cell, caption, font=FONT_XS).pack(side="left", anchor="n",
+                                                         padx=(0, 6), pady=(2, 0))
+            shown = tk.Label(cell, text=value, font=FONT_S, bg=PAL["card"], fg=PAL["text"],
                              anchor="w", justify="left")
-            shown.pack(anchor="w", fill="x")
-            _wrap_to_width(shown)
+            shown.pack(side="left", fill="x", expand=True)
+            _wrap_to_width(shown, margin=140)
             if wide or col == 1:
                 row, col = row + 1, 0
             else:
