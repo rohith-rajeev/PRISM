@@ -2718,6 +2718,35 @@ class IconCanvas(tk.Canvas):
                                 outline=colour, width=width)
 
 
+class SectionHeader(tk.Frame):
+    """The strip that opens and closes a card on the job page: a chevron, the card's
+    name, and - while it is closed - a one-line summary of what is inside, so a closed
+    card still says something useful. A click anywhere on it toggles the card."""
+
+    def __init__(self, parent, title, on_toggle, is_open, bg_key="card"):
+        super().__init__(parent, bg=PAL[bg_key], cursor="hand2")
+        self._bg_key = bg_key
+        self.chevron = tk.Label(self, text="▾" if is_open else "▸", font=FONT_S,
+                                bg=PAL[bg_key], fg=PAL["accent_text"], width=2, anchor="w",
+                                cursor="hand2")
+        self.chevron.pack(side="left")
+        self.title = tk.Label(self, text=title, font=FONT_XS, bg=PAL[bg_key],
+                              fg=PAL["muted"], cursor="hand2")
+        self.title.pack(side="left")
+        self.summary = tk.Label(self, text="", font=FONT_XS, bg=PAL[bg_key],
+                                fg=PAL["text"], anchor="w", cursor="hand2")
+        self.summary.pack(side="left", padx=(10, 0), fill="x", expand=True)
+        for w in (self, self.chevron, self.title, self.summary):
+            w.bind("<Button-1>", lambda _e: on_toggle())
+
+    def set_open(self, is_open, summary=""):
+        self.chevron.config(text="▾" if is_open else "▸")
+        # An open card shows its own content; only a closed one needs the summary.
+        text = "" if is_open else summary
+        if self.summary.cget("text") != text:
+            self.summary.config(text=text)
+
+
 class Tooltip:
     """Small hover note for a widget, shown after a short pause.
 
@@ -5886,8 +5915,67 @@ class App(tk.Tk):
                       width=120).pack(side="left", padx=(8, 0))
 
     # ---------------- screen 3: one job in detail ----------------
+    # The job page's cards that can be closed, and whether each starts open: everything
+    # open except the model and the steering note, which most people leave alone. What a
+    # person opens or closes is remembered (config.get_sections).
+    _SECTION_DEFAULTS = {"facts": True, "role": True, "verdict": True, "model": False,
+                         "note": False}
+
+    def _section(self, card, key, title, summary=None):
+        """Turn `card` (a RoundedCard) into a card with a header that closes it.
+
+        Returns the frame to build the card's content in. `summary()` is the one line
+        shown in the header while it is closed. The card shrinks to its header, and the
+        output below takes the room."""
+        saved = CFG.get_sections()
+        is_open = saved.get(key, self._SECTION_DEFAULTS[key])
+        inner = card.inner
+        header = SectionHeader(inner, title, lambda: self._toggle_section(key), is_open)
+        header.pack(fill="x")
+        body = tk.Frame(inner, bg=PAL["card"])
+        if is_open:
+            body.pack(fill="x", pady=(4, 0))
+        self._sections[key] = {"card": card, "header": header, "body": body,
+                               "open": is_open, "summary": summary}
+        try:
+            header.set_open(is_open, summary() if summary else "")
+        except Exception:  # noqa: BLE001 - the content is built after this; refreshed then
+            header.set_open(is_open, "")
+        return body
+
+    def _toggle_section(self, key, is_open=None):
+        sec = self._sections.get(key)
+        if sec is None:
+            return
+        want = (not sec["open"]) if is_open is None else bool(is_open)
+        if want == sec["open"]:
+            return
+        sec["open"] = want
+        if key == "facts":
+            (self.detail_facts.grid if want else self.detail_facts.grid_remove)()
+        elif want:
+            sec["body"].pack(fill="x", pady=(4, 0))
+        else:
+            sec["body"].pack_forget()
+        CFG.set_section(key, want)
+        self._refresh_sections()
+        # The card just changed height; size and paint it (and what moved) now - the same
+        # deferred-event problem as a screen switch (see _repaint).
+        self._repaint(sec["card"])
+        self._repaint(self.detail_screen)
+
+    def _refresh_sections(self):
+        """Keep each closed card's one-line summary true."""
+        for sec in getattr(self, "_sections", {}).values():
+            fn = sec["summary"]
+            try:
+                sec["header"].set_open(sec["open"], fn() if fn else "")
+            except Exception:  # noqa: BLE001 - a summary is a courtesy
+                pass
+
     def _build_detail_screen(self, parent):
         root = parent
+        self._sections = {}
         top = RoundedCard(root)
         top.pack(fill="x", pady=(0, 6))
         ti = top.inner
@@ -5910,6 +5998,16 @@ class App(tk.Tk):
         self.detail_facts.columnconfigure(0, weight=1, uniform="facts")
         self.detail_facts.columnconfigure(1, weight=1, uniform="facts")
         self._facts_shown = None
+        # "Details" opens and closes the facts under the title; the title and the
+        # buttons stay, so the job can always be stopped or retried.
+        facts_open = CFG.get_sections().get("facts", self._SECTION_DEFAULTS["facts"])
+        self._facts_toggle = SectionHeader(ti, "DETAILS", lambda: self._toggle_section("facts"),
+                                           facts_open)
+        self._facts_toggle.grid(row=0, column=1, sticky="ne", padx=(8, 0))
+        self._sections["facts"] = {"card": top, "header": self._facts_toggle, "body": None,
+                                   "open": facts_open, "summary": None}
+        if not facts_open:
+            self.detail_facts.grid_remove()
         actions = tk.Frame(ti, bg=PAL["card"])
         actions.grid(row=2, column=0, sticky="w", pady=(6, 0))
         self.stop_btn = RoundedButton(actions, text="■  Stop", command=self._stop,
@@ -5927,9 +6025,9 @@ class App(tk.Tk):
         # affects only the next run of this job, never the one in progress. ----
         mrow = RoundedCard(root)
         mrow.pack(fill="x", pady=(0, 6))
-        mi_ = mrow.inner
-        mi_.config(padx=12, pady=5)
-        self._lab(mi_, "MODEL", font=FONT_XS).pack(side="left", padx=(0, 10))
+        mrow.inner.config(padx=12, pady=5)
+        mi_ = self._section(mrow, "model", "MODEL",
+                            lambda: self.detail_model_picker.get() or default_model_label())
         self.detail_model_picker = Picker(mi_, title="SELECT MODEL", empty_label=default_model_label,
                                           group_key=None, empty_hint="Loading models…",
                                           field_height=26, field_chars=34)
@@ -5941,14 +6039,15 @@ class App(tk.Tk):
         # used and what a retry will use - pick another role, then press Retry. ----
         rc_ = RoundedCard(root)
         self.detail_role_card = rc_
-        ri_ = rc_.inner
-        ri_.config(padx=12, pady=5)
+        rc_.inner.config(padx=12, pady=5)
+        ri_ = self._section(rc_, "role", "REVIEWER ROLE",
+                            lambda: DR.persona_label(self.detail_persona))
         # Two rows sharing one caption column, so the progress line starts under the
         # role buttons it reports on: what the next Retry uses, then (only while
         # several roles run, or once they have) where each role has got to.
         ri_.grid_columnconfigure(1, weight=1)
-        self._lab(ri_, "REVIEWER ROLE", font=FONT_XS).grid(row=0, column=0, sticky="w",
-                                                           padx=(0, 10))
+        self._lab(ri_, "RETRY WITH", font=FONT_XS).grid(row=0, column=0, sticky="w",
+                                                        padx=(0, 10))
         rrow = tk.Frame(ri_, bg=PAL["card"])
         rrow.grid(row=0, column=1, sticky="w")
         self.detail_persona = DR.DEFAULT_PERSONA
@@ -5979,8 +6078,8 @@ class App(tk.Tk):
         # ---- verdict + impact, one compact row ----
         vc = RoundedCard(root)
         vc.pack(fill="x", pady=(0, 6))
-        vi = vc.inner
-        vi.config(padx=14, pady=4)
+        vc.inner.config(padx=14, pady=4)
+        vi = self._section(vc, "verdict", "VERDICT & IMPACT", self._verdict_summary)
         vi.columnconfigure(0, weight=3, uniform="v")
         vi.columnconfigure(1, weight=2, uniform="v")
         vi.columnconfigure(2, weight=2, uniform="v")
@@ -6006,8 +6105,9 @@ class App(tk.Tk):
         nc = RoundedCard(root)
         self._note_card = nc
         nc.pack(fill="x", pady=(0, 6))
-        ni = nc.inner
-        ni.config(padx=12, pady=6)
+        nc.inner.config(padx=12, pady=6)
+        ni = self._section(nc, "note", "STEERING NOTE",
+                           lambda: "send the reviewer an instruction mid-run")
         nrow = tk.Frame(ni, bg=PAL["card"])
         nrow.pack(fill="x")
         self.note_entry = self._entry(nrow)
@@ -6493,23 +6593,33 @@ class App(tk.Tk):
         m = _IMPACT_RE.search(raw or "")
         if not m:
             self.impact_val.config(text="-", fg=PAL["text"])
+            self._refresh_sections()
             return
         score, out_of = m.group(1), m.group(2)
         icon, colour = _impact_style(score, out_of)
         label = f"{icon}  {score}/{out_of}".strip()
         self.impact_val.config(text=label, fg=PAL[colour])
+        self._refresh_sections()
 
     def _paint_tokens(self, tokens):
         """Live running total for the whole pipeline run, updated as it goes
         rather than only once the run finishes - see TokenMeter."""
         total = (tokens or {}).get("total")
         self.tokens_val.config(text=_format_tokens(total) if total else "-")
+        self._refresh_sections()
+
+    def _verdict_summary(self):
+        """The verdict card's header line while it is closed: verdict, impact, tokens."""
+        bits = [self.verdict_val.cget("text"), self.impact_val.cget("text"),
+                self.tokens_val.cget("text")]
+        return "  ·  ".join(b.strip() for b in bits if b and b.strip() not in ("", "-"))
 
     def _paint_verdict(self):
         try:
             self.verdict_val.config(fg=PAL[_verdict_colour(self._verdict_key)])
         except Exception:  # noqa: BLE001
             pass
+        self._refresh_sections()
 
     # ----- run -----
     # ---------------- navigation ----------------
@@ -7254,6 +7364,7 @@ class App(tk.Tk):
         self.detail_model_picker.set_custom(self._job_model(job))
         self._show_role_card(job)
         self._refresh_model_hint(job)
+        self._refresh_sections()
         self._refresh_pill()
 
     @staticmethod
@@ -7283,6 +7394,7 @@ class App(tk.Tk):
         lenses = DR.lenses_of(persona)
         for k, btn in self.detail_role_btns.items():
             btn.set_selected(k in lenses)
+        self._refresh_sections()
 
     # Each role's state on the job page: glyph, its colour, and the words after the role.
     _ROLE_LOOK = {DR.ROLE_WAITING: ("○", "muted", "waiting"),
