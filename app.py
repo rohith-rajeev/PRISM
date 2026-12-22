@@ -1040,7 +1040,13 @@ class FindingsGlance(tk.Frame):
         self.text = tk.Text(self, width=1, font=FONT_XS, bg=self._bg, fg=PAL["log_fg"],
                             relief="flat", wrap="none", cursor="arrow", padx=0, pady=2,
                             highlightthickness=0, borderwidth=0, spacing1=1, spacing3=1)
-        self.text.pack(fill="both", expand=True, pady=(4, 0))
+        self.text.pack(side="left", fill="both", expand=True, pady=(4, 0))
+        # A thin scrollbar that appears only when the list is longer than the pane.
+        self.bar = ThinScrollbar(self, command=self.text.yview, width=8, bg_key=bg_key)
+        self.text.configure(yscrollcommand=self._on_scroll)
+        self.text.bind("<MouseWheel>", self._wheel)
+        self.text.bind("<Button-4>", self._wheel)
+        self.text.bind("<Button-5>", self._wheel)
         self.text.tag_config("head", foreground=PAL["muted"], spacing1=6)
         self.text.tag_config("id", foreground=PAL["log_fg"])
         self.text.tag_config("kind", foreground=PAL["muted"])
@@ -1051,6 +1057,20 @@ class FindingsGlance(tk.Frame):
         self.text.bind("<Motion>", self._hover)
         self.text.bind("<Leave>", lambda _e: self._hide_tip())
         self.text.bind("<Button-1>", self._click)
+
+    def _on_scroll(self, first, last):
+        self.bar.set(first, last)
+        over = float(first) > 0.0 or float(last) < 1.0
+        if over and not self.bar.winfo_manager():
+            self.bar.pack(side="right", fill="y", padx=(2, 0), pady=(4, 0))
+        elif not over and self.bar.winfo_manager():
+            self.bar.pack_forget()
+
+    def _wheel(self, e):
+        if self.text.yview() == (0.0, 1.0):
+            return "break"
+        self.text.yview_scroll(wheel_step(e) * 3, "units")
+        return "break"
 
     # ----- data -----
     def show(self, data):
