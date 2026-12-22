@@ -540,6 +540,11 @@ Two rules keep things safe:
   run fully in parallel; only two jobs that happen to target the exact same
   branch still take turns.
 
+On a job's page, click the header of a card (Details, Reviewer role, Verdict & impact,
+Model, Steering note) to close or open it - on a short screen, close what you don't need
+and the output and findings get the room. The model and the steering note start closed;
+a closed card keeps a one-line summary, and PRISM remembers your choice.
+
 The pull-request form remembers your last job's settings, so reviewing five PRs in
 one repo usually means changing only the PR id. The working folder you last picked or
 reviewed in is remembered across restarts too (if it still exists). The **Document review** form does
