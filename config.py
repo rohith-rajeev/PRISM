@@ -305,6 +305,32 @@ def set_gui(**changes):
     save(cfg)
 
 
+# The job page's cards the person has opened or closed (app.py: "model", "role",
+# "verdict", "note", "facts"): {name: True (open) | False (closed)}. Only what was
+# chosen is stored; a card with no entry starts as the screen's own default says.
+def get_sections():
+    raw = load().get("gui")
+    saved = raw.get("sections") if isinstance(raw, dict) else None
+    return {k: v for k, v in saved.items() if isinstance(k, str) and isinstance(v, bool)} \
+        if isinstance(saved, dict) else {}
+
+
+def set_section(name, is_open):
+    """Remember that the job page's card `name` is open or closed. Best-effort."""
+    try:
+        if get_sections().get(name) is is_open:
+            return
+        cfg = load()
+        gui = dict(cfg.get("gui")) if isinstance(cfg.get("gui"), dict) else {}
+        sections = dict(gui.get("sections")) if isinstance(gui.get("sections"), dict) else {}
+        sections[str(name)] = bool(is_open)
+        gui["sections"] = sections
+        cfg["gui"] = gui
+        save(cfg)
+    except Exception:  # noqa: BLE001 - a layout preference is never worth a failure
+        pass
+
+
 def get_last_folder():
     """The working folder last chosen on a New-job form, if it is still a folder, else "".
 
