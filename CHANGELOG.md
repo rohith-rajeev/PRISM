@@ -4,12 +4,12 @@ What changed in each release, for people using PRISM - not a commit log.
 This file is what the in-app "check for updates" screen shows for a new
 release, so keep entries short and about what you'd actually notice.
 
-## v10.1.7
+## v10.1.8
 
 Stability updates.
 
 - **The job page fits small screens.** Each card on a job's page - details, reviewer role,
-  verdict, the model and the steering note - has a header you click to close or open, so
+  result, the model and the steering note - has a header you click to close or open, so
   the output and the findings can have the room on a short screen. Everything starts open
   except the model and the steering note. A closed card keeps a one-line summary (the
   model, the role, the verdict and impact), and the title and the Stop / Retry buttons
