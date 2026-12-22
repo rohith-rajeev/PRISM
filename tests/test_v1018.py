@@ -1,4 +1,4 @@
-"""v10.1.7: the job page's cards open and close, so a small screen can give the output
+"""v10.1.8: the job page's cards open and close, so a small screen can give the output
 and the findings the room; the model and steering-note cards start closed."""
 import os
 import sys
@@ -74,11 +74,15 @@ class JobPageCards(Isolated):
         self.assertTrue(self.app.detail_facts.winfo_ismapped())
 
     def test_closing_a_card_gives_its_room_to_the_output(self):
-        before = self.app.out_split.winfo_height()
-        for key in ("facts", "role", "verdict"):
+        # The cards' own heights, not the window's: how a window manager sizes a window
+        # differs by platform, what a card asks for does not.
+        keys = ("facts", "role", "verdict")
+        before = {k: self.app._sections[k]["card"].winfo_reqheight() for k in keys}
+        for key in keys:
             self.app._toggle_section(key)
             self.app.update()
-        self.assertGreater(self.app.out_split.winfo_height(), before)
+        for key in keys:
+            self.assertLess(self.app._sections[key]["card"].winfo_reqheight(), before[key], key)
         self.assertTrue(self.app.out_split.winfo_ismapped())
         self.assertFalse(self.app.detail_facts.winfo_ismapped())
         # The title and the buttons stay: the job can still be stopped or retried.
