@@ -540,7 +540,7 @@ Two rules keep things safe:
   run fully in parallel; only two jobs that happen to target the exact same
   branch still take turns.
 
-On a job's page, click the header of a card (Details, Reviewer role, Verdict & impact,
+On a job's page, click the header of a card (Details, Reviewer role, Result,
 Model, Steering note) to close or open it - on a short screen, close what you don't need
 and the output and findings get the room. The model and the steering note start closed;
 a closed card keeps a one-line summary, and PRISM remembers your choice.

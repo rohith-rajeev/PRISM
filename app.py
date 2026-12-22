@@ -5931,17 +5931,28 @@ class App(tk.Tk):
         is_open = saved.get(key, self._SECTION_DEFAULTS[key])
         inner = card.inner
         header = SectionHeader(inner, title, lambda: self._toggle_section(key), is_open)
-        header.pack(fill="x")
         body = tk.Frame(inner, bg=PAL["card"])
-        if is_open:
-            body.pack(fill="x", pady=(4, 0))
-        self._sections[key] = {"card": card, "header": header, "body": body,
-                               "open": is_open, "summary": summary}
+        sec = self._sections[key] = {"card": card, "header": header, "body": body,
+                                     "open": is_open, "summary": summary}
+        self._place_section(sec)
         try:
             header.set_open(is_open, summary() if summary else "")
         except Exception:  # noqa: BLE001 - the content is built after this; refreshed then
             header.set_open(is_open, "")
         return body
+
+    @staticmethod
+    def _place_section(sec):
+        """Header and content share one line: the header (chevron and name) on the left,
+        the content beside it - so an open card is no taller than it was before it could
+        close. Closed, the header takes the whole width for its summary."""
+        sec["header"].pack_forget()
+        sec["body"].pack_forget()
+        if sec["open"]:
+            sec["header"].pack(side="left", anchor="n")
+            sec["body"].pack(side="left", fill="x", expand=True, padx=(10, 0))
+        else:
+            sec["header"].pack(side="left", fill="x", expand=True)
 
     def _toggle_section(self, key, is_open=None):
         sec = self._sections.get(key)
@@ -5953,10 +5964,8 @@ class App(tk.Tk):
         sec["open"] = want
         if key == "facts":
             (self.detail_facts.grid if want else self.detail_facts.grid_remove)()
-        elif want:
-            sec["body"].pack(fill="x", pady=(4, 0))
         else:
-            sec["body"].pack_forget()
+            self._place_section(sec)
         CFG.set_section(key, want)
         self._refresh_sections()
         # The card just changed height; size and paint it (and what moved) now - the same
@@ -6046,8 +6055,6 @@ class App(tk.Tk):
         # role buttons it reports on: what the next Retry uses, then (only while
         # several roles run, or once they have) where each role has got to.
         ri_.grid_columnconfigure(1, weight=1)
-        self._lab(ri_, "RETRY WITH", font=FONT_XS).grid(row=0, column=0, sticky="w",
-                                                        padx=(0, 10))
         rrow = tk.Frame(ri_, bg=PAL["card"])
         rrow.grid(row=0, column=1, sticky="w")
         self.detail_persona = DR.DEFAULT_PERSONA
@@ -6079,7 +6086,7 @@ class App(tk.Tk):
         vc = RoundedCard(root)
         vc.pack(fill="x", pady=(0, 6))
         vc.inner.config(padx=14, pady=4)
-        vi = self._section(vc, "verdict", "VERDICT & IMPACT", self._verdict_summary)
+        vi = self._section(vc, "verdict", "RESULT", self._verdict_summary)
         vi.columnconfigure(0, weight=3, uniform="v")
         vi.columnconfigure(1, weight=2, uniform="v")
         vi.columnconfigure(2, weight=2, uniform="v")
