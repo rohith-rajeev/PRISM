@@ -4,6 +4,13 @@ What changed in each release, for people using PRISM - not a commit log.
 This file is what the in-app "check for updates" screen shows for a new
 release, so keep entries short and about what you'd actually notice.
 
+## v10.1.9
+
+Stability updates.
+
+- **Long findings lists scroll.** The findings panel beside the output now shows a thin
+  scrollbar when there are more findings than fit, and scrolls with the wheel or trackpad.
+
 ## v10.1.8
 
 Stability updates.
