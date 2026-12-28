@@ -699,7 +699,8 @@ class JobManager:
         changes = {k: v for k, v in changes.items() if v != getattr(spec, k)}
         return dataclasses.replace(spec, **changes) if changes else spec
 
-    def retry(self, job_id, model=KEEP_MODEL, persona=None, options=None):
+    def retry(self, job_id, model=KEEP_MODEL, persona=None, options=None,
+              instructions=None):
         """Rerun a finished job in place - same id, row and spec.
 
         Same repo, PR id, flags and model - nothing to retype, and nothing
@@ -719,6 +720,9 @@ class JobManager:
         the review and the description update off, so it only syncs and merges.
         ValueError for a step the job does not have.
 
+        `instructions` (optional) replaces the job's custom instructions for this and
+        later runs; "" clears them, None keeps them.
+
         None for a job that isn't finished yet (nothing to retry) or doesn't
         exist. Raises DuplicateJob exactly like create() when another active
         job already covers this PR - retry is not a way around that guard.
@@ -737,6 +741,11 @@ class JobManager:
             persona = docreview.normalise_persona(persona)
             if persona != spec.persona:
                 spec = dataclasses.replace(spec, persona=persona)
+        if instructions is not None:
+            # Custom instructions for this and later runs; "" clears them.
+            text = str(instructions).strip()
+            if text != (getattr(spec, "custom_instructions", "") or ""):
+                spec = dataclasses.replace(spec, custom_instructions=text)
         if model is not KEEP_MODEL and (model or None) != spec.model:
             # The next iteration may use a different model; everything else
             # in the spec stays exactly as it was.

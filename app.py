@@ -1265,15 +1265,15 @@ class Dialog(tk.Toplevel):
 
 
 class RetryDialog(tk.Toplevel):
-    """Retry → how to run it again: the model, the steps and (a document review) the
-    reviewer roles, set up from the job, changed here, then Retry.
+    """Retry → how to run it again: the model, the custom instructions, the steps and (a
+    document review) the reviewer roles, set up from the job, changed here, then Retry.
 
     The steps are the New-job form's own checkboxes, with its rules: no PR description
     without a review, no push without a commit. E.g. a review whose findings a person
     accepts, run again with the review and the description update off: PRISM then only
     syncs and merges, as if approved (protected branches still ask a person first).
 
-    `result` is {"model", "persona", "options"} on Retry, None when cancelled.
+    `result` is {"model", "persona", "options", "instructions"} on Retry, None when cancelled.
     """
 
     PR_STEPS = (("do_review", "Agentic PR review"),
@@ -1337,6 +1337,19 @@ class RetryDialog(tk.Toplevel):
             except ValueError:
                 start = DR.DEFAULT_PERSONA
             self._set_persona(start)
+
+        caption("CUSTOM INSTRUCTIONS (OPTIONAL)")
+        ibox = tk.Frame(inner, bg=PAL["border"], padx=1, pady=1)
+        ibox.pack(fill="x")
+        self.instr = tk.Text(ibox, height=4, width=56, font=FONT_S, wrap="word",
+                             bg=PAL["log_bg"], fg=PAL["log_fg"], relief="flat",
+                             insertbackground=PAL["log_fg"], highlightthickness=0,
+                             borderwidth=0, padx=6, pady=4, undo=True)
+        self.instr.pack(fill="x")
+        self.instr.insert("1.0", getattr(spec, "custom_instructions", "") or "")
+        tk.Label(inner, text="Guides the next run of this review; leave it empty for none.",
+                 font=FONT_XS, bg=PAL["card"], fg=PAL["muted"], anchor="w").pack(
+                     fill="x", pady=(3, 0))
 
         caption("STEPS")
         self.vars, self.rows = {}, {}
@@ -1418,7 +1431,8 @@ class RetryDialog(tk.Toplevel):
             v["do_push"] = v["do_push"] and v["do_commit"]
         else:
             v["do_update_desc"] = v["do_update_desc"] and v["do_review"]
-        return {"model": self.model_picker.get(), "persona": self.persona, "options": v}
+        return {"model": self.model_picker.get(), "persona": self.persona, "options": v,
+                "instructions": self.instr.get("1.0", "end").strip()}
 
     def _ok(self):
         self.result = self.choices()
@@ -8187,7 +8201,8 @@ class App(tk.Tk):
         try:
             new_job = self.manager.retry(job_id, model=chosen["model"],
                                          persona=chosen["persona"],
-                                         options=chosen["options"])
+                                         options=chosen["options"],
+                                         instructions=chosen.get("instructions"))
         except (J.DuplicateJob, ValueError) as e:
             show_warning(self, "Cannot retry" if isinstance(e, ValueError)
                          else "Already running", str(e))

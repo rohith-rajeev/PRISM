@@ -4,6 +4,14 @@ What changed in each release, for people using PRISM - not a commit log.
 This file is what the in-app "check for updates" screen shows for a new
 release, so keep entries short and about what you'd actually notice.
 
+## v10.1.10
+
+Stability updates.
+
+- **Custom instructions when you retry.** The Retry pop-up now has an optional box for
+  custom instructions, filled in with the job's current ones. What you write guides the
+  next run of that pull request or document review; clear it to run without any.
+
 ## v10.1.9
 
 Stability updates.
