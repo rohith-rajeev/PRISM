@@ -10,7 +10,7 @@ Stability fixes.
 
 - **The "Review request picked up" message no longer goes missing** after a passing
   problem. If Google Chat is busy or the network drops for a moment, PRISM tries
-  again for a couple of minutes, and the queue activity now says why a post failed.
+  again for a couple of minutes.
 - An unexpected error while posting can no longer stop PRISM from keeping the
   requests it has taken reserved.
 
