@@ -91,7 +91,7 @@ class NotAcceptedGoesBackSoon(Consumer):
 
 
 # ---- 2. who picked it up --------------------------------------------------------------------
-class PickedUp(Consumer):
+class PickedUpHome(Consumer):
     def setUp(self):
         super().setUp()
         self.posted = []
@@ -107,6 +107,8 @@ class PickedUp(Consumer):
         C.set_webhook_url("https://chat.example/pr?key=k")
         C.set_docs_webhook_url("https://chat.example/docs?key=k")
 
+
+class PickedUp(PickedUpHome):
     def test_payload_carries_the_thread_and_requester(self):
         req = RQ.parse_payload(self.pr_payload(chat_thread="spaces/S/threads/T",
                                                requested_by_id="users/42"), now=NOW)
@@ -187,6 +189,89 @@ class ThreadedPosts(unittest.TestCase):
         ok, sent = self.post([400, 200])
         self.assertTrue(ok)
         self.assertNotIn("thread", sent[1][1])
+
+
+class UnsentPosts(unittest.TestCase):
+    def post(self, error, fn=notifier.post_message, message=None):
+        def urlopen(req, timeout=None, context=None):
+            raise error
+        with mock.patch.object(notifier.urllib.request, "urlopen", urlopen):
+            return fn("https://chat.example/w?key=k", message or {"text": "hi"})
+
+    def status(self, code):
+        return urllib.error.HTTPError("u", code, "no", {}, io.BytesIO())
+
+    def test_only_a_post_that_cannot_appear_twice_is_worth_another_try(self):
+        for error in (self.status(429), self.status(503), urllib.error.URLError("no network")):
+            self.assertIs(self.post(error), notifier.TRY_LATER, error)
+        # A refused webhook will not get better; a reply that never came may have posted.
+        for error in (self.status(401), TimeoutError("read timed out")):
+            self.assertIs(self.post(error), False, error)
+
+    def test_other_posts_still_answer_plain_true_or_false(self):
+        self.assertIs(self.post(self.status(429), notifier.post_text, "hi"), False)
+
+
+class NoticeRetried(PickedUpHome):
+    def setUp(self):
+        super().setUp()
+        self.now = NOW + 5
+        self.rq.clock = lambda: self.now
+        self.answers = []
+        self.rq._post = lambda hook, message, thread="", what="": (
+            self.posted.append(message) or (self.answers.pop(0) if self.answers else True))
+
+    def taken(self):
+        self.take(self.message(self.pr_payload(chat_thread="spaces/S/threads/T")))
+        self.rq.pump(self.manager)
+        self.rq._drain_ops()
+
+    def later(self, seconds):
+        self.now += seconds
+        self.rq._retry_posts()
+
+    def test_a_turned_away_notice_is_sent_again_after_a_pause(self):
+        self.answers = [notifier.TRY_LATER, notifier.TRY_LATER]
+        self.taken()
+        self.later(1)
+        self.assertEqual(len(self.posted), 1, "not before its time")
+        self.later(5)
+        self.later(15)
+        self.later(1000)
+        self.assertEqual(len(self.posted), 3, "sent once it got through, and not again")
+
+    def test_it_gives_up_and_says_so(self):
+        self.answers = [notifier.TRY_LATER] * 10
+        self.taken()
+        for _ in range(10):
+            self.later(100)
+        self.assertEqual(len(self.posted), 1 + len(RQ.POST_RETRY_DELAYS))
+        self.assertTrue(any("Could not tell the chat" in e for e in self.rq.events))
+
+    def test_a_refused_webhook_is_not_retried(self):
+        self.answers = [False]
+        self.taken()
+        self.later(1000)
+        self.assertEqual(len(self.posted), 1)
+
+    def test_no_notice_once_the_review_is_over(self):
+        self.answers = [notifier.TRY_LATER]
+        self.taken()
+        for job in self.manager.jobs.values():
+            job.status = J.DONE
+        self.rq.pump(self.manager)
+        self.later(100)
+        self.assertEqual(len(self.posted), 1)
+
+    def test_an_unexpected_error_does_not_lose_the_work_behind_it(self):
+        self.rq._post = mock.Mock(side_effect=ValueError("boom"))
+        self.take(self.message(self.pr_payload()))
+        self.rq.pump(self.manager)
+        for job in self.manager.jobs.values():
+            job.status = J.DONE
+        self.rq.pump(self.manager)          # queued behind the notice: the delete
+        self.rq._drain_ops()
+        self.assertEqual(self.sqs.calls, [("delete", "r1")])
 
 
 # ---- 3. Jira ---------------------------------------------------------------------------------

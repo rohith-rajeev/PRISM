@@ -242,6 +242,10 @@ when the run fails for a reason the requester can fix (the pull request or a bra
 is not there, access refused, a conflict, an unreadable Jira ticket). Without a webhook the reply is
 skipped and noted in PRISM's queue status.
 
+If Chat turns that card away (rate limit, server error) or the network is down, the
+client tries again after 3, 10, 30 and 90 seconds, and drops it once the review is
+over. A reply that times out is not retried, since the card may have been posted.
+
 **A separate document queue (optional).** Clients may take only pull requests or
 only documents. On one shared queue a request of the wrong kind is handed back
 (20 seconds) and counts toward the dead-letter redrive limit, so with many
