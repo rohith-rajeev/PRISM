@@ -21,6 +21,18 @@ from updater import _ssl_context
 
 POST_TIMEOUT = 10
 
+
+class _TryLater:
+    """A post that failed and may safely be sent again: Chat turned it away (rate limit,
+    server error) or it never left this machine. Counts as False, like any failed post."""
+
+    def __bool__(self):
+        return False
+
+
+TRY_LATER = _TryLater()
+_RETRY_STATUS = (429, 500, 502, 503, 504)
+
 # Flat Material Symbols, not emoji: the same 2D style as the rest of Google Chat, and
 # each shape distinct on its own (a tick, a speech-bubble note, a cross, a bar).
 _VERDICT_ICON = {
@@ -260,7 +272,8 @@ def valid_user(user):
 
 
 def _send(webhook_url, message, emit, what, thread=""):
-    """POST one message. Best-effort, never raises; True when Google Chat accepted it.
+    """POST one message. Best-effort, never raises; True when Google Chat accepted it,
+    else False, or TRY_LATER when sending it again cannot post it twice.
 
     With `thread` (a queued request's chat thread) the message answers in that thread,
     so whoever asked sees it under their own request. A webhook can only answer in its
@@ -284,7 +297,11 @@ def _send(webhook_url, message, emit, what, thread=""):
         if emit:
             emit(f"⚠ Google Chat rejected the notification "
                  f"({exc.code}: {exc.reason}).")
-        return False
+        return TRY_LATER if exc.code in _RETRY_STATUS else False
+    except urllib.error.URLError as exc:      # no network, DNS, refused: nothing was sent
+        if emit:
+            emit(f"⚠ Could not post to Google Chat: {exc}")
+        return TRY_LATER
     except Exception as exc:  # noqa: BLE001
         if emit:
             emit(f"⚠ Could not post to Google Chat: {exc}")
@@ -298,11 +315,12 @@ def _post(webhook_url, card, card_id, emit, what, thread="", text=""):
     message = {"cardsV2": [{"cardId": card_id, "card": card}]}
     if text:
         message["text"] = text
-    return _send(webhook_url, message, emit, what, thread)
+    return bool(_send(webhook_url, message, emit, what, thread))
 
 
 def post_message(webhook_url, message, emit=None, thread="", what="a message"):
-    """Best-effort POST of a ready-made Chat message (text and/or cardsV2). Never raises."""
+    """Best-effort POST of a ready-made Chat message (text and/or cardsV2). Never raises.
+    A failure that is worth another try comes back as TRY_LATER (which is falsy)."""
     if not webhook_url or not message:
         return False
     return _send(webhook_url, dict(message), emit, what, thread)
@@ -312,7 +330,7 @@ def post_text(webhook_url, text, emit=None, thread="", what="a message"):
     """Best-effort POST of a plain text message (Chat formatting, @mentions). Never raises."""
     if not webhook_url or not (text or "").strip():
         return False
-    return _send(webhook_url, {"text": text}, emit, what, thread)
+    return bool(_send(webhook_url, {"text": text}, emit, what, thread))
 
 
 def post_summary(webhook_url, emit=None, **card_kwargs):

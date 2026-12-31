@@ -4,6 +4,30 @@ What changed in each release, for people using PRISM - not a commit log.
 This file is what the in-app "check for updates" screen shows for a new
 release, so keep entries short and about what you'd actually notice.
 
+## v10.2.2
+
+Stability fixes.
+
+- **The "Review request picked up" message no longer goes missing** after a passing
+  problem. If Google Chat is busy or the network drops for a moment, PRISM tries
+  again for a couple of minutes, and the queue activity now says why a post failed.
+- An unexpected error while posting can no longer stop PRISM from keeping the
+  requests it has taken reserved.
+
+**Fetch a teammate's job by its job ID**
+
+- Search for a job ID that is not on your machine and press **Request this job
+  from the team**. The PRISM that ran it answers, usually within about 30 seconds,
+  while you carry on working.
+- Answers arrive with their own notification tone on a new **Requested jobs** tab:
+  verdict, findings, output and a chat about the job. The copy is read-only.
+- While PRISM is open it shares a job you have when a teammate asks for it by ID,
+  and tells you who asked. Turn this off under Settings → Reviews from the queue
+  (**Request and share jobs by job ID**).
+- Uses the queue ARN and signing key you may already have saved, so there is
+  nothing new to set up. Everyone involved needs this version, and your team needs
+  the job mailbox ([docs/JOB_REQUESTS.md](docs/JOB_REQUESTS.md)).
+
 ## v10.2.1
 
 **Fetch a teammate's job by its job ID**

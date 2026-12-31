@@ -103,6 +103,7 @@ RELEASE_DELAY = 120                # a request this client cannot take goes back
 # carries both kinds; with a separate document queue a client never even sees them.
 NOT_ACCEPTED_DELAY = 20
 POLL_WAIT = 20                     # SQS long poll
+POST_RETRY_DELAYS = (3, 10, 30, 90)  # a chat post worth another try: seconds before each one
 DELETE_RETRY = 15                  # a finished request whose delete failed is retried this often
 ERROR_BACKOFF = 30                 # after a failed receive (no credentials, no access...)
 AWS_TIMEOUT = 60
@@ -857,7 +858,8 @@ class QueueConsumer:
         self.sqs = sqs or SqsCli()
         # Injectable so tests never post to Google Chat.
         self._post = post or (lambda hook, message, thread="", what="":
-                              notifier.post_message(hook, message, thread=thread, what=what))
+                              notifier.post_message(hook, message, thread=thread, what=what,
+                                                    emit=self._post_warning))
         self.done = done if done is not None else DoneStore(clock=clock)
         # Requests this machine ran and failed on: never run again here, left for another PRISM.
         self.failed = DoneStore(path=Path(SEEN_PATH).with_name("queue-failed.json"),
@@ -872,6 +874,7 @@ class QueueConsumer:
         self._held = collections.OrderedDict()  # message_id -> Delivery
         self._undeleted = {}                    # message_id -> Delivery: finished, delete failed
         self._alerted = set()                   # (request_id, final) already told to the chat
+        self._reposts = []                      # (due, tries, post) waiting for another try
         self._lock = threading.Lock()
         self._threads = []
         self.events = collections.deque(maxlen=20)
@@ -1170,9 +1173,14 @@ class QueueConsumer:
 
     def _ops_loop(self):
         while not self._stop.is_set():
-            self._drain_ops()
-            self._retry_deletes()
-            self._heartbeat()
+            # One failing step must not end this thread: it keeps the held requests
+            # reserved, so without it another PRISM would review them a second time.
+            for step in (self._drain_ops, self._retry_posts, self._retry_deletes,
+                         self._heartbeat):
+                try:
+                    step()
+                except Exception as e:  # noqa: BLE001
+                    self.note(f"Queue upkeep failed: {str(e)[:200]}")
             self._sleep(1)
 
     def _drain_ops(self):
@@ -1181,14 +1189,17 @@ class QueueConsumer:
                 op, d, delay = self._ops.get_nowait()
             except queue.Empty:
                 return
-            if op == "delete":
-                self._delete(d)
-            elif op == "notice":
-                self._notice(d, *delay)
-            elif op == "alert":
-                self._send_alert(*delay)
-            else:
-                self._release(d, delay)
+            try:
+                if op == "delete":
+                    self._delete(d)
+                elif op == "notice":
+                    self._notice(d, *delay)
+                elif op == "alert":
+                    self._send_alert(*delay)
+                else:
+                    self._release(d, delay)
+            except Exception as e:  # noqa: BLE001 - the ops behind it still have to run
+                self.note(f"Queue {op} failed: {str(e)[:200]}")
 
     def _delete(self, d):
         finished = d.request is not None and d.job_ids is not None
@@ -1245,9 +1256,9 @@ class QueueConsumer:
         with self._lock:
             settings = dict(self.settings)
         message = picked_up_message(req, listed, reviewer_identity(settings), already)
-        ok = self._post(hook, message, thread=req.chat_thread, what="the picked-up notice")
-        if not ok:
-            self.note("Could not tell the chat who took the request (see the webhook in Settings).")
+        self._say(hook, message, req.chat_thread, "the picked-up notice",
+                  "Could not tell the chat who took the request (see the webhook in Settings).",
+                  held=d)
 
     def _send_alert(self, kind, thread, text):
         hook = (config.get_webhook_url() if kind == TYPE_PR else config.get_docs_webhook_url()) \
@@ -1256,8 +1267,41 @@ class QueueConsumer:
             self.note("A request could not be run, but no Google Chat webhook is saved "
                       "(Help), so the requester was not told.")
             return
-        if not self._post(hook, {"text": text}, thread=thread, what="a request problem"):
-            self.note("Could not tell the chat about a request that did not run.")
+        self._say(hook, {"text": text}, thread, "a request problem",
+                  "Could not tell the chat about a request that did not run.")
+
+    def _post_warning(self, line):
+        """Why a chat post failed, kept with the queue's events."""
+        if line.startswith("⚠"):
+            self.note(line)
+
+    def _say(self, hook, message, thread, what, failed, held=None, tries=0):
+        """Post to the chat, and set a passing failure aside for another try.
+
+        `held` is the delivery a "picked up" notice is about: once its review is over
+        (or handed back) the notice is out of date and is not sent any more.
+        """
+        ok = self._post(hook, message, thread=thread, what=what)
+        if ok:
+            return
+        if ok is notifier.TRY_LATER and tries < len(POST_RETRY_DELAYS):
+            self._reposts.append((self.clock() + POST_RETRY_DELAYS[tries], tries + 1,
+                                  (hook, message, thread, what, failed, held)))
+            return
+        self.note(failed)
+
+    def _retry_posts(self):
+        """Ops thread only. Waits by due time, never by sleeping: holds need renewing."""
+        now = self.clock()
+        due = [p for p in self._reposts if now >= p[0]]
+        self._reposts = [p for p in self._reposts if now < p[0]]
+        for _due, tries, (hook, message, thread, what, failed, held) in due:
+            if held is not None:
+                with self._lock:
+                    current = self._held.get(held.message_id) is held
+                if not current:
+                    continue
+            self._say(hook, message, thread, what, failed, held=held, tries=tries)
 
     def _release(self, d, delay):
         try:
