@@ -1,5 +1,6 @@
 """Creating the review worktree: slow checkouts are waited for, hung ones are cut
 and retried, and fix-up version numbers (6.4.1) sort correctly."""
+import gc
 import os
 import subprocess
 import sys
@@ -19,6 +20,12 @@ def _git(cwd, *a):
 
 
 class Patient(unittest.TestCase):
+    def setUp(self):
+        # These run commands on threads. Windows left by earlier GUI tests must be
+        # collected here, on the main thread: collected from one of those threads, Tcl
+        # aborts the whole test run (seen on macOS).
+        gc.collect()
+
     def test_a_quick_command_returns_its_output(self):
         rc, text = D._git_patient(".", lambda *_: None, "x", "--version")
         self.assertEqual(rc, 0)

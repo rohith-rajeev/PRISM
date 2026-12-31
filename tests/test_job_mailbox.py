@@ -1,4 +1,5 @@
 """Job requests (jobmailbox.py): two PRISMs, one mailbox held in memory. No AWS."""
+import gc
 import json
 import os
 import queue
@@ -345,11 +346,18 @@ class Screens(Base):
         C.set_username("Alex")
         C.set_queue(queue_arn=ARN)
         RQ.set_key(KEY)
-        os.environ["PRISM_DESKTOP_NOTIFY"] = "0"
+        quiet = mock.patch.dict(os.environ, {"PRISM_DESKTOP_NOTIFY": "0"})
+        quiet.start()
+        self.addCleanup(quiet.stop)
+        # Registered first, so it runs last: the destroyed window is collected here, on
+        # the main thread. Collected later from a worker thread, Tcl aborts Python.
+        self.addCleanup(self._collect)
         for target, name, value in (
                 (A.App, "_ask_username_first_time", lambda _s: None),
                 (A.App, "_load_models_async", lambda _s: None),
                 (A.JM.Mailbox, "start", lambda _s: None),
+                # No update check: its background thread would outlive the window.
+                (A, "UpdateDialog", lambda *_a, **_k: None),
                 (A.JM, "S3Cli", lambda: self.s3)):
             p = mock.patch.object(target, name, value)
             p.start()
@@ -358,6 +366,10 @@ class Screens(Base):
         self.addCleanup(self.app.destroy)
         self.addCleanup(self.app.review_queue.stop, 0.5)
         self.pump()
+
+    def _collect(self):
+        self.app = None
+        gc.collect()
 
     def pump(self, seconds=0.4):
         end = time.time() + seconds
