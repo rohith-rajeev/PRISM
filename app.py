@@ -9050,6 +9050,13 @@ class App(tk.Tk):
             # the UI frozen mid-run with no log and no progress.
             self._drain_job = self.after(80, self._drain_logs)
 
+    def destroy(self):
+        # However the window goes, the mailbox thread must not outlive it.
+        mailbox = getattr(self, "mailbox", None)
+        if mailbox is not None:
+            mailbox.stop()
+        super().destroy()
+
     def _on_close(self):
         """Stop the pump and every live job before the window goes away.
 

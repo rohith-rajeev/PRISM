@@ -21,10 +21,12 @@ def _git(cwd, *a):
 
 class Patient(unittest.TestCase):
     def setUp(self):
-        # These run commands on threads. Windows left by earlier GUI tests must be
-        # collected here, on the main thread: collected from one of those threads, Tcl
-        # aborts the whole test run (seen on macOS).
+        # These run commands on threads. Tk objects left by earlier GUI tests must be
+        # collected on the main thread: collected from one of those threads, Tcl aborts
+        # the whole test run (seen on macOS). So collect now, and not while they run.
         gc.collect()
+        gc.disable()
+        self.addCleanup(gc.enable)
 
     def test_a_quick_command_returns_its_output(self):
         rc, text = D._git_patient(".", lambda *_: None, "x", "--version")
