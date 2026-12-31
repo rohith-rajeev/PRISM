@@ -504,6 +504,8 @@ class Mailbox:
     def stop(self):
         self._stop.set()
         self._wake.set()
+        if self._thread is not None:
+            self._thread.join(1)
 
     def _loop(self):
         while not self._stop.is_set():
@@ -514,10 +516,21 @@ class Mailbox:
             self._wake.wait(1)
             self._wake.clear()
 
+    def _due(self):
+        """Whether this round has anything to do - so an idle second reads no files."""
+        now = self.clock()
+        if not self._ops.empty() or now >= self._answer_at:
+            return True
+        return now >= self._collect_at and any(
+            r.get("status") == WAITING for r in self.store.records())
+
     def tick(self):
         """One round of whatever is due."""
+        if not self._due():
+            return
         cfg = self._config()
         if cfg is None:
+            self._answer_at = self.clock() + ANSWER_EVERY
             return
         queue_settings, key, where = cfg
         while not self._ops.empty():
