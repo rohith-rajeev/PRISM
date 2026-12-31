@@ -52,6 +52,7 @@ $app = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell
 # The two events with a tone of their own (Settings → Notifications, config.get_notifications).
 EVENT_PICKED_UP = "picked_up"
 EVENT_NEEDS_INPUT = "needs_input"
+EVENT_JOB_RECEIVED = "job_received"      # details of a requested job arrived
 
 
 def enabled():
@@ -76,6 +77,8 @@ def tone_for(event):
     import tones
     if event == EVENT_PICKED_UP:
         return tones.normalise(n.get("picked_up_tone"), tones.DEFAULT_PICKED_UP)
+    if event == EVENT_JOB_RECEIVED:
+        return tones.normalise(n.get("received_tone"), tones.DEFAULT_RECEIVED)
     return tones.normalise(n.get("input_tone"), tones.DEFAULT_NEEDS_INPUT)
 
 

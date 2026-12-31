@@ -75,6 +75,7 @@ CHOICES = ORDER + (NONE,)
 LABELS = dict({k: TONES[k][0] for k in ORDER}, **{NONE: "None (silent)"})
 DEFAULT_PICKED_UP = "prism"
 DEFAULT_NEEDS_INPUT = "beacon"
+DEFAULT_RECEIVED = "lumen"
 MIN_GAP_S = 1.2             # tones closer than this are skipped: a burst stays one chime
 
 

@@ -586,6 +586,30 @@ click opens it under **CLI jobs**, which has the same search box. A job no longe
 disk is found too, and brought back. From a terminal:
 `prism jobs --find 3f9c2a71be`.
 
+### Fetching a teammate's job
+
+When a job ID is not on this machine, the empty list offers **Request this job from
+the team** (type or paste the whole ten-character ID). PRISM sends the request and
+you carry on working; an answer usually takes around 30 seconds. It chimes when the
+details arrive, with a tone of its own (Settings → Notifications).
+
+Requests and answers are kept on a third tab, **Requested jobs**, for pull-request
+and document reviews alike. Open one to read its verdict, findings and output, and
+to chat about it: the chat answers from the copy you received. That copy is
+read-only, so it cannot be retried or merged. For a pull request the chat knows the
+findings and output, not the code the reviewer read. **Ask again** fetches a newer
+copy.
+
+The other side is automatic: while your PRISM is open, a teammate who asks for a job
+you have gets its details, and a notification tells you who asked. Your own chat
+about the job is not sent. Nobody answers if the person with the job does not have
+PRISM open; the request then waits up to 7 days. Jobs already tidied away (older
+than 180 days) cannot be fetched.
+
+This needs a mailbox your team provides, and the **Queue ARN** and **Signing key**
+under Settings → Reviews from the queue → Set up… (you do not have to take reviews
+from the queue). Untick **Request and share jobs by job ID** there to turn it off.
+
 ### Retrying a job
 
 Once a job is finished, its `Stop` button becomes **`↻ Retry`** - in the jobs

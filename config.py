@@ -189,11 +189,34 @@ def set_codegen(**changes):
     save(cfg)
 
 
+# ---- job requests (jobmailbox.py) ---------------------------------------------------
+# Fetching a teammate's job by its ID, and answering such requests. On by default, but
+# nothing happens without a review-queue ARN and signing key. "bucket" overrides the
+# name worked out from that ARN.
+def get_job_mailbox():
+    raw = load().get("job_mailbox")
+    raw = raw if isinstance(raw, dict) else {}
+    bucket = raw.get("bucket")
+    return {"enabled": raw.get("enabled") is not False,
+            "bucket": bucket.strip() if isinstance(bucket, str) else ""}
+
+
+def set_job_mailbox(**changes):
+    """Merge `changes` into the saved job-request settings (unknown keys are ignored)."""
+    cfg = load()
+    current = cfg.get("job_mailbox") if isinstance(cfg.get("job_mailbox"), dict) else {}
+    current = dict(current)
+    current.update({k: v for k, v in changes.items() if k in ("enabled", "bucket")})
+    cfg["job_mailbox"] = current
+    save(cfg)
+
+
 # ---- desktop notifications and their tones (Settings → Notifications) -----------------
 # Two events have a tone of their own (tones.py): a review request picked up (from the
 # review queue or a command-line job) and a job that needs the person's input. "enabled"
 # off silences PRISM on the desktop altogether: no notification and no tone.
-NOTIFY_DEFAULTS = {"enabled": True, "picked_up_tone": "prism", "input_tone": "beacon"}
+NOTIFY_DEFAULTS = {"enabled": True, "picked_up_tone": "prism", "input_tone": "beacon",
+                   "received_tone": "lumen"}
 
 
 def get_notifications():
@@ -205,7 +228,9 @@ def get_notifications():
             "picked_up_tone": tones.normalise(raw.get("picked_up_tone"),
                                               NOTIFY_DEFAULTS["picked_up_tone"]),
             "input_tone": tones.normalise(raw.get("input_tone"),
-                                          NOTIFY_DEFAULTS["input_tone"])}
+                                          NOTIFY_DEFAULTS["input_tone"]),
+            "received_tone": tones.normalise(raw.get("received_tone"),
+                                             NOTIFY_DEFAULTS["received_tone"])}
 
 
 def set_notifications(**changes):

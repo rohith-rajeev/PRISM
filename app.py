@@ -44,6 +44,8 @@ import jiraread as JIRA  # noqa: E402
 import jobstore as JS  # noqa: E402
 import codegen_bridge as IB  # noqa: E402
 import reviewqueue as RQ  # noqa: E402
+import jobmailbox as JM  # noqa: E402
+import chat as CHAT  # noqa: E402
 import cli_jobs as CJ  # noqa: E402
 import diagnostics as DG  # noqa: E402
 import folderpicker  # noqa: E402
@@ -1968,7 +1970,9 @@ class NotificationsPanel(tk.Frame):
                "A review request taken from the review queue, or a job started from the "
                "command line."),
               ("input_tone", "Job needs your input",
-               "An approval to merge, a merge conflict or a question from the reviewer."))
+               "An approval to merge, a merge conflict or a question from the reviewer."),
+              ("received_tone", "Requested job arrived",
+               "The details of a job you asked a teammate for."))
 
     def __init__(self, parent):
         super().__init__(parent, bg=PAL["card"])
@@ -1977,11 +1981,11 @@ class NotificationsPanel(tk.Frame):
         tk.Label(inner, text="Notifications", font=FONT_B, bg=PAL["card"], fg=PAL["text"],
                  anchor="w").pack(fill="x")
         tk.Label(inner, text="PRISM tells you on the desktop when a review request is picked "
-                             "up and when a job needs your input, each with a short tone of "
-                             "its own. Turned off, PRISM shows no notification and plays no "
+                             "up, when a job needs your input and when a job you requested "
+                             "arrives, each with a short tone of its own. Turned off, PRISM shows no notification and plays no "
                              "tone; jobs still wait in PRISM for your answer.",
                  font=FONT_XS, bg=PAL["card"], fg=PAL["muted"], justify="left", anchor="w",
-                 wraplength=860).pack(fill="x", pady=(0, 6))
+                 wraplength=800).pack(fill="x", pady=(0, 6))
         top = tk.Frame(inner, bg=PAL["card"])
         top.pack(fill="x")
         self.enabled_var = tk.BooleanVar(value=settings["enabled"])
@@ -2958,6 +2962,80 @@ class CliJobRow(RoundedCard):
             self.action_btn.set_command(lambda: self._cb_retry(self._id()))
             self.action_btn.set_enabled(True)
         self.del_btn.set_enabled(not active)
+
+
+def _requested_label(record):
+    """What a requested job is called: its own title once received, else its ID."""
+    return (record.get("bundle") or {}).get("label") or f"Job {record.get('job_id')}"
+
+
+class RequestedRow(RoundedCard):
+    """One job asked for from the team: waiting, or its details received."""
+
+    def __init__(self, parent, job_id, on_open, on_again, on_remove):
+        super().__init__(parent)
+        self.job_id = job_id
+        inner = self.inner
+        inner.config(padx=12, pady=7)
+        inner.columnconfigure(1, weight=1)
+        self.dot = tk.Canvas(inner, width=14, height=14, highlightthickness=0, bd=0,
+                             bg=PAL["card"])
+        self.dot.grid(row=0, column=0, rowspan=2, padx=(0, 10))
+        self.title = tk.Label(inner, text="", font=FONT_B, bg=PAL["card"], fg=PAL["text"],
+                              anchor="w", cursor="hand2")
+        self.title.grid(row=0, column=1, sticky="w")
+        self.sub = tk.Label(inner, text="", font=FONT_XS, bg=PAL["card"], fg=PAL["muted"],
+                            anchor="w", cursor="hand2")
+        self.sub.grid(row=1, column=1, sticky="w")
+        self.verdict = tk.Label(inner, text="", font=FONT_S, bg=PAL["card"],
+                                fg=PAL["muted"], anchor="e")
+        self.verdict.grid(row=0, column=2, rowspan=2, sticky="e", padx=(10, 8))
+        self.again_btn = RoundedButton(inner, text="Ask again", style="outline", height=26,
+                                       width=90, font=FONT_XS,
+                                       command=lambda: on_again(job_id))
+        self.again_btn.grid(row=0, column=3, rowspan=2, padx=(0, 6))
+        RoundedButton(inner, text="✕", style="ghost", height=26, width=30, font=FONT_XS,
+                      command=lambda: on_remove(job_id)).grid(row=0, column=4, rowspan=2)
+        for w in (inner, self.title, self.sub):
+            w.bind("<Button-1>", lambda _e: on_open(job_id))
+        self._state = None
+
+    def refresh(self, record, trouble=""):
+        status = record.get("status")
+        bundle = record.get("bundle") or {}
+        colour = {JM.WAITING: "accent", JM.RECEIVED: "good", JM.FAILED: "bad",
+                  JM.EXPIRED: "muted"}.get(status, "muted")
+        if status == JM.WAITING:
+            line = ("Waiting for a teammate to respond - this usually takes around 30 "
+                    "seconds. You can keep working.")
+            if trouble:
+                line = f"Cannot reach the job mailbox yet: {trouble}"
+        elif status == JM.FAILED:
+            line = f"Could not send the request: {record.get('problem') or 'unknown error'}"
+        elif status == JM.EXPIRED:
+            line = "Nobody with this job answered within 7 days."
+        else:
+            line = f"From {record.get('sender') or 'a teammate'}" + (
+                f" · {record['machine']}" if record.get("machine") else "") + (
+                f" · received {_since(time.time() - (record.get('received_at') or 0))} ago")
+        if status != JM.RECEIVED and bundle:
+            line += "  ·  the earlier copy can still be opened"
+        title = _requested_label(record) + (
+            "  ● new" if status == JM.RECEIVED and not record.get("seen") else "")
+        sub = f"job ID {self.job_id}  ·  " + " ".join(line.split())[:150]
+        verdict = str(bundle.get("verdict") or "")[:26]
+        state = (status, title, sub, verdict)
+        if state == self._state:
+            return
+        self._state = state
+        self.dot.delete("all")
+        self.dot.create_oval(3, 3, 12, 12, fill=PAL[colour], outline="")
+        self.title.config(text=title)
+        self.sub.config(text=sub)
+        self.verdict.config(text=verdict, fg=PAL[_verdict_colour(
+            bundle.get("verdict_key") or _verdict_key_of(verdict))] if verdict
+            else PAL["muted"])
+        self.again_btn.set_enabled(status != JM.WAITING)
 
 
 def _record_verdict_text(record):
@@ -4589,6 +4667,12 @@ class App(tk.Tk):
         # Reviews from the shared queue. Always built, but idle - no AWS call is made -
         # until it is turned on in Settings with a queue ARN, a signing key and clones.
         self.review_queue = RQ.QueueConsumer()
+        # Jobs fetched from teammates by job ID (jobmailbox.py). Idle until a queue ARN
+        # and signing key are saved.
+        self.mailbox = JM.Mailbox()
+        self.req_rows = {}           # job id -> RequestedRow
+        self.requested_id = None     # requested job whose page is on screen
+        self._req_chat_open, self._req_chat_busy = set(), set()
         self._queue_status_at = 0.0
         self._queue_check = ""          # result of the last "Check access"
         self.selected_job_id = None
@@ -4619,6 +4703,7 @@ class App(tk.Tk):
         self._apply_window_title()
         self._apply_codegen_settings()
         self.review_queue.start()
+        self.mailbox.start()
         self._drain_job = self.after(80, self._drain_logs)
         self.protocol("WM_DELETE_WINDOW", self._on_close)
         # If the last run of PRISM updated itself, the copy it replaced is
@@ -4730,6 +4815,8 @@ class App(tk.Tk):
         self.settings_screen = tk.Frame(self.container, bg=PAL["page"])
         self.cli_screen = tk.Frame(self.container, bg=PAL["page"])
         self.cli_detail_screen = tk.Frame(self.container, bg=PAL["page"])
+        self.requested_screen = tk.Frame(self.container, bg=PAL["page"])
+        self._requested_built = False       # built the first time a job is opened
         self.projects_screen = tk.Frame(self.container, bg=PAL["page"])
         self.project_form_screen = tk.Frame(self.container, bg=PAL["page"])
 
@@ -4784,7 +4871,8 @@ class App(tk.Tk):
         self.jobs_search.pack(side="right", ipady=4, padx=(0, 10))
         # Pull-request reviews and document reviews are listed apart, one tab each.
         self.jobs_kind = "pr"
-        self.jobs_tabs = self._kind_tabs(parent, self._set_jobs_kind)
+        self.jobs_tabs = self._kind_tabs(parent, self._set_jobs_kind,
+                                         ("pr", "docs", "requested"))
         self.jobs_list = ScrollFrame(parent)
         self.jobs_list.pack(fill="both", expand=True)
         # Section headers for the two groups below; packed only while their
@@ -4800,12 +4888,21 @@ class App(tk.Tk):
         # tab ("kind"), or CLI jobs when only a command-line job matches a search ("cli").
         self._jobs_empty_action = None
         self.jobs_empty.bind("<Button-1>", lambda _e: self._jobs_empty_clicked())
+        # Under an empty search for a full job ID: ask the team for it.
+        self.request_btn = RoundedButton(
+            self.jobs_list.inner, text="Request this job from the team", style="primary",
+            height=32, width=270, font=FONT_B, command=self._request_searched_job)
+        self.req_hdr_waiting = tk.Label(self.jobs_list.inner, text="", font=FONT_XS,
+                                        bg=PAL["page"], fg=PAL["muted"], anchor="w")
+        self.req_hdr_done = tk.Label(self.jobs_list.inner, text="", font=FONT_XS,
+                                     bg=PAL["page"], fg=PAL["muted"], anchor="w")
 
     _JOBS_EMPTY = ("No jobs yet.\n\nStart one with “New job” - each pull request "
                    "runs as its own job,\nand several can run at the same time.")
     # The two kinds of job, as the list's tabs name them.
     _KIND_NAMES = {"pr": ("Pull requests", "pull-request review", "pull-request reviews"),
-                   "docs": ("Document reviews", "document review", "document reviews")}
+                   "docs": ("Document reviews", "document review", "document reviews"),
+                   "requested": ("Requested jobs", "requested job", "requested jobs")}
 
     @staticmethod
     def _kind_of_job(job):
@@ -4815,12 +4912,13 @@ class App(tk.Tk):
     def _kind_of_record(record):
         return "docs" if (record.get("spec") or {}).get("kind") == "docs" else "pr"
 
-    def _kind_tabs(self, parent, on_pick):
+    def _kind_tabs(self, parent, on_pick, kinds=("pr", "docs")):
         """The Pull requests | Document reviews selector above a job list."""
         bar = tk.Frame(parent, bg=PAL["page"])
         bar.pack(fill="x", pady=(0, 8))
         tabs = {}
-        for kind, width in (("pr", 160), ("docs", 190)):
+        widths = {"pr": 160, "docs": 190, "requested": 180}
+        for kind, width in ((k, widths[k]) for k in kinds):
             btn = RoundedButton(bar, text=self._KIND_NAMES[kind][0], height=30, width=width,
                                 font=FONT_S, command=lambda k=kind: on_pick(k))
             btn.pack(side="left", padx=(0, 6))
@@ -4851,6 +4949,8 @@ class App(tk.Tk):
             self._set_jobs_kind("docs" if self.jobs_kind == "pr" else "pr")
         elif action == "cli":
             self._search_in_cli()
+        elif action == "requested":
+            self._set_jobs_kind("requested")
         elif isinstance(action, tuple) and action[0] == "project":
             self.open_project(action[1])
     _SEARCH_PLACEHOLDER = "Search by job ID"
@@ -5157,6 +5257,299 @@ class App(tk.Tk):
         self.cli_log.config(state="disabled")
         if at_end:
             self.cli_log.see("end")
+
+    # ---------------- jobs requested from the team ----------------
+    def _requested_rows(self, records):
+        """(waiting rows, answered rows, any new) for the Requested jobs tab."""
+        held = {r["job_id"] for r in self.mailbox.store.records()}
+        for job_id in [i for i in self.req_rows if i not in held]:
+            self.req_rows.pop(job_id).destroy()
+        waiting, answered, made = [], [], False
+        for record in records:
+            job_id = record["job_id"]
+            row = self.req_rows.get(job_id)
+            if row is None:
+                row = self.req_rows[job_id] = RequestedRow(
+                    self.jobs_list.inner, job_id, on_open=self.show_requested,
+                    on_again=self._request_job, on_remove=self._remove_requested)
+                made = True
+            row.refresh(record, self.mailbox.error)
+            (waiting if record.get("status") == JM.WAITING else answered).append(row)
+        return waiting, answered, made
+
+    def _requested_empty_text(self, query):
+        if query:
+            return f"No requested job has a job ID matching “{query}”."
+        if not self.mailbox.ready:
+            return ("No requested jobs.\n\nTo fetch a teammate's job by its ID, save the "
+                    "queue ARN and signing key in\nSettings → Reviews from the queue → "
+                    "Set up…, and tick “Request and share jobs by job ID”.")
+        return ("No requested jobs.\n\nSearch for a job ID that is not on this machine to "
+                "request it from your team.")
+
+    def _request_searched_job(self):
+        job_id = self._search_query(self.jobs_search)
+        if not JID.valid(job_id):
+            return
+        self.jobs_search.delete(0, "end")
+        _restore_placeholder(self.jobs_search)
+        self._request_job(job_id)
+
+    def _request_job(self, job_id):
+        """Ask the team for a job. Returns at once; the answer arrives on its own."""
+        if self.mailbox.request(job_id) is None:
+            show_warning(self, "Cannot request the job",
+                         "Save the queue ARN and signing key under Settings → Reviews from "
+                         "the queue → Set up…, and tick “Request and share jobs by job ID”.")
+            return
+        self.jobs_kind = "requested"
+        if self.screen is self.requested_screen:
+            self._render_requested()
+        else:
+            self.show_jobs()
+
+    def _remove_requested(self, job_id):
+        self.mailbox.remove(job_id)
+        self._req_chat_open.discard(job_id)
+        if self.screen is self.requested_screen:
+            self.show_jobs()
+        else:
+            self._refresh_jobs_list()
+
+    def _clear_requested(self):
+        done = [r["job_id"] for r in self.mailbox.store.records()
+                if r.get("status") != JM.WAITING]
+        if not done or not ask_confirm(
+                self, "Clear all",
+                "Remove every answered request, with the details received and their chats, "
+                "from this machine? Requests still waiting are kept.",
+                confirm="Remove", cancel="Keep"):
+            return
+        for job_id in done:
+            self.mailbox.remove(job_id)
+        self._refresh_jobs_list()
+
+    def _drain_mailbox(self):
+        """What the mailbox thread has to say. UI thread."""
+        changed = False
+        while True:
+            try:
+                event = self.mailbox.events.get_nowait()
+            except queue.Empty:
+                break
+            kind, job_id = event[0], event[1]
+            changed = True
+            if kind == "shared":
+                DN.notify("Job details shared",
+                          f"{event[2]} asked for job {job_id}; PRISM sent its details.",
+                          urgent=False, silent=True)
+                continue
+            if kind == "received":
+                record = self.mailbox.store.get(job_id) or {}
+                DN.alert(DN.EVENT_JOB_RECEIVED, "Job details received",
+                         f"{_requested_label(record)} (job ID {job_id}) from "
+                         f"{record.get('sender') or 'a teammate'}.")
+            if self.screen is self.requested_screen and self.requested_id == job_id:
+                self._render_requested()
+        # The waiting line carries any trouble reaching the mailbox.
+        if self.mailbox.error != getattr(self, "_mailbox_error", ""):
+            self._mailbox_error = self.mailbox.error
+            changed = True
+        if changed and self.screen is self.jobs_screen:
+            self._refresh_jobs_list()
+
+    def _build_requested_screen(self, parent):
+        card = RoundedCard(parent)
+        card.pack(fill="x", pady=(0, 8))
+        ci = card.inner
+        ci.config(padx=12, pady=8)
+        ci.columnconfigure(0, weight=1)
+        labels = []
+        for row, (font, colour) in enumerate(((FONT_B, "text"), (FONT_XS, "muted"),
+                                              (FONT_S, "muted"))):
+            lab = tk.Label(ci, text="", font=font, bg=PAL["card"], fg=PAL[colour],
+                           anchor="w", justify="left")
+            lab.grid(row=row, column=0, sticky="ew")
+            _wrap_to_width(lab)
+            labels.append(lab)
+        self.req_d_title, self.req_d_sub, self.req_d_verdict = labels
+        actions = tk.Frame(ci, bg=PAL["card"])
+        actions.grid(row=3, column=0, sticky="w", pady=(6, 0))
+        self.req_d_again = RoundedButton(
+            actions, text="↻ Ask again", style="outline", height=30, width=130,
+            font=FONT_S, command=lambda: self._request_job(self.requested_id))
+        self.req_d_again.pack(side="left")
+        RoundedButton(actions, text="Remove", style="outline", height=30, width=100,
+                      font=FONT_S,
+                      command=lambda: self._remove_requested(self.requested_id)).pack(
+            side="left", padx=(8, 0))
+        head = tk.Frame(parent, bg=PAL["page"])
+        head.pack(fill="x")
+        tk.Label(head, text="JOB DETAILS", font=FONT_XS, bg=PAL["page"],
+                 fg=PAL["muted"]).pack(side="left", padx=(4, 0))
+        self.req_chat_toggle = tk.Label(head, text="Chat ▸", font=FONT_XS, bg=PAL["page"],
+                                        fg=PAL["accent_text"], cursor="hand2", padx=6)
+        self.req_chat_toggle.pack(side="right")
+        self.req_chat_toggle.bind("<Button-1>", lambda _e: self._toggle_requested_chat())
+        tk.Label(head, text="A read-only copy from a teammate", font=FONT_XS,
+                 bg=PAL["page"], fg=PAL["muted"]).pack(side="right")
+        self.req_split = OutputSplit(parent, on_send=self._send_requested_chat)
+        self.req_split.pack(fill="both", expand=True, pady=(4, 0))
+        body = self.req_split.out
+        self.req_glance = FindingsGlance(body, on_pick=self._find_requested)
+        body.bind("<Configure>", lambda e: self.req_glance.fit(e.width), add="+")
+        self.req_log = tk.Text(body, height=4, font=_mono(), bg=PAL["log_bg"],
+                               fg=PAL["log_fg"], relief="flat", wrap="word",
+                               highlightthickness=0, borderwidth=0, state="disabled")
+        scroll = ThinScrollbar(body, command=self.req_log.yview, bg_key="log_bg")
+        self.req_log.configure(yscrollcommand=scroll.set)
+        self.req_log.pack(side="left", fill="both", expand=True)
+        scroll.pack(side="right", fill="y", padx=(4, 0))
+        for tag, colour in (("tool", "muted"), ("step", "accent_text"), ("ok", "good"),
+                            ("warn", "warn"), ("err", "bad")):
+            self.req_log.tag_config(tag, foreground=PAL[colour])
+        self._req_shown = None          # (job id, received_at) of the text on screen
+        self._req_lines = {}            # finding uid -> line in req_log
+
+    def show_requested(self, job_id):
+        record = self.mailbox.store.get(job_id)
+        if record is None or not record.get("bundle"):
+            return                      # nothing to show until an answer arrives
+        self._close_pickers()
+        if not self._requested_built:
+            self._requested_built = True
+            self._build_requested_screen(self.requested_screen)
+        self.selected_job_id = None
+        self._new_return = None
+        self.jobs_kind = "requested"
+        self._show_screen(self.requested_screen)
+        self.requested_id = job_id
+        self._req_shown = None
+        self._render_requested()
+        self._refresh_pill()
+
+    def _render_requested(self):
+        job_id = self.requested_id
+        record = self.mailbox.store.get(job_id) if job_id else None
+        if record is None or not record.get("bundle"):
+            return self.show_jobs()
+        if not record.get("seen", True):
+            record = self.mailbox.store.update(job_id, seen=True) or record
+        bundle = record["bundle"]
+        info = bundle.get("info") or {}
+        waiting = record.get("status") == JM.WAITING
+        self.req_d_title.config(text=_requested_label(record))
+        bits = [f"job ID {job_id}", f"from {record.get('sender') or 'a teammate'}",
+                record.get("machine") or "", str(bundle.get("status") or ""),
+                str(bundle.get("branches") or ""),
+                f"by {bundle['author']}" if bundle.get("author") else "",
+                f"as of {_since(time.time() - (record.get('received_at') or 0))} ago"]
+        if waiting:
+            bits.append("waiting for a newer copy…")
+        self.req_d_sub.config(text="  ·  ".join(b for b in bits if b))
+        verdict = str(bundle.get("verdict") or "")[:60]
+        key = bundle.get("verdict_key") or _verdict_key_of(verdict)
+        self.req_d_verdict.config(
+            text="  ·  ".join(b for b in (verdict, str(bundle.get("impact") or "")[:200])
+                              if b),
+            fg=PAL[_verdict_colour(key)] if verdict else PAL["muted"])
+        self.req_d_again.set_enabled(not waiting)
+        if self._req_shown != (job_id, record.get("received_at")):
+            self._req_shown = (job_id, record.get("received_at"))
+            self._fill_requested(bundle, info)
+        self._render_requested_chat()
+
+    def _fill_requested(self, bundle, info):
+        """The job's details, findings and output, and the findings panel."""
+        log = self.req_log
+        log.config(state="normal")
+        log.delete("1.0", "end")
+        self._req_lines = {}
+        try:
+            summary = CHAT.snapshot(dict(info, findings=None, output=[]))
+            log.insert("end", summary.split("\nOUTPUT so far")[0] + "\n")
+            findings = info.get("findings") or []
+            if findings:
+                log.insert("end", f"\nFINDINGS ({len(findings)})\n", "step")
+            for f in findings:
+                if f.get("uid"):
+                    self._req_lines[f["uid"]] = log.index("end-1c")
+                log.insert("end", "• " + CHAT._finding_text(f) + "\n")  # noqa: SLF001
+        except Exception:  # noqa: BLE001 - an odd field never hides the output
+            log.insert("end", "Some details could not be shown.\n", "warn")
+        log.insert("end", "\nOUTPUT\n", "step")
+        for text, tag in bundle.get("log") or []:
+            log.insert("end", text if text.endswith("\n") else text + "\n", tag or "")
+        log.config(state="disabled")
+        log.yview_moveto(0)
+        try:
+            shown = self.req_glance.show(bundle.get("data") or {})
+        except Exception:  # noqa: BLE001
+            shown = False
+        if shown and not self.req_glance.winfo_manager():
+            self.req_glance.pack(side="left", fill="y", before=log, padx=(0, 8))
+            self.req_glance.fit(self.req_split.out.winfo_width())
+        elif not shown and self.req_glance.winfo_manager():
+            self.req_glance.pack_forget()
+
+    def _find_requested(self, item):
+        line = self._req_lines.get(item.get("uid"))
+        if line:
+            self.req_log.see("end")
+            self.req_log.yview(line)
+
+    def _render_requested_chat(self):
+        record = self.mailbox.store.get(self.requested_id) if self.requested_id else None
+        if record is None:
+            return
+        is_open = self.requested_id in self._req_chat_open
+        self.req_split.set_open(is_open)
+        self.req_chat_toggle.config(text="◂ Hide chat" if is_open else "Chat ▸")
+        self.req_split.chat.render(record.get("chat") or [],
+                                   busy=self.requested_id in self._req_chat_busy)
+
+    def _toggle_requested_chat(self):
+        if self.requested_id:
+            self._req_chat_open ^= {self.requested_id}
+            self._render_requested_chat()
+
+    def _send_requested_chat(self, text):
+        """Ask the chat about a teammate's job: answered here, from the copy received."""
+        job_id = self.requested_id
+        record = self.mailbox.store.get(job_id) if job_id else None
+        if record is None or not record.get("bundle") or job_id in self._req_chat_busy:
+            return False
+        bundle = record["bundle"]
+        history = list(record.get("chat") or [])
+        self.mailbox.store.update(job_id, chat=history + [["you", text]])
+        self._req_chat_busy.add(job_id)
+        model = CFG.default_model()
+
+        def work():
+            try:
+                workspace = str(CFG.CONFIG_DIR / "chat-workspace")
+                os.makedirs(workspace, exist_ok=True)
+                reply, _how = CHAT.ask(
+                    text, CHAT.snapshot(bundle.get("info") or {}), _requested_label(record),
+                    bundle.get("kind") or "pr", workspace, model=model, history=history,
+                    sources=bundle.get("sources") or "")
+            except Exception as e:  # noqa: BLE001
+                reply = f"I couldn't answer that just now ({str(e)[:300]})."
+            self.log_q.put((None, "requested_chat", (job_id, reply)))
+        threading.Thread(target=work, daemon=True).start()
+        self._render_requested_chat()
+        return True
+
+    def _requested_reply(self, job_id, reply):
+        self._req_chat_busy.discard(job_id)
+        record = self.mailbox.store.get(job_id)
+        if record is None:
+            return                      # removed while the answer was on its way
+        if reply:
+            self.mailbox.store.update(job_id,
+                                      chat=list(record.get("chat") or []) + [["chat", reply]])
+        if self.screen is self.requested_screen and self.requested_id == job_id:
+            self._render_requested_chat()
 
     # ---------------- screen 5: jobs started from the command line ----------------
     def _build_cli_screen(self, parent):
@@ -5644,6 +6037,15 @@ class App(tk.Tk):
         self.queue_status = self._lab(qi, "", font=FONT_XS)
         self.queue_status.config(wraplength=420, justify="left")
         self.queue_status.pack(anchor="w", pady=(6, 0))
+        self.mailbox_var = tk.BooleanVar(value=CFG.get_job_mailbox()["enabled"])
+        CheckRow(qi, "Request and share jobs by job ID", self.mailbox_var,
+                 on_change=lambda: CFG.set_job_mailbox(
+                     enabled=bool(self.mailbox_var.get()))).pack(anchor="w", pady=(6, 0))
+        note = self._lab(qi, "Uses the queue ARN and signing key from Set up. A teammate "
+                             "who asks for a job you have gets its details automatically.")
+        note.config(justify="left", anchor="w")
+        note.pack(fill="x")
+        _wrap_to_width(note)
         self._queue_dialog = None
         self._refresh_queue_card()
 
@@ -6668,7 +7070,7 @@ class App(tk.Tk):
         for s in (self.jobs_screen, self.new_screen, self.detail_screen,
                   self.help_screen, self.settings_screen, self.cli_screen,
                   self.cli_detail_screen, self.projects_screen,
-                  self.project_form_screen):
+                  self.project_form_screen, self.requested_screen):
             if s is not screen and s.winfo_manager():
                 s.pack_forget()
         if not screen.winfo_manager():
@@ -6676,6 +7078,8 @@ class App(tk.Tk):
         self.screen = screen
         if screen is not self.cli_detail_screen:
             self.cli_detail_id = None
+        if screen is not self.requested_screen:
+            self.requested_id = None
         if screen is self.jobs_screen:
             if self.back_btn.winfo_manager():
                 self.back_btn.pack_forget()
@@ -7537,7 +7941,9 @@ class App(tk.Tk):
                     self.manager.load_matching(query)
                 except Exception:  # noqa: BLE001
                     pass
-        counts = {"pr": 0, "docs": 0}
+        requested = [r for r in self.mailbox.store.records()
+                     if JID.matches(query, [r["job_id"]], _requested_label(r))]
+        counts = {"pr": 0, "docs": 0, "requested": len(requested)}
         elsewhere = None          # a project of another job the search matches
         for job in self.manager.jobs.values():
             row = self.rows.get(job.id)
@@ -7557,29 +7963,51 @@ class App(tk.Tk):
                 if kind == self.jobs_kind:
                     (running if job.is_active else finished).append(row)
         self._paint_kind_tabs(self.jobs_tabs, self.jobs_kind, counts)
+        unseen = sum(1 for r in requested
+                     if r.get("status") == JM.RECEIVED and not r.get("seen"))
+        if unseen:
+            self.jobs_tabs["requested"].set_text(
+                f"Requested jobs · {len(requested)}  ●")
+        waiting, answered, made = self._requested_rows(requested)
+        created = created or made
         finished.reverse()
         self.jobs_hdr_running.config(text=f"RUNNING  ·  {len(running)}")
         self.jobs_hdr_done.config(text=f"COMPLETED  ·  {len(finished)}")
+        hdr_first, hdr_second = self.jobs_hdr_running, self.jobs_hdr_done
+        if self.jobs_kind == "requested":
+            running, finished = waiting, answered
+            hdr_first, hdr_second = self.req_hdr_waiting, self.req_hdr_done
+            hdr_first.config(text=f"WAITING  ·  {len(running)}")
+            hdr_second.config(text=f"ANSWERED  ·  {len(finished)}")
         desired = []
         if running:
-            desired += [self.jobs_hdr_running] + running
+            desired += [hdr_first] + running
         if finished:
-            desired += [self.jobs_hdr_done] + finished
+            desired += [hdr_second] + finished
         # Re-pack only when the order actually changed: this runs on every
         # job event, and needlessly re-packing every row would flicker.
-        current = [w for w in inner.pack_slaves() if w is not self.jobs_empty]
+        current = [w for w in inner.pack_slaves()
+                   if w not in (self.jobs_empty, self.request_btn)]
         reordered = current != desired
         if reordered:
             for w in current:
                 w.pack_forget()
             for w in desired:
-                if w is self.jobs_hdr_running or w is self.jobs_hdr_done:
+                if w in (self.jobs_hdr_running, self.jobs_hdr_done,
+                         self.req_hdr_waiting, self.req_hdr_done):
                     w.pack(fill="x", pady=(0, 4) if w is desired[0] else (10, 4))
                 else:
                     w.pack(fill="x", pady=(0, 6))
+        offer = False
         if running or finished:
             if self.jobs_empty.winfo_manager():
                 self.jobs_empty.pack_forget()
+        elif self.jobs_kind == "requested":
+            self._jobs_empty_action = None
+            self.jobs_empty.config(text=self._requested_empty_text(query), cursor="",
+                                   fg=PAL["muted"])
+            if not self.jobs_empty.winfo_manager():
+                self.jobs_empty.pack(pady=40)
         else:
             self._jobs_empty_action = None
             other = "docs" if self.jobs_kind == "pr" else "pr"
@@ -7604,11 +8032,26 @@ class App(tk.Tk):
             elif query and any(CJ.matches(r, query) for r in self.cli_records):
                 self._jobs_empty_action = "cli"
                 text += "\n\nA command-line job does - click to see it in CLI jobs."
+            elif query and counts["requested"]:
+                self._jobs_empty_action = "requested"
+                text += "\n\nIt is in Requested jobs - click to see it."
+            elif query and self.mailbox.ready:
+                if JID.valid(query):
+                    offer = True
+                    text += "\n\nAnother PRISM on your team may have it."
+                elif re.fullmatch(r"[0-9a-f]{4,9}", query):
+                    text += ("\n\nType the full 10-character job ID to request it from "
+                             "your team.")
             clickable = self._jobs_empty_action is not None
             self.jobs_empty.config(text=text, cursor="hand2" if clickable else "",
                                    fg=PAL["accent_text"] if clickable else PAL["muted"])
             if not self.jobs_empty.winfo_manager():
                 self.jobs_empty.pack(pady=40)
+        if offer and not self.request_btn.winfo_manager():
+            self.request_btn.pack(after=self.jobs_empty)
+            self._repaint(self.jobs_list.inner)
+        elif not offer and self.request_btn.winfo_manager():
+            self.request_btn.pack_forget()
         if created and self.screen is self.jobs_screen:
             # Newly built rows have never had a <Configure>; draw them now
             # rather than wait for one.
@@ -8228,6 +8671,8 @@ class App(tk.Tk):
     def _clear_jobs(self):
         """Clear all: every finished job of the tab showing, from the list and from disk."""
         kind = self.jobs_kind
+        if kind == "requested":
+            return self._clear_requested()
         _tab, _one, many = self._KIND_NAMES[kind]
         running = sum(1 for j in self.manager.jobs.values()
                       if j.is_active and self._kind_of_job(j) == kind)
@@ -8595,6 +9040,7 @@ class App(tk.Tk):
             self._flush_jobs()
             self._drain_codegen()
             self._drain_queue()
+            self._drain_mailbox()
             self._tick_ago()
             self._poll_cli()
             self._poll_cli_log()
@@ -8622,6 +9068,7 @@ class App(tk.Tk):
         # Before the jobs are stopped: requests from the queue that are not finished go
         # back to it for another PRISM, rather than being read as stopped by a person.
         self.review_queue.stop()
+        self.mailbox.stop()
         self.manager.stop_all()
         try:
             self.manager.close()      # saved as they are; running ones read "interrupted"
@@ -8682,6 +9129,9 @@ class App(tk.Tk):
                         st["thread"].append(("chat", reply))
                     if self.screen is self.cli_detail_screen and self.cli_detail_id == cid:
                         self._render_cli_chat()
+                    continue
+                if kind == "requested_chat":
+                    self._requested_reply(*payload)
                     continue
                 job = self.manager.jobs.get(job_id)
                 if job is None:
