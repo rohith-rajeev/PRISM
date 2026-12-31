@@ -4,7 +4,7 @@ What changed in each release, for people using PRISM - not a commit log.
 This file is what the in-app "check for updates" screen shows for a new
 release, so keep entries short and about what you'd actually notice.
 
-## v10.2
+## v10.2.1
 
 **Fetch a teammate's job by its job ID**
 
