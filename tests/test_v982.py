@@ -99,17 +99,20 @@ class Settings(unittest.TestCase):
 
     def test_defaults_and_saving(self):
         self.assertEqual(C.get_notifications(), {"enabled": True, "picked_up_tone": "prism",
-                                                 "input_tone": "beacon"})
+                                                 "input_tone": "beacon",
+                                                 "received_tone": "lumen"})
         C.set_notifications(enabled=False, input_tone="none", bogus=1)
         self.assertEqual(C.get_notifications(), {"enabled": False, "picked_up_tone": "prism",
-                                                 "input_tone": "none"})
+                                                 "input_tone": "none",
+                                                 "received_tone": "lumen"})
         self.assertNotIn("bogus", json.loads(C.CONFIG_PATH.read_text())["notifications"])
 
     def test_bad_values_fall_back(self):
         C.CONFIG_PATH.write_text(json.dumps({"notifications": {
             "enabled": "no", "picked_up_tone": "../../etc", "input_tone": 7}}))
         self.assertEqual(C.get_notifications(), {"enabled": True, "picked_up_tone": "prism",
-                                                 "input_tone": "beacon"})
+                                                 "input_tone": "beacon",
+                                                 "received_tone": "lumen"})
         C.CONFIG_PATH.write_text(json.dumps({"notifications": "junk"}))
         self.assertTrue(C.get_notifications()["enabled"])
 

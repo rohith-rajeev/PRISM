@@ -268,6 +268,14 @@ default; turn it on in **Settings → Code-generation integration**. The review 
 ordinary pipeline with every gate intact, local to this machine (loopback +
 token). See [`docs/CODEGEN_INTEGRATION.md`](docs/CODEGEN_INTEGRATION.md).
 
+## Fetching a teammate's job (optional)
+
+Search for a job ID you do not have and PRISM can request it from your team: the
+PRISM that ran it sends back its details, which appear under **Requested jobs**,
+where you can read them and chat about them. It uses the review queue's ARN and
+signing key and an S3 mailbox you provision yourself - see
+[docs/JOB_REQUESTS.md](docs/JOB_REQUESTS.md).
+
 ## Reviews from the queue (optional)
 Spread your team's review requests across everyone's PRISM. Members tag a Google Chat
 bot with a pull-request or document review request, written in the

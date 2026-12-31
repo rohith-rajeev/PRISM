@@ -42,6 +42,9 @@ class _Home(unittest.TestCase):
         import config as C
         import reviewqueue as RQ
         self.A, self.C, self.RQ = A, C, RQ
+        quiet = mock.patch.dict(os.environ, {"PRISM_JOB_MAILBOX": "0"})   # never call AWS
+        quiet.start()
+        self.addCleanup(quiet.stop)
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name)
